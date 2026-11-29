@@ -418,7 +418,7 @@ credentials. Do not expose `--host 0.0.0.0` before that boundary is in place.
 
 ### Web previews and Impeccable Live
 
-Use **Open preview** in an active chat to open a local development server from
+Use **Start Preview** in an active chat to open a local development server from
 your phone or desktop browser over HTTPS. If Impeccable is enabled for the chat,
 `/impeccable` lists its design actions and `/impeccable live` opens the visual
 editor on the preview hostname. [Set up web previews and Impeccable Live](docs/web-previews.md).
