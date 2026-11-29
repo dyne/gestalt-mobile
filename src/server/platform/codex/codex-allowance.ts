@@ -79,15 +79,15 @@ export function decodeWeeklyResetCandidate(
     .object({ availableCount: z.number().int().positive(), credits: z.array(z.unknown()) })
     .safeParse(credits);
   if (!summary.success) return null;
+  let selected: z.infer<typeof availableCreditSchema> | undefined;
   for (const row of summary.data.credits) {
     const credit = availableCreditSchema.safeParse(row);
-    if (
-      credit.success &&
-      (credit.data.expiresAt == null || credit.data.expiresAt * 1000 > now + 10_000)
-    )
-      return { creditId: credit.data.id, weeklyResetsAt: resetsAt.data };
+    if (!credit.success) continue;
+    const expiresAt = credit.data.expiresAt ?? Infinity;
+    if (expiresAt * 1000 <= now + 10_000) continue;
+    if (!selected || expiresAt < (selected.expiresAt ?? Infinity)) selected = credit.data;
   }
-  return null;
+  return selected ? { creditId: selected.id, weeklyResetsAt: resetsAt.data } : null;
 }
 
 type Server = Pick<CodexProcess, 'close'> & {
