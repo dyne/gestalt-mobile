@@ -8,6 +8,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   export type IconName =
     | 'open'
     | 'external'
+    | 'play'
+    | 'stop'
     | 'cli'
     | 'copy'
     | 'close'

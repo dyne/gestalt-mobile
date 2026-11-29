@@ -54,14 +54,18 @@ test('opens an isolated preview tab and stops the selected chat preview', async 
   await page.getByRole('button', { name: 'Chat', exact: true }).click();
   const menu = page.getByRole('button', { name: 'Open configuration' });
   await menu.click();
+  const start = page.getByRole('button', { name: 'Start Preview', exact: true });
+  await expect(start.locator('svg[aria-hidden="true"] use')).toHaveAttribute('href', /#play$/);
   const opened = context.waitForEvent('page');
-  await page.getByRole('button', { name: 'Open preview' }).click();
+  await start.click();
   const preview = await opened;
   await expect(preview.getByRole('heading', { name: 'Local preview' })).toBeVisible();
   expect(await preview.evaluate(() => window.opener === null)).toBe(true);
 
   await menu.click();
-  await page.getByRole('button', { name: 'Stop preview' }).click();
+  const stop = page.getByRole('button', { name: 'Stop Preview', exact: true });
+  await expect(stop.locator('svg[aria-hidden="true"] use')).toHaveAttribute('href', /#stop$/);
+  await stop.click();
   await expect(page.getByText('Preview stopped.')).toBeVisible();
   expect(methods).toEqual(['POST', 'DELETE']);
 });

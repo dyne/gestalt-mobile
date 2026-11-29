@@ -204,7 +204,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         popovertarget="configuration-panel"
         popovertargetaction="hide"
         onclick={action.run}
-        >{#if action.id === 'debug'}<Icon name="debug" />{/if}{action.label}</button
+        >{#if action.icon}<Icon name={action.icon} />{/if}{action.label}</button
       >
     {/each}
     <button

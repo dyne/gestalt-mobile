@@ -110,10 +110,10 @@ __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=preview.example.org \
 ```
 
 1. Sign in to Mobile and open an active chat.
-2. Choose **Configuration → Open preview**. The menu shows the action once
+2. Choose **Configuration → Start Preview**. The menu shows the action once
    Mobile reports that the gateway is available for an active chat. The app
    opens in a new tab with a preview cookie scoped to that hostname.
-3. Choose **Configuration → Stop preview** when you're done.
+3. Choose **Configuration → Stop Preview** when you're done.
 
 Mobile publishes one configured app for one chat at a time. Mobile accepts the
 preview cookie for up to one hour, while the associated login remains valid.
@@ -146,11 +146,11 @@ target. With `/impeccable audit`, the agent infers the target from the chat.
 3. Use the picker in the preview tab to select an element and try variants.
    Accept a variant to apply it to the project source.
 4. Select **Exit** in Impeccable to finish the agent's Live polling loop.
-   Use **Stop preview** in Mobile to revoke browser access and close its event
+   Use **Stop Preview** in Mobile to revoke browser access and close its event
    streams.
 
 The Live picker and event stream use the existing preview hostname through the
-gateway. The same Caddy site block serves the app and Live. **Open preview**
+gateway. The same Caddy site block serves the app and Live. **Start Preview**
 opens a normal interactive app tab, and `/impeccable live` adds access to the
 editor.
 
