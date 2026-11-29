@@ -4,12 +4,13 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
+import { runCli } from './cli.js';
 import { composeRelayApp } from './composition.js';
 import { createRelyingPartyConfig } from './config.js';
 import { deviceNickname } from './features/auth/domain/device-nickname.js';
@@ -71,6 +72,69 @@ async function listenUpstream(body: string) {
   onTestFinished(close);
   return { port: (server.address() as AddressInfo).port, close };
 }
+
+it('creates the preview host file at startup and reloads it without CLI preview flags', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mobile-preview-startup-'));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const home = join(root, 'home');
+  const [relay, gateway, target] = await Promise.all([
+    listenUpstream(''),
+    listenUpstream(''),
+    listenUpstream('dev server'),
+  ]);
+  await Promise.all([relay.close(), gateway.close()]);
+  const relayOrigin = 'https://relay.example:9443';
+  const origin = 'https://preview.example:8443';
+  const path = join(dirname(authorizationDatabasePath(home)), 'preview.json');
+
+  async function start(...startupArgs: string[]) {
+    let app: Awaited<ReturnType<typeof composeRelayApp>> | undefined;
+    try {
+      await expect(
+        runCli({
+          args: ['--data-dir', join(root, 'relay'), '--disable-test-runner', ...startupArgs],
+          cwd: root,
+          homeDirectory: home,
+          stdout: { write: () => true },
+          signalSource: { once: () => process, removeListener: () => process },
+          probeCodexVersion: async () => null,
+          probeKimiVersion: async () => null,
+          compose: async (options) => (app = await composeRelayApp(options)),
+        }),
+      ).resolves.toBe(0);
+      await expect(
+        previewRequest(gateway.port, '/.gestalt-preview', { origin }),
+      ).resolves.toMatchObject({ status: 200 });
+    } finally {
+      await app?.close();
+    }
+  }
+
+  await start(
+    '--public-origin',
+    relayOrigin,
+    '--port',
+    String(relay.port),
+    '--preview-origin',
+    origin,
+    '--preview-gateway-port',
+    String(gateway.port),
+    '--preview-target-port',
+    String(target.port),
+  );
+  const persisted = await readFile(path, 'utf8');
+  expect(JSON.parse(persisted)).toEqual({
+    relayOrigin,
+    origin,
+    gatewayPort: gateway.port,
+    targetPort: target.port,
+  });
+  expect((await stat(path)).mode & 0o777).toBe(0o600);
+
+  await start('--preview-origin', 'https://replacement.example:8444');
+  expect(await readFile(path, 'utf8')).toBe(persisted);
+  await start();
+});
 
 it('reloads independent preview gateways on two relays without replacing the active chat', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mobile-preview-reload-'));

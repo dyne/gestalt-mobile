@@ -26,6 +26,14 @@ export type RelayConfig = {
 
 export type PreviewConfig = Readonly<{ origin: string; port: number; targetPort: number }>;
 
+export type OriginSettings = {
+  origin?: string;
+  host?: string;
+  port?: number;
+  cwd?: string;
+  icon?: string;
+};
+
 export type RelyingPartyConfig = Readonly<{
   /** Stable browser origin used for every WebAuthn ceremony. */
   publicOrigin: string;
@@ -52,7 +60,11 @@ const optionNames = new Set([
 ]);
 const flagNames = new Set(['--disable-passkey-auth', '--disable-test-runner']);
 
-export function parseConfig(args: string[], cwd = process.cwd()): RelayConfig {
+export function parseConfig(
+  args: string[],
+  cwd = process.cwd(),
+  defaults: OriginSettings = {},
+): RelayConfig {
   const values = new Map<string, string>();
   const flags = new Set<string>();
 
@@ -77,16 +89,19 @@ export function parseConfig(args: string[], cwd = process.cwd()): RelayConfig {
     index += 1;
   }
 
-  const portValue = values.get('--port') ?? '3000';
+  const portValue = values.get('--port') ?? defaults.port ?? 3000;
   const port = Number(portValue);
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw new CliUsageError(`Invalid --port: ${portValue}`);
 
-  const host = values.get('--host') ?? '127.0.0.1';
+  const host = values.get('--host') ?? defaults.host ?? '127.0.0.1';
   const passkeyAuthEnabled = !flags.has('--disable-passkey-auth');
-  const publicOrigin = values.has('--public-origin')
-    ? normalizePublicOrigin(values.get('--public-origin')!)
-    : defaultPublicOrigin(host, port, passkeyAuthEnabled);
+  const origin = values.get('--public-origin') ?? defaults.origin;
+  const publicOrigin =
+    origin === undefined
+      ? defaultPublicOrigin(host, port, passkeyAuthEnabled)
+      : normalizePublicOrigin(origin);
+  const icon = values.get('--icon') ?? defaults.icon;
   const preview = parsePreview(values, publicOrigin, port, passkeyAuthEnabled);
 
   return {
@@ -94,10 +109,10 @@ export function parseConfig(args: string[], cwd = process.cwd()): RelayConfig {
     port,
     passkeyAuthEnabled,
     relyingParty: createRelyingPartyConfig(publicOrigin),
-    root: resolve(cwd, values.get('--cwd') ?? '.'),
+    root: resolve(cwd, values.get('--cwd') ?? defaults.cwd ?? '.'),
     dataDir: values.get('--data-dir'),
     skillsProfile: values.get('--skills'),
-    iconPath: values.has('--icon') ? resolveIconPath(cwd, values.get('--icon')!) : undefined,
+    iconPath: icon === undefined ? undefined : resolveIconPath(cwd, icon),
     testRunnerEnabled: !flags.has('--disable-test-runner'),
     ...(preview ? { preview } : {}),
   };

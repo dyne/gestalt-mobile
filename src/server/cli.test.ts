@@ -7,9 +7,9 @@
 import { EventEmitter } from 'node:events';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -382,6 +382,7 @@ describe('runCli', () => {
     expect(
       await runCli({
         args: ['--host', '0.0.0.0', '--disable-passkey-auth'],
+        homeDirectory: root,
         moduleUrl: pathToFileURL(join(root, 'dist/server/server/main.js')).href,
         stdout: stdout.stream,
         stderr: stderr.stream,
@@ -394,6 +395,72 @@ describe('runCli', () => {
     expect(stderr.value()).toContain(
       'WARNING: Passkey access control is disabled; anyone who can reach this server has full access.',
     );
+  });
+
+  it('saves origin settings and uses them as defaults without replacing the saved file', async () => {
+    const home = await createPackageFixture();
+    const path = join(dirname(authorizationDatabasePath(home)), 'origin.json');
+    const publicOrigin = 'https://relay.example:9443';
+    const icon = join(home, 'brand.svg');
+    await writeFile(icon, '<svg viewBox="0 0 64 64"></svg>');
+    const listen = vi.fn(async () => 'http://127.0.0.1:4050');
+    const compose = vi.fn(async () => ({ listen, close: async () => {} }) as never);
+    const dependencies = {
+      homeDirectory: home,
+      moduleUrl: pathToFileURL(join(home, 'dist/server/server/main.js')).href,
+      cwd: home,
+      stdout: output().stream,
+      signalSource: fakeSignals(new EventEmitter()),
+      compose,
+      probeCodexVersion: async () => null,
+      probeKimiVersion: async () => null,
+    };
+    await expect(
+      runCli({
+        ...dependencies,
+        args: [
+          '--public-origin',
+          `${publicOrigin}/`,
+          '--host',
+          'localhost',
+          '--port',
+          '4050',
+          '--cwd',
+          'projects',
+          '--icon',
+          'brand.svg',
+        ],
+      }),
+    ).resolves.toBe(0);
+    const saved = await readFile(path, 'utf8');
+    const workspace = join(home, 'projects');
+    expect(JSON.parse(saved)).toEqual({
+      origin: publicOrigin,
+      host: 'localhost',
+      port: 4050,
+      cwd: workspace,
+      icon,
+    });
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+
+    await expect(runCli({ ...dependencies, cwd: dirname(home), args: [] })).resolves.toBe(0);
+    expect(listen).toHaveBeenLastCalledWith({ host: 'localhost', port: 4050 });
+    expect(compose).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        root: workspace,
+        relyingParty: createRelyingPartyConfig(publicOrigin),
+        pwaIcon: expect.objectContaining({ contentType: 'image/svg+xml' }),
+      }),
+    );
+
+    await expect(
+      runCli({ ...dependencies, args: ['--port', '4051', '--cwd', 'other'] }),
+    ).resolves.toBe(0);
+    expect(listen).toHaveBeenLastCalledWith({ host: 'localhost', port: 4051 });
+    expect(compose).toHaveBeenLastCalledWith(
+      expect.objectContaining({ root: join(home, 'other'), relayPort: 4051 }),
+    );
+    expect(await readFile(path, 'utf8')).toBe(saved);
   });
 
   it('closes the composed app when listening fails', async () => {
@@ -421,6 +488,8 @@ describe('runCli', () => {
       }),
     ).rejects.toThrow('address in use');
     expect(close).toHaveBeenCalledTimes(1);
+    const path = join(dirname(authorizationDatabasePath(root)), 'origin.json');
+    await expect(access(path)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
 

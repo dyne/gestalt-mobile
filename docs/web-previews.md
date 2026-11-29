@@ -56,11 +56,16 @@ gestalt mobile --host 127.0.0.1 --port 4000 \
   --preview-origin https://preview.example.org
 ```
 
-Both origin flags take the exact external HTTPS origin, including any
-non-default port. Use `--preview-gateway-port` to set a different startup
-listener for Caddy.
-Settings in the host file for this relay origin override the startup defaults.
-Removing the file restores the startup defaults on the next page load.
+Both origin flags take the exact external HTTPS origin. Include a non-default
+public port in the origin itself, for example
+`--preview-origin https://preview.example.org:8443`. Use
+`--preview-gateway-port` to set the loopback listener Caddy forwards to.
+
+When you start Mobile with `--preview-origin`, it creates `preview.json`
+with those startup settings if the file is missing. Later starts can use the
+saved file without preview flags. Mobile leaves an existing file in place, and
+its settings for this relay origin take precedence. Removing the file restores
+the current startup defaults on the next page load.
 
 ### Run multiple Mobile instances on one host
 

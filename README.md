@@ -379,6 +379,17 @@ checks with `npm run format:check`, `npm run license:check`, `npm run check`,
 | `--help`                          |                      | Print usage without starting the application                       |
 | `--version`                       |                      | Print the installed package version                                |
 
+After the first successful startup, Mobile creates
+`~/.codex-gestalt/gestalt-mobile/origin.json` with its public origin, listen host
+and port, workspace root, and custom icon path when configured. The JSON keys
+are `origin`, `host`, `port`, `cwd`, and `icon`. Mobile saves workspace and icon
+paths as absolute paths.
+
+Later starts use the file as defaults. Explicit command-line options take
+precedence for that launch. Mobile keeps an existing file in place, so edit it
+to change the saved defaults for future starts. Keep the file owned and writable
+only by the Mobile account.
+
 `--cwd` may be relative to the directory where the command is invoked. The
 resolved directory is the selectable root of a recursive workspace tree. Dot
 directories are omitted, and traversal stops at each directory containing a
