@@ -55,6 +55,27 @@ it('requires exact weekly exhaustion, a future reset and a usable Codex credit',
   expect(JSON.stringify(decodeCodexAllowance(complete))).not.toContain(credit.id);
 });
 
+it('prefers the earliest usable expiration over provider order and undated credits', () => {
+  const nowSeconds = weekly.resetsAt - 600;
+  const available = { status: 'available', resetType: 'codexRateLimits' };
+  const credits = [
+    { ...available, id: 'undated' },
+    { ...available, id: 'later', expiresAt: nowSeconds + 300 },
+    { ...available, id: 'too-soon', expiresAt: nowSeconds + 10 },
+    { ...available, id: 'earliest-usable', expiresAt: nowSeconds + 30 },
+    { ...available, id: 'equal-expiration', expiresAt: nowSeconds + 30 },
+    { ...available, id: 'expired', expiresAt: nowSeconds - 1 },
+  ];
+  const depleted = {
+    rateLimits: { secondary: { ...weekly, usedPercent: 100 } },
+    rateLimitResetCredits: { availableCount: credits.length, credits },
+  };
+  expect(decodeWeeklyResetCandidate(depleted, nowSeconds * 1000)).toEqual({
+    creditId: 'earliest-usable',
+    weeklyResetsAt: weekly.resetsAt,
+  });
+});
+
 describe('Codex allowance', () => {
   it('reads the weekly window by duration and uses the authoritative reset count', () => {
     expect(decodeCodexAllowance(response)).toEqual({

@@ -10492,7 +10492,7 @@ describe('production composition', () => {
       },
     );
 
-    it('redeems one weekly reset credit on a matched terminal Codex failure and records a receipt', async () => {
+    it('redeems the earliest expiring weekly reset credit on a matched terminal Codex failure', async () => {
       const root = await mkdtemp(join(tmpdir(), 'gestalt-weekly-reset-root-'));
       const dataDir = await mkdtemp(join(tmpdir(), 'gestalt-weekly-reset-state-'));
       ownTemporaryPaths(root, dataDir);
@@ -10530,6 +10530,7 @@ describe('production composition', () => {
       ).toBe(202);
       const session = (await app.inject(`/api/sessions/${id}`)).json();
       const handle = handles.find((candidate) => candidate.calls.includes('turn/start'))!;
+      const nowSeconds = Math.floor(Date.now() / 1000);
       handle.respond = (method) => {
         if (method === 'account/rateLimits/read')
           return {
@@ -10537,13 +10538,24 @@ describe('production composition', () => {
               secondary: {
                 windowDurationMins: 10_080,
                 usedPercent: 100,
-                resetsAt: Math.floor(Date.now() / 1000) + 1_200,
+                resetsAt: nowSeconds + 1_200,
               },
             },
             rateLimitResetCredits: {
-              availableCount: 1,
+              availableCount: 2,
               credits: [
-                { id: 'fixture-credit', status: 'available', resetType: 'codexRateLimits' },
+                {
+                  id: 'later-credit',
+                  status: 'available',
+                  resetType: 'codexRateLimits',
+                  expiresAt: nowSeconds + 600,
+                },
+                {
+                  id: 'earlier-credit',
+                  status: 'available',
+                  resetType: 'codexRateLimits',
+                  expiresAt: nowSeconds + 300,
+                },
               ],
             },
           };
@@ -10586,7 +10598,7 @@ describe('production composition', () => {
       ).toEqual([
         {
           method: 'account/rateLimitResetCredit/consume',
-          params: { creditId: 'fixture-credit', idempotencyKey: expect.any(String) },
+          params: { creditId: 'earlier-credit', idempotencyKey: expect.any(String) },
         },
       ]);
       expect(handle.calls.filter((method) => method === 'turn/start')).toHaveLength(1);
