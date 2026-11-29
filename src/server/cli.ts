@@ -14,12 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { composeRelayApp } from './composition.js';
-import {
-  CliUsageError,
-  createRelyingPartyConfig,
-  parseConfig,
-  type RelayConfig,
-} from './config.js';
+import { CliUsageError, createRelyingPartyConfig, parseConfig } from './config.js';
 import {
   AuthorizationHostnameMismatchError,
   checkAuthorizationHostname,
@@ -34,6 +29,11 @@ import {
   formatControlPlaneTrace,
 } from './features/control-plane-trace/export-trace.js';
 import { relayStatePath } from './platform/persistence/state-path.js';
+import {
+  initializeOriginHostConfig,
+  readOriginHostConfig,
+} from './platform/persistence/origin-host-config.js';
+import { initializePreviewHostConfig } from './platform/previews/host-config.js';
 
 const runFile = promisify(execFile);
 
@@ -46,7 +46,7 @@ Options:
   --host <address>   Listen address (default: 127.0.0.1)
   --port <number>    Listen port (default: 3000)
   --public-origin <origin> Exact HTTPS browser origin for passkeys (localhost may use HTTP)
-  --preview-origin <origin> Enable the loopback preview gateway for this HTTPS origin
+  --preview-origin <origin> Enable previews for this HTTPS origin (include any non-default public port)
   --preview-gateway-port <number> Loopback port Caddy forwards to (default: 8080)
   --preview-target-port <number> Loopback dev server port (default: 5173)
   --disable-passkey-auth Disable passkey access control (unsafe on shared or network hosts)
@@ -203,7 +203,7 @@ function parseInvocation(
   args: string[],
   cwd: string,
 ):
-  | { command: 'run'; config: RelayConfig }
+  | { command: 'run' }
   | { command: 'help' }
   | { command: 'version' }
   | { command: 'list' }
@@ -268,7 +268,7 @@ function parseInvocation(
       throw new CliUsageError('--skills list cannot be combined with other arguments');
     return { command: 'list' };
   }
-  return { command: 'run', config: parseConfig(args, cwd) };
+  return { command: 'run' };
 }
 
 async function listSkillProfiles(
@@ -391,7 +391,14 @@ export async function runCli(dependencies: CliDependencies = {}): Promise<number
   const skillProfiles = new FilesystemSkillProfileStore(home);
   if (invocation.command === 'list') return listSkillProfiles(skillProfiles, stdout, stderr);
 
-  const config = invocation.config;
+  let config;
+  try {
+    config = parseConfig(args, cwd, await readOriginHostConfig(home));
+  } catch (error) {
+    if (!(error instanceof CliUsageError)) throw error;
+    stderr.write(`${error.message}\n\n${usage}\n`);
+    return error.exitCode;
+  }
   if (config.passkeyAuthEnabled) {
     try {
       checkAuthorizationHostname(home, config.relyingParty.rpId);
@@ -460,6 +467,9 @@ export async function runCli(dependencies: CliDependencies = {}): Promise<number
   let address: string;
   try {
     address = await app.listen({ host: config.host, port: config.port });
+    if (config.preview)
+      await initializePreviewHostConfig(home, config.relyingParty.publicOrigin, config.preview);
+    await initializeOriginHostConfig(home, config);
   } catch (error) {
     await app.close();
     throw error;
