@@ -804,7 +804,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     );
   };
   options.onAutopilotCoordinator?.(autopilot);
-  const workspaces = new FilesystemWorkspaceCatalog(root);
+  const workspaces = new FilesystemWorkspaceCatalog(root, (id) => sessions.workspacePathForId(id));
   const workspaceFiles = new FilesystemWorkspaceFiles();
   const debugHome = options.homeDirectory ?? homedir();
   const debugWorkspace = new SelfDebugWorkspace(
@@ -2873,7 +2873,10 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       },
       authorizeReplay: async (record) => {
         try {
-          const workspace = await workspaces.resolve(record.context.workspace.id);
+          const workspace = await workspaces.resolve(
+            record.context.workspace.id,
+            record.context.workspace.path,
+          );
           return workspace.realPath === record.context.workspace.path;
         } catch {
           return false;
@@ -2896,6 +2899,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               { ...context.settings, workspaceId: context.workspace.id },
               {
                 ...ordinarySessionLifecycle,
+                workspaces: { resolve: (id) => workspaces.resolve(id, context.workspace.path) },
                 createId: () => id,
                 inheritedSkillSelection: selection,
                 // Both lifecycle stages already commit through the guarded launch store.

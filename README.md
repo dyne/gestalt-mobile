@@ -391,8 +391,9 @@ to change the saved defaults for future starts. Keep the file owned and writable
 only by the Mobile account.
 
 `--cwd` may be relative to the directory where the command is invoked. The
-resolved directory is the selectable root of a recursive workspace tree. Dot
-directories are omitted, and traversal stops at each directory containing a
+resolved directory is the selectable root of the workspace tree. The Sessions
+and Git pickers scan its children and grandchildren. They skip dot directories,
+`node_modules`, `__pycache__`, `cache`, `tmp`, and `temp`. Traversal stops at each directory containing a
 `.git` marker, so repositories are terminal nodes. Directory symlinks are
 included only when their real target stays under the resolved root; repeated
 real targets and cycles are omitted. Browser requests select nodes by opaque ID,
@@ -490,18 +491,17 @@ and [W3C WebAuthn RP ID, origin, and challenge requirements](https://www.w3.org/
 
 ## Sessions
 
-The Sessions tab uses the recursive filesystem tree to choose the base directory
+The Sessions tab uses the workspace tree to choose the base directory
 for a new session. Expand or collapse folders with the disclosure buttons, or
 use Left/Right while a tree item is focused. Up/Down, Home, and End move through
 visible items; Enter or Space selects the focused directory. The selected path
 remains highlighted when branches are folded or the catalog is refreshed.
 
 At startup, Gestalt Mobile asks the installed Codex app-server for its available
-models, and each running kimi web server for the Kimi catalog. New sessions use
-`gpt-5.6-terra` by default for Codex; choose another discovered model from the
-Session tab before creating the session. The default is defined
-centrally as `DEFAULT_SESSION_MODEL` in `src/server/features/sessions/application/start-settings.ts`
-so it can be changed in a future configuration surface. The selected model is
+models and a running Kimi web server for the Kimi catalog. If the Codex request
+fails, Mobile tries the installed CLI's `codex debug models` command. Use
+**Refresh models** beside the model picker to reload the selected provider's
+catalog. New Codex sessions prefer `gpt-6.1-sol` when available. The selected model is
 stored with the relay session and shown in managed session entries; in chat,
 `/model` lists only models of the session's own provider.
 
@@ -597,13 +597,13 @@ sanitize markup and do not load embedded images.
 
 ## Git
 
-The Git tab has its own filesystem-tree selection, independent from the base
-directory selected in Sessions. Selecting a repository shows its branch
+Selecting a workspace in Sessions does not load Git history. Select a repository
+in the Git tab to see its branch
 divergence, dirty counts, recent commits, and repository actions even when no
 relay session exists. Selecting an ordinary directory makes it the destination
 for Clone; repositories cannot be clone destinations. After a successful clone,
-the catalog refreshes and selects the new repository without changing the
-Sessions selection.
+the catalog refreshes and selects the new repository if it is within the two
+visible levels. The folder selected in Git also becomes the base for a new session.
 
 Pull uses `git pull --rebase`. Push is available only for a branch that has an
 upstream, is ahead, and is not behind; it never creates an upstream or

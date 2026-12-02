@@ -256,7 +256,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     kimi: '',
   });
   let providerCapabilities = $state.raw<ProviderAvailability | null>(null);
-  let loadingSessionModels = $state<LlmProvider | null>(null);
+  let loadingSessionModels = $state({ codex: false, kimi: false });
   let kimiAvailable = $derived(providerCapabilities?.kimi.available ?? false);
   let activeSessionProvider = $derived(kimiAvailable ? sessionProvider : 'codex');
   let codexProfiles = $state.raw<Array<{ name: string; state: string; status: string }>>([]);
@@ -460,6 +460,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     error: null,
   });
   let gitWorkspaceId = $derived(gitState.workspaceId);
+  let inspectedRepositoryId: string | null = null;
   let gitExpandedIds = $state<Set<string>>(new Set());
   let pushConfirmationOpen = $state(false);
   let gitCloning = $state(false);
@@ -685,7 +686,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   );
   const gitController = new GitController(
     { getSummary: relay.getGitSummary, pull: relay.pullGit, checkout: relay.checkoutGitBranch },
-    (workspaceId) => Boolean(findTreeNode(workspaceTree, workspaceId)?.isGitRepository),
+    (workspaceId) =>
+      tab === 'git' &&
+      inspectedRepositoryId === workspaceId &&
+      Boolean(findTreeNode(workspaceTree, workspaceId)?.isGitRepository),
     (next) => (gitState = next),
     (error, code) => reportRelayError(error, code),
   );
@@ -982,10 +986,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         reportRelayError(error, 'SESSION_DEFAULTS_READ_FAILED');
       }
       componentVersions = bootstrap.versions ?? [];
+      if (
+        !detachedSessionId &&
+        providerCapabilities?.codex.available &&
+        !bootstrap.models?.codex?.length
+      ) {
+        void refreshSessionModels('codex', bootstrap.sessionDefaults?.provider === 'codex');
+      }
       headerIconUrl = bootstrap.branding?.headerIconUrl ?? null;
       sessionWorkspaceId = readTreeSelection(workspaceTree, sessionWorkspaceId) ?? '';
       treeSelectionsLoaded = true;
-      if (tab === 'git') gitController.select(sessionWorkspaceId || null);
+      if (tab === 'git') restoreGitSelection();
       if (!detachedSessionId) void refreshSkillProfiles();
       sessionExpandedIds = defaultExpandedIds(workspaceTree);
       gitExpandedIds = defaultExpandedIds(workspaceTree);
@@ -1077,18 +1088,29 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     if (!selectedSessionModels[provider] && list[0]) {
       selectedSessionModels = { ...selectedSessionModels, [provider]: list[0] };
     }
-    if (list.length > 0) return;
-    loadingSessionModels = provider;
+    if (!list.length) await refreshSessionModels(provider);
+  }
+
+  async function refreshSessionModels(provider: LlmProvider, keepSelection = true): Promise<void> {
+    if (loadingSessionModels[provider]) return;
+    loadingSessionModels[provider] = true;
     try {
       const resolved = await relay.listSessionModels(provider);
-      sessionModels = { ...sessionModels, [provider]: resolved.models };
-      if (!selectedSessionModels[provider] && resolved.models[0]) {
-        selectedSessionModels = { ...selectedSessionModels, [provider]: resolved.models[0] };
-      }
+      if (!resolved.models?.length) throw new Error('SESSION_MODELS_READ_FAILED');
+      const selected =
+        (keepSelection && selectedSessionModels[provider]) ||
+        resolveNewSessionDefaults(null, provider, resolved.models).model;
+      sessionModels = {
+        ...sessionModels,
+        [provider]: resolved.models.includes(selected)
+          ? resolved.models
+          : [selected, ...resolved.models],
+      };
+      selectedSessionModels = { ...selectedSessionModels, [provider]: selected };
     } catch (error) {
       reportRelayError(error, 'SESSION_MODELS_READ_FAILED');
     } finally {
-      if (loadingSessionModels === provider) loadingSessionModels = null;
+      loadingSessionModels[provider] = false;
     }
   }
 
@@ -1697,12 +1719,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       reconcileVisibleHistory();
       if (changedTab) focusChatPrompt();
     }
-    if (next === 'git') {
-      if (gitWorkspaceId !== (sessionWorkspaceId || null)) {
-        gitController.select(sessionWorkspaceId || null);
-        pushConfirmationOpen = false;
-      } else if (gitWorkspaceId) void gitController.refresh();
-    }
+    if (next === 'git') restoreGitSelection();
     if (next === 'plan') {
       if (!changedTab) refreshPlanSurface();
       else if (sessionId) planController.refresh(sessionId);
@@ -2028,8 +2045,20 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     });
   }
 
+  function restoreGitSelection(): void {
+    const node = findTreeNode(workspaceTree, sessionWorkspaceId);
+    if (node && node.id === gitWorkspaceId) {
+      void gitController.refresh();
+      return;
+    }
+    inspectedRepositoryId = null;
+    gitController.select(node?.id ?? null);
+    pushConfirmationOpen = false;
+  }
+
   function selectGitWorkspace(node: WorkspaceOption): void {
     sessionWorkspaceId = node.id;
+    inspectedRepositoryId = node.isGitRepository ? node.id : null;
     gitController.select(node.id);
     pushConfirmationOpen = false;
   }
@@ -2146,6 +2175,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         ) ?? '';
       workspaceTree = bootstrap.workspaces;
       sessionWorkspaceId = postClone.selectedId ?? sessionWorkspaceId;
+      inspectedRepositoryId = postClone.selectedId;
       gitController.select(postClone.selectedId);
       gitExpandedIds = postClone.expandedIds;
       gitCloneStatus = 'Repository cloned into the selected workspace.';
@@ -2428,7 +2458,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     onexecutorreasoningchange={(value) => (sessionExecutorReasoningEffort = value)}
     provider={activeSessionProvider}
     {kimiAvailable}
-    modelsLoading={loadingSessionModels === activeSessionProvider}
+    modelsLoading={loadingSessionModels[activeSessionProvider]}
+    onrefreshmodels={() => void refreshSessionModels(activeSessionProvider)}
     skillProfiles={sessionSkillProfiles}
     selectedSkillProfile={selectedSessionSkillProfile}
     skillProfileError={sessionSkillProfileError}
@@ -2739,6 +2770,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             : null}
           expandedIds={gitExpandedIds}
           summary={gitState.summary}
+          loading={gitState.loading}
           refreshing={gitState.refreshing}
           checkingOut={gitState.checkingOut}
           cloning={gitCloning}

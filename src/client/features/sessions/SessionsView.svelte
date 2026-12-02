@@ -75,6 +75,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     /** Whether the kimi CLI is installed; enables the Kimi provider option when true. */
     kimiAvailable?: boolean;
     modelsLoading?: boolean;
+    onrefreshmodels?: () => void;
     skillProfiles: RelaySkillProfile[];
     selectedSkillProfile: string;
     skillProfileError: string;
@@ -150,6 +151,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     provider = 'codex',
     kimiAvailable = false,
     modelsLoading = false,
+    onrefreshmodels,
     skillProfiles,
     selectedSkillProfile,
     skillProfileError,
@@ -592,8 +594,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <option value="">None</option>
           </select>
         </label>
-        <label for="model"
-          >Model
+        <div class="model-field">
+          <label for="model">Model</label>
+          {#if onrefreshmodels}<AppControl
+              icon="refresh"
+              label="Refresh models"
+              disabled={modelsLoading}
+              onclick={onrefreshmodels}
+            />{/if}
           <select
             id="model"
             value={selectedModel}
@@ -604,7 +612,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             {:else if models.length === 0}<option value="">Choose automatically</option>{/if}
             {#each models as model (model)}<option value={model}>{model}</option>{/each}
           </select>
-        </label>
+        </div>
       </div>
       {#if skillProfileError}<p class="skills-profile-error" role="alert">
           {skillProfileError}
@@ -1027,6 +1035,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     display: grid;
     gap: 0.4rem;
     font-weight: 600;
+  }
+  .model-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.4rem;
+  }
+  .model-field label {
+    align-self: center;
+  }
+  .model-field select {
+    grid-column: 1 / -1;
   }
   select {
     min-inline-size: 0;

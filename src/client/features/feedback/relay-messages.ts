@@ -87,7 +87,7 @@ const relayMessages = {
     'Saved session defaults could not be loaded. Using built-in defaults; check the configuration file and reload.',
   SESSION_DEFAULTS_SAVE_FAILED: 'Session defaults could not be saved. Try again.',
   SESSION_MODELS_READ_FAILED:
-    'Models could not be loaded for this provider. Select another provider and try again.',
+    'Models could not be loaded for this provider. Use Refresh models to try again.',
   SESSION_REFRESH_FAILED: 'Sessions could not be refreshed. Try again.',
   MESSAGE_SEND_FAILED: 'The message was not sent. Your draft is preserved.',
   GIT_SUMMARY_FAILED: 'Repository status could not be loaded. Select it again to retry.',

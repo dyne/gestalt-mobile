@@ -4,10 +4,9 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { createHash } from 'node:crypto';
-import type { Dirent } from 'node:fs';
-import { readdir, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { constants, type Dirent } from 'node:fs';
+import { access, readdir, realpath, stat } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 import type {
   WorkspaceCatalog,
@@ -15,10 +14,18 @@ import type {
 } from '../../features/catalog/application/ports.js';
 import type { GitWorkspace, GitWorkspaceResolver } from '../../features/git/application/ports.js';
 import { isManagedScratchOwnerDirectory } from '../scratch/managed-scratch-owner.js';
+import { workspaceId } from './workspace-id.js';
+
+type Discovery = 'explorer' | 'snapshot' | 'cleanup';
+const explorerDepth = 2;
+const omittedExplorerDirectories = new Set(['node_modules', '__pycache__', 'cache', 'tmp', 'temp']);
 
 export class FilesystemWorkspaceCatalog implements WorkspaceCatalog, GitWorkspaceResolver {
   private readonly root: Promise<string>;
-  constructor(root: string) {
+  constructor(
+    root: string,
+    private readonly sessionPath?: (id: string) => string | undefined,
+  ) {
     this.root = realpath(root);
   }
   async list(): Promise<WorkspaceOption[]> {
@@ -31,7 +38,7 @@ export class FilesystemWorkspaceCatalog implements WorkspaceCatalog, GitWorkspac
       entries.push({ id: entry.option.id, name: entry.option.name, realPath: entry.realPath });
       for (const child of entry.children) collect(child);
     };
-    collect(await this.tree());
+    collect(await this.tree('snapshot'));
     return entries;
   }
   /** Keep canonical catalog identities without treating owned scratch as workspaces. */
@@ -41,15 +48,39 @@ export class FilesystemWorkspaceCatalog implements WorkspaceCatalog, GitWorkspac
       paths.push(entry.realPath);
       for (const child of entry.children) collect(child);
     };
-    collect(await this.tree(true));
+    collect(await this.tree('cleanup'));
     return paths;
   }
-  async resolve(id: string): Promise<{ id: string; name: string; realPath: string }> {
+  async resolve(
+    id: string,
+    retainedPath?: string,
+  ): Promise<{ id: string; name: string; realPath: string }> {
     const root = await this.root;
-    if (id === this.id(root)) return { id, name: '/', realPath: root };
+    if (id === workspaceId(root)) return { id, name: '/', realPath: root };
     const found = this.find(await this.tree(), id);
-    if (!found) throw new Error('WORKSPACE_NOT_FOUND');
-    return { id: found.option.id, name: found.option.name, realPath: found.realPath };
+    if (found) return { id, name: found.option.name, realPath: found.realPath };
+    // Older sessions and plans carry a server-owned path. Revalidate just its ancestry.
+    const path = retainedPath ?? this.sessionPath?.(id);
+    if (
+      path &&
+      workspaceId(path) === id &&
+      this.isWithin(root, path) &&
+      (await realpath(path).catch(() => null)) === path &&
+      (await stat(path).catch(() => null))?.isDirectory()
+    ) {
+      try {
+        await access(path, constants.R_OK | constants.X_OK);
+        for (let child = path; child !== root; child = dirname(child)) {
+          const parent = dirname(child);
+          if (basename(child).startsWith('.') || (await this.isGitRepository(parent))) break;
+          await access(parent, constants.R_OK | constants.X_OK);
+          if (parent === root) return { id, name: basename(path), realPath: path };
+        }
+      } catch {
+        // A retained path can disappear or become unreadable.
+      }
+    }
+    throw new Error('WORKSPACE_NOT_FOUND');
   }
   async resolveGitWorkspace(id: string): Promise<GitWorkspace | null> {
     const found = this.find(await this.tree(), id);
@@ -61,7 +92,7 @@ export class FilesystemWorkspaceCatalog implements WorkspaceCatalog, GitWorkspac
         }
       : null;
   }
-  private async tree(cleanupDiscovery = false): Promise<CatalogEntry> {
+  private async tree(discovery: Discovery = 'explorer'): Promise<CatalogEntry> {
     const root = await this.root;
     return (
       (await this.visit({
@@ -70,8 +101,8 @@ export class FilesystemWorkspaceCatalog implements WorkspaceCatalog, GitWorkspac
         name: '/',
         relativePath: '.',
         visited: new Set<string>(),
-        isRoot: true,
-        cleanupDiscovery,
+        depth: 0,
+        discovery,
       })) ?? this.entry(root, '/', '.', false, [])
     );
   }
@@ -81,41 +112,53 @@ export class FilesystemWorkspaceCatalog implements WorkspaceCatalog, GitWorkspac
     name: string;
     relativePath: string;
     visited: Set<string>;
-    isRoot?: boolean;
-    cleanupDiscovery?: boolean;
+    depth: number;
+    discovery: Discovery;
   }): Promise<CatalogEntry | null> {
     if (input.visited.has(input.realPath)) return null;
     input.visited.add(input.realPath);
     if (
-      input.cleanupDiscovery &&
-      !input.isRoot &&
+      input.discovery === 'cleanup' &&
+      input.depth > 0 &&
       (await isManagedScratchOwnerDirectory(input.realPath))
     )
       return null;
 
     const isGitRepository = await this.isGitRepository(input.realPath);
-    if (isGitRepository) {
-      return this.entry(input.realPath, input.name, input.relativePath, true, []);
+    const explorer = input.discovery === 'explorer';
+    if (isGitRepository || (explorer && input.depth === explorerDepth)) {
+      if (!isGitRepository) await access(input.realPath, constants.R_OK | constants.X_OK);
+      return this.entry(input.realPath, input.name, input.relativePath, isGitRepository, []);
     }
 
     let directoryEntries: Dirent[];
     try {
       directoryEntries = await readdir(input.realPath, { withFileTypes: true });
     } catch {
-      return input.isRoot
+      return input.depth === 0
         ? this.entry(input.realPath, input.name, input.relativePath, false, [])
         : null;
     }
 
     const children: CatalogEntry[] = [];
     for (const child of directoryEntries
-      .filter((entry) => !entry.name.startsWith('.'))
+      .filter(
+        (entry) =>
+          !entry.name.startsWith('.') && !(explorer && omittedExplorerDirectories.has(entry.name)),
+      )
       .sort((left, right) => this.compareNames(left.name, right.name))) {
       if (!child.isDirectory() && !child.isSymbolicLink()) continue;
       try {
         const childRealPath = await realpath(join(input.realPath, child.name));
-        const info = await stat(childRealPath);
-        if (!info.isDirectory() || !this.isWithin(input.root, childRealPath)) continue;
+        if (!this.isWithin(input.root, childRealPath)) continue;
+        if (
+          explorer &&
+          relative(input.root, childRealPath)
+            .split(sep)
+            .some((part) => part.startsWith('.') || omittedExplorerDirectories.has(part))
+        )
+          continue;
+        if (!(await stat(childRealPath)).isDirectory()) continue;
         const childRelativePath =
           input.relativePath === '.' ? child.name : `${input.relativePath}/${child.name}`;
         const visitedChild = await this.visit({
@@ -124,7 +167,8 @@ export class FilesystemWorkspaceCatalog implements WorkspaceCatalog, GitWorkspac
           name: child.name,
           relativePath: childRelativePath,
           visited: input.visited,
-          cleanupDiscovery: input.cleanupDiscovery,
+          depth: input.depth + 1,
+          discovery: input.discovery,
         });
         if (visitedChild) children.push(visitedChild);
       } catch {
@@ -142,7 +186,7 @@ export class FilesystemWorkspaceCatalog implements WorkspaceCatalog, GitWorkspac
   ): CatalogEntry {
     return {
       option: {
-        id: this.id(realPath),
+        id: workspaceId(realPath),
         name,
         relativePath,
         isGitRepository,
@@ -159,9 +203,6 @@ export class FilesystemWorkspaceCatalog implements WorkspaceCatalog, GitWorkspac
       if (found) return found;
     }
     return undefined;
-  }
-  private id(path: string): string {
-    return createHash('sha256').update(path).digest('base64url');
   }
   private compareNames(left: string, right: string): number {
     const foldedLeft = left.toLowerCase();

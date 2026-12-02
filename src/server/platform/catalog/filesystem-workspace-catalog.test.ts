@@ -8,6 +8,7 @@ import {
   chmod,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   readlink,
   rm,
@@ -18,7 +19,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FilesystemWorkspaceCatalog } from './filesystem-workspace-catalog.js';
 import {
@@ -26,6 +27,11 @@ import {
   scratchMarkerName,
 } from '../scratch/filesystem-session-scratch.js';
 import { workspaceId } from './workspace-id.js';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...fs, readdir: vi.fn(fs.readdir) };
+});
 
 describe('FilesystemWorkspaceCatalog', () => {
   const directories: string[] = [];
@@ -38,8 +44,13 @@ describe('FilesystemWorkspaceCatalog', () => {
     directories.push(root);
     await mkdir(join(root, 'beta'));
     await mkdir(join(root, 'Alpha', 'deep'), { recursive: true });
-    await mkdir(join(root, 'devel', 'dyne', 'gestalt', '.git'), { recursive: true });
-    await mkdir(join(root, 'devel', 'dyne', 'gestalt', 'not-traversed'));
+    await mkdir(join(root, 'devel', 'gestalt', '.git'), { recursive: true });
+    await mkdir(join(root, 'devel', 'gestalt', 'not-traversed'));
+    await mkdir(join(root, 'Alpha', 'deep', 'below-limit', '.git'), { recursive: true });
+    await mkdir(join(root, 'node_modules', 'dependency'), { recursive: true });
+    await mkdir(join(root, 'devel', '__pycache__'), { recursive: true });
+    await mkdir(join(root, 'cache'), { recursive: true });
+    await symlink(join(root, 'node_modules', 'dependency'), join(root, 'dependency-alias'));
     await mkdir(join(root, '.hidden', 'secret'), { recursive: true });
     await mkdir(join(root, 'visible', '.hidden'), { recursive: true });
     await writeFile(join(root, 'ordinary-file'), 'not a directory');
@@ -81,10 +92,12 @@ describe('FilesystemWorkspaceCatalog', () => {
       children: [{ name: 'inside', relativePath: 'alias/inside' }],
     });
     const devel = workspaces[0]?.children[3];
-    const repository = devel?.children[0]?.children[0];
+    expect(workspaces[0]?.children[1]?.children).toMatchObject([{ name: 'deep', children: [] }]);
+    expect(devel?.children).toHaveLength(1);
+    const repository = devel?.children[0];
     expect(repository).toMatchObject({
       name: 'gestalt',
-      relativePath: 'devel/dyne/gestalt',
+      relativePath: 'devel/gestalt',
       isGitRepository: true,
       children: [],
     });
@@ -104,11 +117,11 @@ describe('FilesystemWorkspaceCatalog', () => {
     expect(repository && (await catalog.resolve(repository.id))).toEqual({
       id: repository?.id,
       name: 'gestalt',
-      realPath: join(root, 'devel', 'dyne', 'gestalt'),
+      realPath: join(root, 'devel', 'gestalt'),
     });
     await expect(catalog.resolveGitWorkspace(repository!.id)).resolves.toEqual({
       id: repository!.id,
-      path: join(root, 'devel', 'dyne', 'gestalt'),
+      path: join(root, 'devel', 'gestalt'),
       isGitRepository: true,
     });
     await expect(catalog.resolveGitWorkspace(alias!.id)).resolves.toEqual({
@@ -144,15 +157,32 @@ describe('FilesystemWorkspaceCatalog', () => {
     });
   });
 
-  it('rejects an unknown opaque workspace ID', async () => {
+  it('resolves stale and retained IDs without reading past the picker limit', async () => {
     const root = await mkdtemp(join(tmpdir(), 'gestalt-mobile-root-'));
     directories.push(root);
+
+    const deep = join(root, 'first', 'second', 'third');
+    await mkdir(deep, { recursive: true });
+    await mkdir(join(root, 'node_modules', 'package'), { recursive: true });
+    const catalog = new FilesystemWorkspaceCatalog(root);
+    vi.mocked(readdir).mockClear();
+    await catalog.list();
+    await expect(catalog.resolve(workspaceId(deep))).rejects.toThrow('WORKSPACE_NOT_FOUND');
+    await expect(catalog.resolveGitWorkspace(workspaceId(deep))).resolves.toBeNull();
+    await expect(catalog.resolve(workspaceId(deep), deep)).resolves.toMatchObject({
+      realPath: deep,
+    });
+    await mkdir(join(root, 'first', '.git'));
+    await expect(catalog.resolve(workspaceId(deep), deep)).rejects.toThrow('WORKSPACE_NOT_FOUND');
 
     await expect(new FilesystemWorkspaceCatalog(root).resolve('unknown')).rejects.toThrow(
       'WORKSPACE_NOT_FOUND',
     );
     await expect(new FilesystemWorkspaceCatalog(root).resolveGitWorkspace('unknown')).resolves.toBe(
       null,
+    );
+    expect(new Set(vi.mocked(readdir).mock.calls.map(([path]) => path))).toEqual(
+      new Set([root, join(root, 'first')]),
     );
   });
 
@@ -172,7 +202,9 @@ describe('FilesystemWorkspaceCatalog', () => {
     const unmarked = join(workspacePath, 'tmp', 'sessions', `mobile-${'a'.repeat(64)}`);
     await mkdir(join(unmarked, '.git'), { recursive: true, mode: 0o700 });
     await symlink(workspacePath, join(root, 'alias'));
-    const catalog = new FilesystemWorkspaceCatalog(root);
+    const catalog = new FilesystemWorkspaceCatalog(root, (id) =>
+      id === workspaceId(owner.directory) ? owner.directory : undefined,
+    );
 
     const paths = await catalog.knownWorkspacePaths();
     expect(paths).toEqual(expect.arrayContaining([root, workspacePath, ordinary, unmarked]));

@@ -101,8 +101,9 @@ test('starts a kimi session from the provider picker and adapts the form', async
   await expect(page.getByRole('tree', { name: 'Session base' })).toBeVisible();
   await expect(page.getByLabel('Model thinking')).toHaveCount(0);
   await expect(page.getByLabel('Executor model')).toHaveCount(0);
-  await expect(page.getByLabel('Model')).toHaveValue('k2-thinking');
-  await expect(page.getByLabel('Model')).toContainText('k2-fast');
+  const model = page.getByRole('combobox', { name: 'Model', exact: true });
+  await expect(model).toHaveValue('k2-thinking');
+  await expect(model).toContainText('k2-fast');
 
   await page.getByRole('button', { name: 'Create session' }).click();
   await expect
