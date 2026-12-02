@@ -108,6 +108,12 @@ export class SqliteSessionRepository {
       this.db.prepare('SELECT * FROM relay_sessions ORDER BY updated_at DESC').all() as Row[]
     ).map(map);
   }
+  workspacePathForId(id: string): string | undefined {
+    const row = this.db
+      .prepare('SELECT workspace_path FROM relay_sessions WHERE workspace_id = ? LIMIT 1')
+      .get(id) as Pick<Row, 'workspace_path'> | undefined;
+    return row?.workspace_path;
+  }
   /** Workspace locators outlive Forget; they never grant deletion authority. */
   knownWorkspacePaths(): string[] {
     return (

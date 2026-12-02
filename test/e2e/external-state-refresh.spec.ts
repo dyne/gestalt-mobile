@@ -65,6 +65,39 @@ test('re-reads an active Org plan when its tab is opened', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Plan before filesystem edit' })).toHaveCount(0);
 });
 
+test('recovers an empty Codex model list and refreshes it without rediscovering workspaces', async ({
+  page,
+}) => {
+  let bootstrapReads = 0;
+  let modelReads = 0;
+  await page.route('**/api/bootstrap', (route) => {
+    bootstrapReads++;
+    return route.fulfill({
+      json: {
+        sessions: [],
+        profiles: [],
+        workspaces: [],
+        models: { codex: [], kimi: [] },
+        capabilities: { providers: { codex: { available: true }, kimi: { available: false } } },
+        sessionDefaults: { provider: 'codex', model: 'gpt-6.1-sol' },
+      },
+    });
+  });
+  await page.route('**/api/session-models/codex', (route) => {
+    modelReads++;
+    return route.fulfill({
+      json: { models: ['gpt-6.1-sol', modelReads === 1 ? 'first' : 'updated'] },
+    });
+  });
+  await page.goto('/');
+  const picker = page.getByLabel('Model', { exact: true });
+  await expect(picker.locator('option')).toHaveText(['gpt-6.1-sol', 'first']);
+  await page.getByRole('button', { name: 'Refresh models' }).click();
+  await expect(picker.locator('option')).toHaveText(['gpt-6.1-sol', 'updated']);
+  await expect(picker).toHaveValue('gpt-6.1-sol');
+  expect(bootstrapReads).toBe(1);
+});
+
 test('re-reads Git history after leaving and reopening the Git tab', async ({ page }) => {
   const repository = {
     id: 'repository',
@@ -74,6 +107,10 @@ test('re-reads Git history after leaving and reopening the Git tab', async ({ pa
     children: [],
   };
   let commit = { hash: 'a'.repeat(40), shortHash: 'aaaaaaa', subject: 'Old commit' };
+  let historyRequests = 0;
+  await page.addInitScript(() =>
+    localStorage.setItem('gestalt.filesystem-tree.selection', 'repository'),
+  );
   await page.route('**/api/bootstrap', (route) =>
     route.fulfill({
       contentType: 'application/json',
@@ -92,8 +129,9 @@ test('re-reads Git history after leaving and reopening the Git tab', async ({ pa
       }),
     }),
   );
-  await page.route('**/api/git/repositories/repository', (route) =>
-    route.fulfill({
+  await page.route('**/api/git/repositories/repository', (route) => {
+    historyRequests++;
+    return route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify({
         available: true,
@@ -106,17 +144,28 @@ test('re-reads Git history after leaving and reopening the Git tab', async ({ pa
         commits: [{ ...commit, author: 'Ada', authoredAt: '2026-08-15T10:00:00.000Z' }],
         fetchedAt: null,
       }),
-    }),
-  );
+    });
+  });
 
   await page.goto('/');
   const navigation = page.getByRole('navigation', { name: 'Primary' });
   await navigation.getByRole('button', { name: 'Git' }).click();
+  await expect(page.getByRole('treeitem', { name: /^repository/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(
+    page.getByText('Select this repository in the Git tree to load its status and history.'),
+  ).toBeVisible();
+  expect(historyRequests).toBe(0);
   await page.getByRole('treeitem', { name: /^repository/ }).click();
   await expect(page.getByText('Old commit')).toBeVisible();
 
   commit = { hash: 'b'.repeat(40), shortHash: 'bbbbbbb', subject: 'New external commit' };
   await navigation.getByRole('button', { name: 'Sessions' }).click();
+  const readsBeforeFocus = historyRequests;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  expect(historyRequests).toBe(readsBeforeFocus);
   await navigation.getByRole('button', { name: 'Git' }).click();
   await expect(page.getByText('New external commit')).toBeVisible();
   await expect(page.getByText('Old commit')).toHaveCount(0);

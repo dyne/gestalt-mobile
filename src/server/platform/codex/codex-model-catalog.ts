@@ -6,9 +6,15 @@
 
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import type { RuntimeExecutorConfiguration } from '../../features/plans/application/executor-model-evidence.js';
 
-import { launchCodexAppServer, type CodexProcess } from './codex-process-launcher.js';
+import {
+  codexChildEnvironment,
+  launchCodexAppServer,
+  type CodexProcess,
+} from './codex-process-launcher.js';
 
 type AppServer = Pick<CodexProcess, 'close'> & {
   rpc: { request(method: string, params: unknown): Promise<unknown> };
@@ -16,12 +22,25 @@ type AppServer = Pick<CodexProcess, 'close'> & {
 type Launch = (input: { profile: string; cwd: string }) => AppServer;
 
 const modelSchema = z.object({ id: z.string().min(1) });
+const page = { nextCursor: z.string().nullish() };
 const resultSchema = z.union([
-  z.object({ data: z.array(modelSchema) }),
-  z.object({ models: z.array(modelSchema) }),
-  z.object({ data: z.object({ models: z.array(modelSchema) }) }),
+  z.object({ data: z.array(modelSchema), ...page }),
+  z.object({ models: z.array(modelSchema), ...page }),
+  z.object({ data: z.object({ models: z.array(modelSchema) }), ...page }),
 ]);
 
+async function readCliModels(cwd: string): Promise<string[]> {
+  const { stdout } = await promisify(execFile)('codex', ['debug', 'models'], {
+    cwd,
+    env: codexChildEnvironment(),
+    timeout: 10_000,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+  const { models } = z
+    .object({ models: z.array(z.object({ slug: z.string().min(1), visibility: z.string() })) })
+    .parse(JSON.parse(stdout));
+  return models.filter((model) => model.visibility === 'list').map((model) => model.slug);
+}
 /** Bounded policy catalog from the same model/list source; missing effort support stays unknown. */
 export function decodeCodexPolicyCatalog(value: unknown): RuntimeExecutorConfiguration['catalog'] {
   const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
@@ -62,9 +81,17 @@ export class CodexModelCatalog {
     private readonly cwd: string,
     private readonly launch: Launch = launchCodexAppServer,
     private readonly timeoutMs = 5_000,
+    private readonly cliModels = readCliModels,
   ) {}
 
   async list(): Promise<string[]> {
+    const models = await this.appServerModels().catch(() =>
+      this.cliModels(this.cwd).catch(() => []),
+    );
+    return [...new Set(models)].sort((left, right) => left.localeCompare(right));
+  }
+
+  private async appServerModels(): Promise<string[]> {
     const server = this.launch({ profile: '', cwd: this.cwd });
     try {
       await this.withTimeout(
@@ -73,21 +100,26 @@ export class CodexModelCatalog {
           capabilities: null,
         }),
       );
-      const result = resultSchema.safeParse(
-        await this.withTimeout(server.rpc.request('model/list', {})),
-      );
-      if (!result.success) return [];
-      const models =
-        'models' in result.data
-          ? result.data.models
-          : Array.isArray(result.data.data)
-            ? result.data.data
-            : result.data.data.models;
-      return [...new Set(models.map((model) => model.id))].sort((left, right) =>
-        left.localeCompare(right),
-      );
-    } catch {
-      return [];
+      const models: string[] = [];
+      const seen = new Set<string>();
+      let cursor: string | null | undefined;
+      do {
+        const result = resultSchema.parse(
+          await this.withTimeout(server.rpc.request('model/list', cursor ? { cursor } : {})),
+        );
+        const rows =
+          'models' in result
+            ? result.models
+            : Array.isArray(result.data)
+              ? result.data
+              : result.data.models;
+        models.push(...rows.map((row) => row.id));
+        cursor = result.nextCursor;
+        if (cursor && (seen.has(cursor) || seen.size >= 64))
+          throw new Error('Invalid model catalog pagination');
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+      return models;
     } finally {
       server.close();
     }

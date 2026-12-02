@@ -17,6 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     selectedWorkspace: WorkspaceOption | null;
     expandedIds: ReadonlySet<string>;
     summary: RelayGitSummary | null;
+    loading?: boolean;
     refreshing: boolean;
     checkingOut: boolean;
     cloning: boolean;
@@ -40,6 +41,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     selectedWorkspace,
     expandedIds,
     summary,
+    loading = false,
     refreshing,
     checkingOut,
     cloning,
@@ -126,7 +128,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       {repositorySelected
         ? summary?.originUrl
           ? 'Origin remote. Select a folder to clone another repository.'
-          : 'No origin remote is configured for this repository.'
+          : summary
+            ? 'No origin remote is configured for this repository.'
+            : ''
         : selectedWorkspace
           ? `Clone into ${selectedWorkspace.name}.`
           : 'Select a folder to clone a repository.'}
@@ -220,8 +224,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         {:else}
           <p>This workspace is not a Git repository.</p>
         {/if}
-      {:else if !error}
+      {:else if loading}
         <p role="status">Loading repository status…</p>
+      {:else if !error}
+        <p>Select this repository in the Git tree to load its status and history.</p>
       {/if}
     {:else if selectedWorkspace}
       <p>
