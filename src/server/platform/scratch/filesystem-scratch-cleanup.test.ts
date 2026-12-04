@@ -7,6 +7,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { writeFileSync } from 'node:fs';
 import {
   chmod,
   lstat,
@@ -777,6 +778,21 @@ describe('managed scratch cleanup', () => {
       await chmod(denied, 0o700);
     }
   });
+
+  it('cleans a released owner with 100,000 build files', async () => {
+    const f = await fixture();
+    const { directory } = await leaseOwner(f.workspacePath, 'cli');
+    for (let batch = 0; batch < 100; batch++) {
+      const build = join(directory, String(batch));
+      await mkdir(build);
+      for (let file = 0; file < 1000; file++) writeFileSync(join(build, String(file)), '');
+    }
+    expect(await f.cleanup()).toMatchObject({
+      status: 'complete',
+      folders: { removed: 1, skipped: 0, failed: 0 },
+    });
+    await expect(lstat(directory)).rejects.toMatchObject({ code: 'ENOENT' });
+  }, 120_000);
 
   it('rechecks another server roster under the fence and prevents allocation during cleanup', async () => {
     const f = await fixture();

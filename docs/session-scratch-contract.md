@@ -281,9 +281,9 @@ forgotten. Unregistered nested test fixtures are disposable during final Forget.
 Nested ownership markers, leases/fences and indeterminate nested `tmp/sessions`
 namespaces are retained conservatively, including empty nested containers. An
 outer cleanup does not recursively retire another workspace's namespace.
-Inspection stops with a retained outcome above 128 levels. Clean Tmp also stops
-after 100,000 entries per payload. Explicit Forget checks every entry in a
-large payload before deletion. Unrelated eligible owners still clean.
+Inspection stops with a retained outcome above 128 levels. Clean TMP and
+explicit Forget validate every entry in an eligible payload before deletion,
+including build and dependency trees with more than 100,000 entries.
 Payload and marker retirement precede release of the cleanup invocation's own
 fences; the empty retired directory is then removed without recursive deletion
 of a fence or replacement namespace.
