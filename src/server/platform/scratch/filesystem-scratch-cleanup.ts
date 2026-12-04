@@ -243,10 +243,7 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
               containment,
             );
         }
-        // Manual Clean Tmp bounds opportunistic inspection. Explicit Forget
-        // has to finish checking large owners before retiring the session.
-        const inspectionBudget = () => (authorized ? undefined : { entries: 0 });
-        const readOnlyDirectories = await this.validatePayload(directory, inspectionBudget());
+        const readOnlyDirectories = await this.validatePayload(directory);
         let readOnlyRuntimeDirectories: ReadOnlyPayloadDirectory[] = [];
         if (marker.runtime) {
           const present = await validateRuntime(marker, marker.runtime, { allowRetiring: true });
@@ -260,10 +257,7 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
               onlyOwnerId ??
                 (authorizedSessionId ? mobileScratchOwnerId(authorizedSessionId) : undefined),
             );
-            readOnlyRuntimeDirectories = await this.validatePayload(
-              marker.runtime.directory,
-              inspectionBudget(),
-            );
+            readOnlyRuntimeDirectories = await this.validatePayload(marker.runtime.directory);
           }
         }
         await privateDirectory(directory, false);
@@ -535,7 +529,7 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
     }
   }
 
-  private async validatePayload(root: string, budget?: { entries: number }) {
+  private async validatePayload(root: string) {
     const links = new Map<string, bigint>();
     const readOnlyDirectories: ReadOnlyPayloadDirectory[] = [];
     const prefixLength = Buffer.byteLength(root) + 1;
@@ -551,7 +545,6 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
         reject('unrecognized');
       for (const entry of await readdir(directory, { encoding: 'buffer', withFileTypes: true })) {
         const child = entry.name;
-        if (budget && ++budget.entries > 100_000) reject('unrecognized');
         if (child.toString() === workspacePublicationName) reject('busy');
         if (
           directory !== root &&

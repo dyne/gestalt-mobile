@@ -154,24 +154,29 @@ export async function hasRuntimeOwner(
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
     throw error;
   }
-  const names = await readdir(container);
-  if (names.length > 10000) reject();
-  for (const name of names) {
-    if (!/^[0-9a-f]{20}$/.test(name)) continue;
+  const names = (await readdir(container)).filter((name) => /^[0-9a-f]{20}$/.test(name));
+  async function matches(name: string) {
+    const directory = join(container, name);
+    if (retainedDirectories?.has(directory)) return false;
     try {
-      await privateDirectory(join(container, name), false);
-      const record = (await readMarker(join(container, name, runtimeMarkerName))) as RuntimeOwner;
-      if (
+      await privateDirectory(directory, false);
+      const record = (await readMarker(join(directory, runtimeMarkerName))) as RuntimeOwner;
+      return (
         record.workspacePath === owner.workspacePath &&
-        !retainedDirectories?.has(join(container, name)) &&
         (owner.ownerId === undefined || record.ownerId === owner.ownerId)
-      )
-        return true;
-    } catch {
-      // Unattributable allocations stay untouched. They cannot establish
-      // ownership by this workspace or prevent unrelated sessions retiring.
-      continue;
+      );
+    } catch (error) {
+      // Resource exhaustion cannot establish absence of an owner.
+      if (['EMFILE', 'ENFILE', 'EIO'].includes((error as NodeJS.ErrnoException).code ?? ''))
+        throw error;
+      return false;
     }
+  }
+  // Bound open markers and finish each batch before deciding the owner is absent.
+  const batchSize = 16;
+  for (let start = 0; start < names.length; start += batchSize) {
+    const found = await Promise.all(names.slice(start, start + batchSize).map(matches));
+    if (found.includes(true)) return true;
   }
   return false;
 }

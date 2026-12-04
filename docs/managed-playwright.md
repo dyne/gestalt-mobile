@@ -199,7 +199,10 @@ Release a session's browser before removing or relocating its workspace state.
 For a controlled package update, release active browser owners, run the explicit
 operator update, inspect doctor/status, then start or resume the intended opted-in
 session. The manager retains old package releases while a session may still own
-one. Upgrade the manager contract first, then compatible Agents guidance/parser,
+one. A matching validated version is reused. After all managed Playwright clients
+have stopped, use `gestalt playwright update [VERSION] --prune-offline` to keep
+only the active managed package. Pin the installed version for offline cleanup.
+Upgrade the manager contract first, then compatible Agents guidance/parser,
 then Mobile/CLI consumers; enable profile consent after those components agree.
 
 Older components fail closed. Mobile currently consumes installation/doctor
