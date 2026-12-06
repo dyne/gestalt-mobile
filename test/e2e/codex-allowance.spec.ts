@@ -54,7 +54,7 @@ test('saves Use when over and logs a background redemption as information', asyn
   await expect(page.getByRole('status').filter({ hasText: message })).toBeVisible();
   await expect(page.getByRole('alert').filter({ hasText: message })).toHaveCount(0);
   await page.reload();
-  await page.getByRole('button', { name: 'Open configuration' }).click();
+  await page.getByRole('button', { name: 'Open menu' }).click();
   await page.getByRole('button', { name: 'Notifications' }).click();
   const history = page.getByRole('list', { name: 'Recent notifications' });
   await expect(history.getByText(message, { exact: true })).toHaveCount(1);

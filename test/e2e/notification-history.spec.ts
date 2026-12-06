@@ -44,14 +44,14 @@ async function openRelay(page: Page): Promise<void> {
 }
 
 async function openNotifications(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Open configuration' }).click();
+  await page.getByRole('button', { name: 'Open menu' }).click();
   await page.getByRole('button', { name: 'Notifications' }).click();
   await expect(page.getByRole('heading', { name: 'Recent notifications' })).toBeFocused();
 }
 
 test('keeps dismissed notifications in browser-local recent history', async ({ page }) => {
   await openRelay(page);
-  await page.getByRole('button', { name: 'Open configuration' }).click();
+  await page.getByRole('button', { name: 'Open menu' }).click();
   await page.getByRole('button', { name: 'Quit' }).click();
   await page
     .getByRole('dialog', { name: 'Quit Gestalt Mobile?' })
@@ -72,7 +72,7 @@ test('keeps dismissed notifications in browser-local recent history', async ({ p
   await expect(page.getByRole('list', { name: 'Recent notifications' })).toContainText(message);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Back' }).click();
-  await expect(page.getByRole('button', { name: 'Open configuration' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused();
 
   await page.reload();
   await openNotifications(page);

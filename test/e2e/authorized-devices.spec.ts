@@ -64,7 +64,7 @@ async function openDevices(page: Page, fontScale = 100): Promise<void> {
   );
   await page.goto('/');
   await page.addStyleTag({ content: `html { font-size: ${fontScale}% !important; }` });
-  const menu = page.getByRole('button', { name: 'Open configuration' });
+  const menu = page.getByRole('button', { name: 'Open menu' });
   await menu.click();
   await page.getByRole('button', { name: 'Authorized devices' }).click();
   await expect(page.getByRole('heading', { name: 'Authorized devices' })).toBeVisible();
@@ -89,7 +89,7 @@ test('authorized devices is mobile-safe and returns focus to the burger menu', a
   expect(await page.locator('img[src="x"]').count()).toBe(0);
   await page.screenshot({ path: 'test-results/auth/devices-mobile.png', fullPage: true });
   await page.getByRole('button', { name: 'Back' }).click();
-  await expect(page.getByRole('button', { name: 'Open configuration' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused();
 });
 
 test('shows a native named revoke confirmation and QR matching the copyable fragment link', async ({

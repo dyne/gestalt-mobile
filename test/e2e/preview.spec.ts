@@ -52,7 +52,7 @@ test('opens an isolated preview tab and stops the selected chat preview', async 
 
   await page.goto('/');
   await page.getByRole('button', { name: 'Chat', exact: true }).click();
-  const menu = page.getByRole('button', { name: 'Open configuration' });
+  const menu = page.getByRole('button', { name: 'Open menu' });
   await menu.click();
   const start = page.getByRole('button', { name: 'Start Preview', exact: true });
   await expect(start.locator('svg[aria-hidden="true"] use')).toHaveAttribute('href', /#play$/);

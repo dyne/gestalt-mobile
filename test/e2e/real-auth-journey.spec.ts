@@ -23,7 +23,7 @@ async function virtualPasskey(context: BrowserContext, page: Page) {
 }
 
 async function openDeviceManagement(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Open configuration' }).click();
+  await page.getByRole('button', { name: 'Open menu' }).click();
   await page.getByRole('button', { name: 'Authorized devices' }).click();
   await expect(page.getByRole('heading', { name: 'Authorized devices' })).toBeVisible();
 }
@@ -113,7 +113,7 @@ test.describe('real SimpleWebAuthn browser journey', () => {
 
     await firstPage.getByLabel('Device nickname').fill('Primary phone');
     await firstPage.getByRole('button', { name: 'Authorize this device' }).click();
-    await expect(firstPage.getByRole('button', { name: 'Open configuration' })).toBeVisible();
+    await expect(firstPage.getByRole('button', { name: 'Open menu' })).toBeVisible();
     await expect(firstPage.getByText(/No route matches GET \/api\/skill-profiles/)).toHaveCount(0);
     expect(
       (
@@ -124,12 +124,12 @@ test.describe('real SimpleWebAuthn browser journey', () => {
     ).toHaveLength(1);
     expect((await firstPage.request.get('/api/bootstrap')).status()).toBe(200);
     await expectWebSocket(firstPage, 'open');
-    await firstPage.getByRole('button', { name: 'Open configuration' }).click();
+    await firstPage.getByRole('button', { name: 'Open menu' }).click();
     await firstPage.getByRole('button', { name: 'Lock Gestalt Mobile' }).click();
     await expect(firstPage.getByRole('heading', { name: 'Unlock relay' })).toBeVisible();
     await firstPage.screenshot({ path: 'test-results/auth/real-login.png' });
     await firstPage.getByRole('button', { name: 'Sign in with a passkey' }).click();
-    await expect(firstPage.getByRole('button', { name: 'Open configuration' })).toBeVisible();
+    await expect(firstPage.getByRole('button', { name: 'Open menu' })).toBeVisible();
     await expectPreviewFormSubmission(firstPage);
 
     await openDeviceManagement(firstPage);
@@ -145,7 +145,7 @@ test.describe('real SimpleWebAuthn browser journey', () => {
     await expect(secondPage.getByRole('heading', { name: 'Authorize this device' })).toBeVisible();
     await secondPage.getByLabel('Device nickname').fill('Laptop');
     await secondPage.getByRole('button', { name: 'Authorize this device' }).click();
-    await expect(secondPage.getByRole('button', { name: 'Open configuration' })).toBeVisible();
+    await expect(secondPage.getByRole('button', { name: 'Open menu' })).toBeVisible();
 
     await firstPage.reload();
     await openDeviceManagement(firstPage);

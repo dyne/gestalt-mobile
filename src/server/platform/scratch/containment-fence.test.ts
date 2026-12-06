@@ -69,6 +69,15 @@ async function fixture() {
   await mkdir(selected);
   return { root, scratch, outer, selected };
 }
+function enclosingFences(root: string): string[] {
+  const fences: string[] = [];
+  for (let directory = root; dirname(directory) !== directory; directory = dirname(directory)) {
+    const parent = dirname(directory);
+    if (basename(parent) === 'sessions' && basename(dirname(parent)) === 'tmp')
+      fences.unshift(join(directory, containmentFenceName));
+  }
+  return fences;
+}
 function latch() {
   let release!: () => void;
   const wait = new Promise<void>((resolve) => {
@@ -116,10 +125,11 @@ describe('managed containment publication', () => {
     };
     await withScratchContainment(nested, async () => {
       expect(claims).toEqual([
+        ...enclosingFences(f.root),
         join(f.outer.directory, containmentFenceName),
         join(inner.directory, containmentFenceName),
       ]);
-      expect((await lstat(claims[0]!)).mode & 0o777).toBe(0o700);
+      for (const claim of claims) expect((await lstat(claim)).mode & 0o777).toBe(0o700);
       await expect(lstat(join(f.outer.directory, '.controller-lock'))).rejects.toMatchObject({
         code: 'ENOENT',
       });
@@ -254,6 +264,7 @@ describe('managed containment publication', () => {
     };
     await withHistoryScratchContainment(missing, () => {
       expect(claims).toEqual([
+        ...enclosingFences(f.root),
         join(f.outer.directory, containmentFenceName),
         join(inner.directory, containmentFenceName),
       ]);

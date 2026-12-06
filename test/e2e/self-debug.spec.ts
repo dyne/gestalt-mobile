@@ -100,14 +100,14 @@ for (const viewport of [
     await page.goto('/');
     await expect(page.getByRole('button', { name: /^Autopilot/ })).toHaveCount(0);
     await expect(page.getByText(/^Agents \(/)).toHaveCount(0);
-    await page.getByRole('button', { name: 'Open configuration' }).click();
+    await page.getByRole('button', { name: 'Open menu' }).click();
     await expect(page.getByRole('button', { name: 'DEBUG', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Open configuration' }).click();
+    await page.getByRole('button', { name: 'Open menu' }).click();
     await page.getByRole('button', { name: 'Open', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Chat', pressed: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Autopilot/ })).toHaveCount(0);
     await expect(page.getByText(/^Agents \(/)).toHaveCount(0);
-    await page.getByRole('button', { name: 'Open configuration' }).click();
+    await page.getByRole('button', { name: 'Open menu' }).click();
     await page.getByRole('button', { name: 'DEBUG', exact: true }).click();
     const confirmation = page.getByRole('dialog', {
       name: 'Confirm spawning a new Gestalt DEBUG session?',
@@ -124,7 +124,7 @@ for (const viewport of [
     });
     await confirmation.getByRole('button', { name: 'Cancel' }).click();
     expect(creates).toBe(0);
-    await page.getByRole('button', { name: 'Open configuration' }).click();
+    await page.getByRole('button', { name: 'Open menu' }).click();
     await page.getByRole('button', { name: 'DEBUG', exact: true }).click();
     await confirmation.getByRole('button', { name: 'Start Self DEBUG' }).click();
     await expect(confirmation).toHaveCount(0);

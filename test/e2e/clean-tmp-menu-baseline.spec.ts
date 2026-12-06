@@ -46,22 +46,15 @@ for (const viewport of [
         await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches),
       ).toBe(true);
 
-      const trigger = page.getByRole('button', { name: 'Open configuration', exact: true });
-      const menu = page.locator('#configuration-panel');
+      const trigger = page.getByRole('button', { name: 'Open menu', exact: true });
+      const menu = page.locator('#header-menu');
       await trigger.focus();
       await expect(trigger).toBeFocused();
       await page.keyboard.press('Enter');
       await expect(menu).toBeVisible();
-      const appearance = menu.getByRole('combobox', { name: 'Appearance', exact: true });
-      // Use the actual native popover's keyboard sequence; no simulated menu focus/CSS.
-      for (
-        let index = 0;
-        index < 20 && !(await appearance.evaluate((el) => el === document.activeElement));
-        index++
-      ) {
-        await page.keyboard.press('Tab');
-      }
-      await expect(appearance).toBeFocused();
+      const configuration = menu.getByRole('button', { name: 'Configuration', exact: true });
+      await page.keyboard.press('Tab');
+      await expect(configuration).toBeFocused();
       await page.screenshot({ path: testInfo.outputPath('menu-incumbent-top.png') });
 
       const upgrade = menu.getByRole('button', { name: 'Upgrade', exact: true });

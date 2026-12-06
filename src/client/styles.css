@@ -166,7 +166,7 @@ main {
   display: initial;
 }
 
-.configuration-panel {
+.header-menu {
   position: fixed;
   inset: calc(3.875rem + env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) auto
     auto;
@@ -188,34 +188,10 @@ main {
   box-shadow: 0 0.5rem 1.5rem var(--theme-shadow);
 }
 
-.configuration-logo {
+.menu-logo {
   inline-size: min(3rem, 14vw);
   block-size: auto;
   margin-inline-start: auto;
-}
-
-.appearance-control {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  min-inline-size: 0;
-  gap: 0.5rem;
-}
-
-.appearance-control span {
-  font-family: var(--theme-font-body);
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-.appearance-control select {
-  flex: 1 1 8rem;
-  inline-size: auto;
-  min-inline-size: 0;
-  max-inline-size: 100%;
-  min-block-size: 2.25rem;
-  padding-inline: 0.5rem;
-  field-sizing: content;
 }
 
 .bottom-navigation {

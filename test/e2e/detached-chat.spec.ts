@@ -101,7 +101,7 @@ test('keeps a detached Chat pinned while the main window follows another session
   await expect(detached.getByText('/work/session-a')).toBeVisible();
   await expect(detached.getByText('A before detach')).toBeVisible();
   await expect(detached.getByRole('navigation', { name: 'Primary' })).toHaveCount(0);
-  await expect(detached.getByRole('button', { name: 'Open configuration' })).toHaveCount(0);
+  await expect(detached.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Sessions' }).click();
   const sessionB = page.getByText('/work/session-b').locator('xpath=ancestor::li');

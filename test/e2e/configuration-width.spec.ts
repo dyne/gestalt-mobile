@@ -6,8 +6,213 @@
 
 import { expect, test } from '@playwright/test';
 import { mockAuthenticatedStatus } from './auth-fixture.js';
+import { ChatRelayFixture } from './chat-relay-fixture.js';
+import { chatSnapshot } from './chat-snapshot-fixture.js';
 
-test('configuration keeps version rows compact at normal and enlarged text sizes', async ({
+test('opens Configuration only from Menu and restores focus after Escape or Close', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockAuthenticatedStatus(page);
+  await page.route('**/api/bootstrap', (route) =>
+    route.fulfill({ json: { workspaces: [], profiles: [], sessions: [] } }),
+  );
+  await page.route('**/api/skill-profiles', (route) => route.fulfill({ json: { profiles: [] } }));
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveCSS('font-size', '16px');
+  const trigger = page.getByRole('button', { name: 'Open menu', exact: true });
+  const menu = page.getByRole('region', { name: 'Menu', exact: true });
+  const entry = page.getByRole('button', { name: 'Configuration', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Configuration', exact: true });
+  const primary = page.getByRole('navigation', { name: 'Primary' });
+  await expect(entry).toHaveCount(0);
+  await expect(primary.getByRole('button')).toHaveText(['Sessions', 'Git', 'Chat', 'Plan']);
+
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(menu.getByRole('heading', { name: 'Menu' })).toBeVisible();
+  await expect(entry).toHaveCount(1);
+  await expect(menu.getByLabel('Appearance')).toHaveCount(0);
+  await expect(menu.getByRole('button', { name: 'Configuration', exact: true })).toBeVisible();
+  for (const name of ['Notifications', 'Scratchpad', 'Clean TMP', 'Upgrade', 'Quit'])
+    await expect(menu.getByRole('button', { name, exact: true })).toBeInViewport();
+  await page.keyboard.press('Tab');
+  await expect(entry).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath('menu-390x844-font100.png') });
+
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(entry).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(menu).toBeHidden();
+  await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await entry.click();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(primary.getByRole('button')).toHaveText(['Sessions', 'Git', 'Chat', 'Plan']);
+});
+
+for (const { width, height, fontScale } of [
+  { width: 390, height: 844, fontScale: 100 },
+  { width: 1280, height: 800, fontScale: 100 },
+  { width: 390, height: 844, fontScale: 200 },
+]) {
+  test(`Configuration fits ${width}×${height} at ${fontScale}% text`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height });
+    await mockAuthenticatedStatus(page);
+    await new ChatRelayFixture(page).install([]);
+    await page.goto('/');
+    await page.locator('html').evaluate((element, scale) => {
+      element.style.fontSize = `${scale}%`;
+    }, fontScale);
+    await expect(page.locator('html')).toHaveCSS('font-size', `${(16 * fontScale) / 100}px`);
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    await page.getByRole('button', { name: 'Configuration', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Configuration' });
+    const settings = dialog.getByRole('region', { name: 'Settings' });
+    await expect(settings.getByLabel('Appearance')).toBeInViewport();
+    await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
+    await expect(dialog.getByRole('tablist')).toHaveCount(0);
+    const box = (await dialog.boundingBox())!;
+    if (width === 390) expect(box).toEqual({ x: 0, y: 0, width, height });
+    else {
+      expect(box.x).toBeGreaterThan(0);
+      expect(box.y).toBeGreaterThan(0);
+      expect(box.x + box.width).toBeLessThan(width);
+      expect(box.y + box.height).toBeLessThan(height);
+    }
+    expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+      true,
+    );
+    await page.screenshot({
+      path: testInfo.outputPath(`configuration-${width}x${height}-font${fontScale}.png`),
+    });
+  });
+}
+
+test('Configuration contains keyboard focus and preserves active chat, scroll and Appearance', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockAuthenticatedStatus(page);
+  const fixture = new ChatRelayFixture(page);
+  await fixture.install([
+    {
+      id: 'configuration-session',
+      state: 'ready',
+      threadId: 'configuration-thread',
+      workspaceId: 'configuration-workspace',
+      workspacePath: '/configuration-workspace',
+      profile: 'default',
+      activeTurnId: null,
+      pendingInteractions: [],
+    },
+  ]);
+  fixture.snapshot(
+    'configuration-session',
+    chatSnapshot({
+      items: Array.from({ length: 48 }, (_, index) => ({
+        id: `configuration-message-${index}`,
+        kind: 'user',
+        text: `Configuration conversation message ${index}`,
+        turnId: `configuration-turn-${index}`,
+      })),
+    }),
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await expect(page.getByText('Configuration conversation message 47')).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 350, behavior: 'instant' }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(350);
+
+  const trigger = page.getByRole('button', { name: 'Open menu' });
+  await trigger.click();
+  await page.getByRole('button', { name: 'Configuration', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Configuration' });
+  const close = dialog.getByRole('button', { name: 'Close', exact: true });
+  const appearance = dialog.getByRole('combobox', { name: 'Appearance' });
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(appearance).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(appearance).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+  const primary = page.getByRole('navigation', { name: 'Primary' });
+  await primary.getByRole('button', { name: 'Sessions' }).evaluate((button) => {
+    (button as HTMLButtonElement).focus();
+  });
+  await expect(close).toBeFocused();
+
+  const heading = dialog.getByRole('heading', { name: 'Settings' });
+  await heading.dispatchEvent('pointerdown', {
+    pointerType: 'touch',
+    pointerId: 7,
+    clientX: 280,
+    clientY: 200,
+  });
+  await heading.dispatchEvent('pointerup', {
+    pointerType: 'touch',
+    pointerId: 7,
+    clientX: 80,
+    clientY: 200,
+  });
+  await appearance.selectOption('minimal-dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'minimal-dark');
+  await page.mouse.move(350, 680);
+  await page.mouse.wheel(0, 500);
+  await close.click();
+  await expect(trigger).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Chat', pressed: true })).toBeVisible();
+  await expect(page.getByText('Configuration conversation message 47')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(350);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'minimal-dark');
+  await trigger.click();
+  await page.getByRole('button', { name: 'Configuration', exact: true }).click();
+  await expect(appearance).toHaveValue('minimal-dark');
+});
+
+test('Configuration scrolls Settings within a short viewport and keeps Close visible', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 300 });
+  await mockAuthenticatedStatus(page);
+  await new ChatRelayFixture(page).install([]);
+  await page.goto('/');
+  await page.locator('html').evaluate((element) => {
+    element.style.fontSize = '200%';
+  });
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  await page.getByRole('button', { name: 'Configuration', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Configuration' });
+  const appearance = dialog.getByRole('combobox', { name: 'Appearance' });
+  const close = dialog.getByRole('button', { name: 'Close', exact: true });
+  const before = await close.boundingBox();
+  await page.keyboard.press('Tab');
+  await expect(appearance).toBeFocused();
+  await expect(appearance).toBeInViewport({ ratio: 1 });
+  const content = dialog.locator('.configuration-content');
+  await expect.poll(() => content.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await expect(close).toBeInViewport();
+  expect(await close.boundingBox()).toEqual(before);
+});
+
+test('Menu keeps version rows compact at normal and enlarged text sizes', async ({
   page,
 }, testInfo) => {
   await mockAuthenticatedStatus(page);
@@ -38,8 +243,8 @@ test('configuration keeps version rows compact at normal and enlarged text sizes
       await page.locator('html').evaluate((element, scale) => {
         element.style.fontSize = `${scale}%`;
       }, fontScale);
-      await page.getByRole('button', { name: 'Open configuration' }).click();
-      const panel = page.locator('#configuration-panel');
+      await page.getByRole('button', { name: 'Open menu' }).click();
+      const panel = page.locator('#header-menu');
       await expect(panel).toBeVisible();
       const playwright = panel.getByText('Playwright MCP', { exact: true });
       await expect(playwright.locator('..').locator('dd')).toHaveText('0.0.85');

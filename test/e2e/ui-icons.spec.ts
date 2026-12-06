@@ -37,7 +37,7 @@ test('navigation, menu and composer render references to a single external SVG',
   ]);
   fixture.snapshot('s', chatSnapshot({}));
   await page.goto('/');
-  const menu = page.getByRole('button', { name: 'Open configuration' });
+  const menu = page.getByRole('button', { name: 'Open menu' });
   await menu.click();
   const bell = page.getByRole('button', { name: 'Notifications' }).locator('use');
   await expect

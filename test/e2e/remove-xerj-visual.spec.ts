@@ -30,7 +30,7 @@ async function visibleControlBounds(control: Locator) {
   await expect(control).toBeInViewport({ ratio: 1 });
   const bounds = await control.evaluate((element) => {
     const box = element.getBoundingClientRect();
-    const panel = element.closest('#configuration-panel')!.getBoundingClientRect();
+    const panel = element.closest('#header-menu')!.getBoundingClientRect();
     return {
       top: box.top,
       bottom: box.bottom,
@@ -208,7 +208,7 @@ for (const settings of [
       await expect(page.getByRole('textbox', { name: 'Prompt' })).toBeEnabled();
       expect(createRequests).toBe(1);
       await page.screenshot({ path: screenshotPath(`${prefix}-fresh-chat.png`), fullPage: true });
-      await page.getByRole('button', { name: 'Open configuration' }).click();
+      await page.getByRole('button', { name: 'Open menu' }).click();
       const tools = page.getByRole('region', { name: 'Repository tools' });
       await tools.locator('summary').click();
       await expect(tools.locator('summary')).toHaveAccessibleName(
@@ -244,17 +244,17 @@ for (const settings of [
       await expect(page.locator('body')).not.toContainText(/XERJ|Xerj|Workspace discovery/);
       expect(restoreRequests).toBe(0);
       await page.screenshot({ path: screenshotPath(`${prefix}-chat.png`), fullPage: true });
-      await page.getByRole('button', { name: 'Open configuration' }).click();
-      const panel = page.locator('#configuration-panel');
+      await page.getByRole('button', { name: 'Open menu' }).click();
+      const panel = page.locator('#header-menu');
       await panel.evaluate((element) => {
         element.scrollTop = 0;
       });
-      controlMetrics.appearance = await visibleControlBounds(
-        panel.getByRole('combobox', { name: 'Appearance' }),
+      controlMetrics.configuration = await visibleControlBounds(
+        panel.getByRole('button', { name: 'Configuration', exact: true }),
       );
       await page.screenshot({ path: screenshotPath(`${prefix}-header.png`), fullPage: true });
       await expect(page.getByRole('region', { name: 'Workspace discovery' })).toHaveCount(0);
-      await expect(page.locator('#configuration-panel')).not.toContainText(/XERJ|Xerj|Indexer/);
+      await expect(page.locator('#header-menu')).not.toContainText(/XERJ|Xerj|Indexer/);
       const quit = panel.getByRole('button', { name: 'Quit', exact: true });
       await quit.scrollIntoViewIfNeeded();
       await quit.focus();

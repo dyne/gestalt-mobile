@@ -64,7 +64,7 @@ for (const viewport of [
       await page.locator('html').evaluate((element, scale) => {
         element.style.fontSize = `${scale}%`;
       }, fontScale);
-      await page.getByRole('button', { name: 'Open configuration' }).click();
+      await page.getByRole('button', { name: 'Open menu' }).click();
       const versions = page.getByRole('region', { name: 'Versions' });
       await versions.scrollIntoViewIfNeeded();
       await expect(versions).toContainText('Serena');
@@ -76,7 +76,7 @@ for (const viewport of [
       );
       expect(
         await page
-          .locator('#configuration-panel')
+          .locator('#header-menu')
           .evaluate((element) => element.scrollWidth <= element.clientWidth),
       ).toBe(true);
       const bounds = await versions.boundingBox();
@@ -87,7 +87,7 @@ for (const viewport of [
         path: `${evidence}/versions-${viewport.width}-font${fontScale}.png`,
       });
       if (viewport.width === 390 && fontScale === 200) {
-        const panel = page.locator('#configuration-panel');
+        const panel = page.locator('#header-menu');
         expect(
           await panel.evaluate(
             (element) =>
@@ -101,7 +101,7 @@ for (const viewport of [
         expect(
           await quit.evaluate((element) => {
             const bounds = element.getBoundingClientRect();
-            const panel = element.closest('#configuration-panel')!.getBoundingClientRect();
+            const panel = element.closest('#header-menu')!.getBoundingClientRect();
             return bounds.top >= panel.top && bounds.bottom <= Math.min(panel.bottom, innerHeight);
           }),
         ).toBe(true);
@@ -166,7 +166,7 @@ for (const viewport of [
         await page.screenshot({ path: `${evidence}/unavailable-end-390-font200.png` });
       }
       await warning.getByRole('button', { name: 'Dismiss warning notification' }).click();
-      await page.getByRole('button', { name: 'Open configuration' }).click();
+      await page.getByRole('button', { name: 'Open menu' }).click();
       await page.getByRole('button', { name: 'Notifications', exact: true }).click();
       await expect(page.getByRole('list', { name: 'Recent notifications' })).toContainText(
         failureMessage,

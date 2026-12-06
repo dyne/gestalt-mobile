@@ -195,7 +195,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     codex: [defaultSessionModel],
   });
   let componentVersions = $state.raw<ComponentVersion[]>([]);
-  let configurationOpen = $state(false);
+  let headerMenuOpen = $state(false);
   let retrievalStatus = $state.raw<SessionRetrievalReadiness | null>(null);
   let readinessLoading = $state(false);
   let readinessAbort: AbortController | undefined;
@@ -227,7 +227,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       if (!controller.signal.aborted)
         toastQueue.enqueue({
           kind: 'warning',
-          message: 'Could not refresh tool readiness. Reopen configuration or refresh to retry.',
+          message: 'Could not refresh tool readiness. Reopen the menu or refresh to retry.',
         });
     } finally {
       if (!controller.signal.aborted && id === sessionId) readinessLoading = false;
@@ -235,7 +235,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
 
   $effect(() => {
-    if (!configurationOpen || !readinessEligible || !sessionId) {
+    if (!headerMenuOpen || !readinessEligible || !sessionId) {
       readinessAbort?.abort();
       retrievalStatus = null;
       readinessLoading = false;
@@ -590,7 +590,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         readinessAbort?.abort();
         retrievalStatus = null;
         readinessLoading = false;
-      } else if (configurationOpen && readinessEligible && !readinessLoading)
+      } else if (headerMenuOpen && readinessEligible && !readinessLoading)
         void refreshToolReadiness();
     },
     onSessionEvent: (event) => handleChatMetadataEvent(event),
@@ -1729,7 +1729,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   function isInteractiveTarget(target: EventTarget | null): boolean {
     return (
       target instanceof Element &&
-      target.closest('button, input, textarea, select, a, summary, [contenteditable]') !== null
+      target.closest(
+        'button, input, textarea, select, a, summary, [contenteditable], .configuration-dialog',
+      ) !== null
     );
   }
 
@@ -2503,7 +2505,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           : undefined}
         {readinessLoading}
         onreadinessrefresh={() => void refreshToolReadiness()}
-        onconfigurationchange={(open) => (configurationOpen = open)}
+        onmenuchange={(open) => (headerMenuOpen = open)}
         contextualActions={headerActions}
         {passkeyAuthEnabled}
         {onlock}

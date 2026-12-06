@@ -108,9 +108,14 @@ async function updateFixturePlan(
 function fakeAppServer(input: AppServerLaunchInput, launches: AppServerLaunchInput[]): AppServer {
   launches.push(input);
   const threadId = `thread-${launches.length}`;
+  let closed = false;
+  const close = () => {
+    closed = true;
+  };
   return {
     rpc: {
       request: async (method: string, params: unknown) => {
+        if (closed) throw new Error('FIXTURE_APP_SERVER_CLOSED');
         if (method === 'model/list') return { data: [{ id: 'gpt-5.6-terra' }] };
         if (method === 'skills/list') {
           const cwd = (params as { cwds: string[] }).cwds[0];
@@ -123,7 +128,8 @@ function fakeAppServer(input: AppServerLaunchInput, launches: AppServerLaunchInp
       onNotification: () => () => {},
       onServerRequest: () => () => {},
     },
-    close: () => {},
+    close,
+    closeAndWait: async () => close(),
     onExit: () => () => {},
   };
 }
@@ -182,6 +188,7 @@ test('runs the reviewed helper through the real relay and selected mobile sessio
   const dataDir = await mkdtemp(join(tmpdir(), 'gestalt-mobile-plan-state-'));
   const homeDirectory = await mkdtemp(join(tmpdir(), 'gestalt-mobile-plan-auth-'));
   const workspace = join(root, 'workspace');
+  const isolatedWorkspace = join(root, 'isolated-workspace');
   const planPath = join(workspace, 'lifecycle.org');
   const launches: AppServerLaunchInput[] = [];
   const errors: string[] = [];
@@ -241,6 +248,7 @@ test('runs the reviewed helper through the real relay and selected mobile sessio
 
   try {
     await mkdir(workspace);
+    await mkdir(isolatedWorkspace);
     await writeFile(planPath, fixturePlan);
     await seedAuthenticatedRelay(homeDirectory, relyingParty);
     const relayUrl = await startRelay();
@@ -254,11 +262,11 @@ test('runs the reviewed helper through the real relay and selected mobile sessio
     )) as {
       workspaces: Array<{ children: Array<{ id: string; name: string }> }>;
     };
-    const workspaceId = bootstrap.workspaces[0]?.children.find(
-      (item) => item.name === 'workspace',
-    )?.id;
-    expect(workspaceId).toBeTruthy();
-    const createSession = async (): Promise<StartedSession> => {
+    const createSession = async (workspaceName: string): Promise<StartedSession> => {
+      const workspaceId = bootstrap.workspaces[0]?.children.find(
+        (item) => item.name === workspaceName,
+      )?.id;
+      expect(workspaceId).toBeTruthy();
       const response = await authorizedFetch(`${relayUrl}/api/sessions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -272,9 +280,9 @@ test('runs the reviewed helper through the real relay and selected mobile sessio
       expect(response.status).toBe(202);
       return response.json() as Promise<StartedSession>;
     };
-    const isolatedSession = await createSession();
+    const isolatedSession = await createSession('isolated-workspace');
     await new Promise((resolveDelay) => setTimeout(resolveDelay, 10));
-    const owningSession = await createSession();
+    const owningSession = await createSession('workspace');
     const sessionLaunches = launches.filter((launch) => launch.environment);
     expect(sessionLaunches).toHaveLength(2);
     owningStatusDirectory =

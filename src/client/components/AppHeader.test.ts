@@ -28,7 +28,7 @@ it('ignores obsolete extra header state while retaining ordinary controls', () =
   render(AppHeader, { ...legacy, theme: 'dyne-org', onthemechange: () => {} });
   expect(screen.queryByRole('region', { name: 'Workspace discovery', hidden: true })).toBeNull();
   expect(screen.queryByText(/XERJ/)).toBeNull();
-  const menu = within(document.getElementById('configuration-panel')!);
+  const menu = within(document.getElementById('header-menu')!);
   for (const name of ['Clean TMP', 'Upgrade', 'Quit', 'Notifications', 'Scratchpad'])
     expect(menu.getByRole('button', { name, hidden: true })).toBeTruthy();
 });
@@ -36,6 +36,24 @@ it('ignores obsolete extra header state while retaining ordinary controls', () =
 afterEach(cleanup);
 
 describe('AppHeader', () => {
+  it('dismisses Menu for the Configuration dialog and restores trigger focus on close', async () => {
+    render(AppHeader, { theme: 'dyne-org', onthemechange: () => {} });
+    const trigger = screen.getByRole('button', { name: 'Open menu' });
+    const menu = document.getElementById('header-menu')!;
+    const hidePopover = vi.fn();
+    menu.hidePopover = hidePopover;
+    const entry = within(menu).getByRole('button', { name: 'Configuration', hidden: true });
+
+    entry.focus();
+    await fireEvent.click(entry);
+
+    expect(hidePopover).toHaveBeenCalledOnce();
+    const dialog = screen.getByRole('dialog', { name: 'Configuration' });
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Configuration' })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it.each(['working', 'ready', 'unavailable', 'unverified'] as const)(
     'shows just the Playwright version for %s readiness',
     (status) => {
@@ -60,7 +78,7 @@ describe('AppHeader', () => {
   it('places Clean TMP before Upgrade without a confirmation dialog', async () => {
     const oncleantmp = vi.fn(async () => {});
     render(AppHeader, { theme: 'dyne-org', onthemechange: () => {}, oncleantmp });
-    const menu = within(document.getElementById('configuration-panel')!);
+    const menu = within(document.getElementById('header-menu')!);
     const action = menu.getByRole('button', { name: /^Clean TMP$/, hidden: true });
     const upgrade = menu.getByRole('button', { name: 'Upgrade', hidden: true });
     expect(action.compareDocumentPosition(upgrade) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -73,7 +91,7 @@ describe('AppHeader', () => {
     const oncleantmp = vi.fn(async () => {});
     const props = { theme: 'dyne-org' as const, onthemechange: () => {}, oncleantmp };
     const { rerender } = render(AppHeader, { ...props, cleanTmpPending: true });
-    const menu = within(document.getElementById('configuration-panel')!);
+    const menu = within(document.getElementById('header-menu')!);
     const action = menu.getByRole('button', {
       name: /^Clean TMP$/,
       hidden: true,
@@ -108,7 +126,7 @@ describe('AppHeader', () => {
         }),
     );
     render(AppHeader, { theme: 'dyne-org', onthemechange: () => {}, onupgrade });
-    const menu = document.getElementById('configuration-panel')!;
+    const menu = document.getElementById('header-menu')!;
     await fireEvent.click(within(menu).getByRole('button', { name: 'Upgrade', hidden: true }));
     const dialog = screen.getByRole('dialog', { name: 'Upgrade Gestalt Mobile?' });
     const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
@@ -127,7 +145,7 @@ describe('AppHeader', () => {
     await vi.waitFor(() => expect(dialog.getAttribute('aria-busy')).toBe('false'));
     expect((cancel as HTMLButtonElement).disabled).toBe(false);
     await fireEvent.click(cancel);
-    expect(screen.getByRole('button', { name: 'Open configuration' })).toBe(document.activeElement);
+    expect(screen.getByRole('button', { name: 'Open menu' })).toBe(document.activeElement);
   });
 
   it('adds and removes the contextual CLI copy action and closes the menu after copying', async () => {
@@ -297,7 +315,7 @@ describe('AppHeader', () => {
     const onquit = vi.fn(async () => undefined);
     render(AppHeader, { theme: 'dyne-org', onthemechange: () => {}, onquit });
 
-    const menu = document.getElementById('configuration-panel')!;
+    const menu = document.getElementById('header-menu')!;
     await fireEvent.click(within(menu).getByRole('button', { name: 'Quit', hidden: true }));
 
     const dialog = screen.getByRole('dialog', { name: 'Quit Gestalt Mobile?' });
@@ -310,7 +328,7 @@ describe('AppHeader', () => {
     await Promise.resolve();
     expect(dialog.hasAttribute('open')).toBe(false);
     expect(onquit).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Open configuration' })).toBe(document.activeElement);
+    expect(screen.getByRole('button', { name: 'Open menu' })).toBe(document.activeElement);
 
     await fireEvent.click(within(menu).getByRole('button', { name: 'Quit', hidden: true }));
     await fireEvent.click(dialog.querySelector<HTMLButtonElement>('.confirm-quit')!);
@@ -337,9 +355,12 @@ describe('AppHeader', () => {
   it('renders the registry options in stable order and reports their stable IDs', async () => {
     const onthemechange = vi.fn();
     render(AppHeader, { theme: 'minimal-light', onthemechange });
-    const appearance = screen.getByRole('combobox', {
+    const menu = within(document.getElementById('header-menu')!);
+    expect(menu.queryByRole('combobox', { name: 'Appearance', hidden: true })).toBeNull();
+    await fireEvent.click(menu.getByRole('button', { name: 'Configuration', hidden: true }));
+    const settings = screen.getByRole('region', { name: 'Settings' });
+    const appearance = within(settings).getByRole('combobox', {
       name: 'Appearance',
-      hidden: true,
     }) as HTMLSelectElement;
     expect([...appearance.options].map((option) => [option.value, option.text])).toEqual([
       ['dyne-org', 'Dyne.org'],

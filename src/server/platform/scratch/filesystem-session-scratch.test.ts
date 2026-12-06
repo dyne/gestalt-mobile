@@ -13,6 +13,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  realpath,
   rename,
   rm,
   symlink,
@@ -36,14 +37,16 @@ const fixtures: string[] = [];
 afterEach(async () => {
   await Promise.all(fixtures.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
-async function fixture() {
-  const base = join(process.cwd(), 'tmp', 'mobile-scratch-tests');
-  await mkdir(base, { recursive: true, mode: 0o700 });
-  await writeFile(join(base, '.gitignore'), '*\n', { flag: 'wx' }).catch(
-    (error: NodeJS.ErrnoException) => {
-      if (error.code !== 'EEXIST') throw error;
-    },
-  );
+const checkoutFixtureBase = join(process.cwd(), 'tmp', 'mobile-scratch-tests');
+async function fixture(base = checkoutFixtureBase) {
+  if (base === checkoutFixtureBase) {
+    await mkdir(base, { recursive: true, mode: 0o700 });
+    await writeFile(join(base, '.gitignore'), '*\n', { flag: 'wx' }).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'EEXIST') throw error;
+      },
+    );
+  }
   const root = await mkdtemp(join(base, 'gestalt-scratch-'));
   fixtures.push(root);
   const workspacePath = join(root, 'workspace with spaces');
@@ -120,8 +123,10 @@ describe('FilesystemSessionScratch', () => {
   });
 
   it('isolates two sessions and overlapping session IDs in two workspaces', async () => {
-    const first = await fixture();
-    const second = await fixture();
+    // Concurrent peers have independent containment even when the checkout is managed.
+    const base = await realpath('/tmp');
+    const first = await fixture(base);
+    const second = await fixture(base);
     const scratch = new FilesystemSessionScratch();
     const contexts = await Promise.all([
       scratch.allocate(first),
