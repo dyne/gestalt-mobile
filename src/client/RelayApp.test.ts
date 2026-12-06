@@ -556,7 +556,7 @@ describe('RelayApp chat controller composition', () => {
         'No temporary folders to remove.',
       ),
     );
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('No temporary folders to remove.');
     expect(
       f.fetcher.mock.calls.filter(([path]) => String(path) === '/api/maintenance/clean-tmp'),
     ).toHaveLength(2);

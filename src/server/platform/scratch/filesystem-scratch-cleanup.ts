@@ -6,7 +6,17 @@
 
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, realpath, rename, rm, rmdir } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  rmdir,
+} from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   emptyScratchCounts,
@@ -39,6 +49,18 @@ import {
 
 function reject(reason: ScratchCleanupReason): never {
   throw new Error(`SCRATCH_CLEANUP_${reason}`);
+}
+
+/** A same-device bind mount is invisible to a device-number check. */
+async function assertNoMountedPayload(roots: string[]) {
+  if (process.platform !== 'linux') return;
+  for (const line of (await readFile('/proc/self/mountinfo', 'utf8')).split('\n')) {
+    const path = line
+      .split(' ')[4]
+      ?.replace(/\\([0-7]{3})/g, (_, octal: string) => String.fromCharCode(parseInt(octal, 8)));
+    if (path && roots.some((root) => path === root || path.startsWith(root + '/')))
+      reject('unsafe');
+  }
 }
 
 /** POSIX payload names need not be UTF-8. Keep their bytes for filesystem calls. */
@@ -82,6 +104,8 @@ async function prepareReadOnlyDirectories(
 
 /** Only the managed namespace is traversed. There are no prefix/age/PID legacy recognizers. */
 export class FilesystemScratchCleanup implements ScratchCleanupStorage {
+  constructor(private readonly forgotten?: (sessionId: string) => boolean) {}
+
   async cleanSession(
     session: ScratchSessionOwner,
     authorized: () => boolean,
@@ -198,6 +222,7 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
       let containment: Awaited<ReturnType<typeof claimScratchContainment>> | undefined;
       let directory = join(container, name);
       let outcome: 'removed' | 'skipped' | 'failed' | undefined;
+      let skipReason: ScratchCleanupReason | undefined;
       try {
         const ownerId = managedScratchOwnerId(name);
         if (!ownerId) reject('unrecognized');
@@ -208,6 +233,9 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
         containment = await claimScratchContainment(directory, ownerId, inherited);
         release = await claimOwnerFence(directory);
         const marker = await readManagedScratchOwner(directory, workspacePath, ownerId);
+        await assertNoMountedPayload(
+          marker.runtime ? [directory, marker.runtime.directory] : [directory],
+        );
         const closedSession = { id: marker.sessionId, workspacePath };
         const releaseAuthority =
           marker.ownerKind === 'mobile-session' && canCleanClosedSession?.(closedSession)
@@ -241,11 +269,17 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
           }
           reject('lease');
         }
-        if (authorized) {
+        const forgotten = this.forgotten;
+        const nestedAuthority =
+          authorized ??
+          (marker.ownerKind === 'mobile-session' && forgotten?.(marker.sessionId)
+            ? () => forgotten(marker.sessionId)
+            : undefined);
+        if (nestedAuthority) {
           await this.retireNestedNamespaces(
             directory,
             protectedSessions,
-            authorized,
+            nestedAuthority,
             authorizedSessionId,
             containment,
           );
@@ -256,7 +290,7 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
             await this.retireNestedNamespaces(
               marker.runtime.directory,
               protectedSessions,
-              authorized,
+              nestedAuthority,
               authorizedSessionId,
               containment,
             );
@@ -334,6 +368,7 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
                     : 'io';
         counts.reasons[reason]++;
         outcome = reason === 'io' ? 'failed' : 'skipped';
+        if (outcome === 'skipped') skipReason = reason;
         counts[outcome]++;
       } finally {
         if (release) {
@@ -359,6 +394,18 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
             }
             counts.reasons.io++;
           }
+        }
+        if (
+          outcome === 'skipped' &&
+          skipReason &&
+          managedScratchOwnerId(name) &&
+          !/[\\/\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(workspaceName)
+        ) {
+          (counts.skippedFolders ??= []).push({
+            workspaceName,
+            relativePath: `tmp/sessions/${name}`,
+            reason: skipReason,
+          });
         }
         if (
           (outcome === 'failed' ||

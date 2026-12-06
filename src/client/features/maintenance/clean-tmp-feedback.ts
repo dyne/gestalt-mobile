@@ -54,12 +54,28 @@ export function cleanTmpFeedback(result: CleanTmpResult): ToastInput {
   }
   if (partial) parts.push('Try Clean TMP again.');
   // Do not deduplicate by a fixed code: a later run can have different counts.
-  const kind = partial ? 'error' : 'success';
+  const reclaimed =
+    folders.removed > 0 || (compaction?.status === 'compacted' && compaction.bytes > 0);
+  const kind = !partial && reclaimed ? 'success' : 'error';
   const message = parts.join(' ');
-  if (!folders.failed || !failedFolders?.length) return { kind, message };
-  const details = failedFolders.map(
+  const details = (failedFolders ?? []).map(
     ({ workspaceName, relativePath }) => `“${relativePath}” in “${workspaceName}”`,
   );
-  parts[failureIndex] = `Could not remove ${cleanupFolderPreview(details, folders.failed)}.`;
+  if (folders.failed && details.length)
+    parts[failureIndex] = `Could not remove ${cleanupFolderPreview(details, folders.failed)}.`;
+  const labels = {
+    protected: 'Saved session or contained workspace',
+    busy: 'Cleanup or publication lock busy, or folder changed',
+    lease: 'Unreleased or invalid lease',
+    unrecognized: 'Unrecognized ownership or nested scratch',
+    unsafe: 'Filesystem safety check failed',
+    unavailable: 'Unavailable',
+    io: 'Filesystem error',
+  };
+  for (const folder of result.skippedFolders ?? [])
+    details.push(
+      `${labels[folder.reason]} — “${folder.relativePath}” in “${folder.workspaceName}”`,
+    );
+  if (!details.length) return { kind, message };
   return { kind, message: parts.join(' '), history: { message, details } };
 }

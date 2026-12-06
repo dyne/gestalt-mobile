@@ -32,6 +32,7 @@ import { FilesystemScratchCleanup } from './filesystem-scratch-cleanup.js';
 import { FilesystemSessionScratch, scratchMarkerName } from './filesystem-session-scratch.js';
 import { claimOwnerFence } from './owner-fence.js';
 import { withScratchContainment } from './containment-fence.js';
+import { inspectForgottenScratch } from '../../cli/clean-forgotten-scratch.js';
 
 const gates = vi.hoisted(() => ({
   read: undefined as undefined | ((path: string) => Promise<void>),
@@ -235,6 +236,55 @@ try {
 }
 
 describe('managed scratch cleanup', () => {
+  it.each(['menu', 'cli'])(
+    'reclaims a forgotten task tree beside a new session via %s',
+    async (entry) => {
+      const f = await fixture();
+      const old = f.session('old');
+      const owner = await f.scratch.allocate(old);
+      const nested = join(owner.directory, 'task-work', 'l11');
+      await mkdir(nested, { recursive: true });
+      const child = await f.scratch.allocate({ id: 'old-child', workspacePath: nested });
+      const replacement = f.session('new');
+      f.sessions.save(replacement);
+      const current = await f.scratch.allocate(replacement);
+      const lease = await f.scratch.borrow(old);
+      try {
+        if (entry === 'cli') {
+          f.db
+            .prepare(
+              'INSERT INTO session_forget_operations(session_id,operation_id,phase,updated_at,keep_files_requested) VALUES (?,?,?,?,1)',
+            )
+            .run(old.id, randomUUID(), 'completed', new Date().toISOString());
+          vi.stubEnv('XDG_STATE_HOME', join(f.root, 'state'));
+          await inspectForgottenScratch(f.workspacePath, false, f.root);
+          await inspectForgottenScratch(f.workspacePath, true, f.root);
+        } else {
+          const storage = new FilesystemScratchCleanup((id) => id === old.id);
+          expect(
+            (await storage.cleanWorkspace(f.workspacePath, () => f.sessions.list())).reasons.lease,
+          ).toBe(1);
+        }
+        await expect(lstat(child.directory)).resolves.toBeDefined();
+        await lease.release();
+        if (entry === 'cli') {
+          await inspectForgottenScratch(f.workspacePath, false, f.root);
+          await expect(lstat(owner.directory)).resolves.toBeDefined();
+          expect(await inspectForgottenScratch(f.workspacePath, true, f.root)).toBe(true);
+        } else {
+          const storage = new FilesystemScratchCleanup((id) => id === old.id);
+          expect(
+            (await storage.cleanWorkspace(f.workspacePath, () => f.sessions.list())).removed,
+          ).toBe(1);
+        }
+        await expect(lstat(owner.directory)).rejects.toMatchObject({ code: 'ENOENT' });
+        await expect(lstat(current.directory)).resolves.toBeDefined();
+      } finally {
+        vi.unstubAllEnvs();
+        await f.storage.cleanWorkspace(f.workspacePath, () => []);
+      }
+    },
+  );
   it('blocks actual Launcher allocation while Mobile holds the containing owner before retirement', async () => {
     const f = await fixture();
     const outer = await f.scratch.allocate(f.session('outer-orphan'));

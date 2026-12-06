@@ -2047,7 +2047,10 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   const providerRuntimes = { codex: runtime };
   const ownerRuntime = (session: Readonly<{ provider: LlmProvider }>) =>
     providerRuntimes[session.provider];
-  const scratchCleanup = new FilesystemScratchCleanup();
+  const scratchCleanup = new FilesystemScratchCleanup((id) => {
+    const operation = forgetOperations.find(id);
+    return operation?.phase === 'completed' && !sessions.find(id);
+  });
   const workspaceForget = new FilesystemWorkspaceForget(database);
   const cleanTmp = new CleanSessionScratch({
     sessions: () => sessions.scratchOwners(),

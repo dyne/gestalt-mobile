@@ -241,7 +241,7 @@ for (const viewport of [
             name: 'empty',
             status: 200,
             body: empty,
-            kind: 'success',
+            kind: 'error',
             text: 'No temporary folders to remove.',
           },
           {
@@ -261,9 +261,9 @@ for (const viewport of [
           {
             name: 'retry',
             status: 200,
-            body: empty,
+            body: complete,
             kind: 'success',
-            text: 'No temporary folders to remove.',
+            text: 'Removed 2 temporary folders in 2 workspaces.',
           },
         ];
         for (const outcome of outcomes) {

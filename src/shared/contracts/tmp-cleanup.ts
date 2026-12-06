@@ -48,4 +48,5 @@ export type CleanTmpResult = Readonly<{
   >;
   /** Workspace-relative locations identified during the full scan. */
   failedFolders?: readonly CleanTmpFailedFolder[];
+  skippedFolders?: readonly (CleanTmpFailedFolder & { reason: keyof CleanTmpResult['reasons'] })[];
 }>;

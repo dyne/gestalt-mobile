@@ -18,6 +18,7 @@ export type ScratchFolderCounts = {
   failed: number;
   reasons: Record<ScratchCleanupReason, number>;
   failedFolders?: CleanTmpFailedFolder[];
+  skippedFolders?: (CleanTmpFailedFolder & { reason: ScratchCleanupReason })[];
 };
 
 export function emptyScratchCounts(): ScratchFolderCounts {
@@ -111,6 +112,8 @@ export class CleanSessionScratch {
         result.folders.failed += counts.failed;
         for (const folder of counts.failedFolders ?? [])
           (result.folders.failedFolders ??= []).push(folder);
+        for (const folder of counts.skippedFolders ?? [])
+          (result.folders.skippedFolders ??= []).push(folder);
         for (const reason of Object.keys(counts.reasons) as ScratchCleanupReason[])
           result.folders.reasons[reason] += counts.reasons[reason];
         result.workspaces[counts.failed ? 'failed' : counts.skipped ? 'skipped' : 'cleaned']++;
