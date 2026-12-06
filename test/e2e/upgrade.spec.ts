@@ -11,7 +11,7 @@ async function openRelay(page: Page): Promise<void> {
   await mockAuthenticatedStatus(page);
   await page.route('**/api/bootstrap', (route) =>
     route.fulfill({
-      json: { workspaces: [], profiles: [], models: { codex: [], kimi: [] }, sessions: [] },
+      json: { workspaces: [], profiles: [], models: { codex: [] }, sessions: [] },
     }),
   );
   for (const path of ['sessions', 'sessions/recent-threads']) {

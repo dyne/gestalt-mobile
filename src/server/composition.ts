@@ -67,14 +67,6 @@ import { decodeCodexFailure } from './platform/codex/codex-failure.js';
 import { providerContinuationPrompt } from '../shared/contracts/provider-failure.js';
 import { SessionProviderRecovery } from './features/sessions/application/provider-recovery.js';
 import { parseMcpStartupStatus } from '../shared/contracts/mcp-startup-failure.js';
-import { KimiSessionRuntime } from './platform/kimi/kimi-session-runtime.js';
-import { KimiWebServerManager } from './platform/kimi/kimi-web-server-manager.js';
-import { KimiModelCatalog } from './platform/kimi/kimi-model-catalog.js';
-import { KimiSkillCatalog } from './platform/kimi/kimi-skill-catalog.js';
-import { createKimiRecentSessionLister } from './platform/kimi/kimi-recent-session-lister.js';
-import { kimiStateBase } from './platform/kimi/kimi-share-dir.js';
-import { normalizeKimiEvent } from './platform/kimi/kimi-normalizer.js';
-import { decodeKimiActivityFacts } from './platform/kimi/kimi-activity-facts.js';
 import { isMissingCodexThreadRollout } from './platform/codex/json-rpc-client.js';
 import { migrate } from './platform/persistence/migrate.js';
 import { openRelayDatabase } from './platform/persistence/sqlite.js';
@@ -146,7 +138,6 @@ import { FilesystemSkillProfileStore } from './platform/skills/filesystem-skill-
 import { CodexSkillCatalog } from './platform/skills/codex-skill-catalog.js';
 import { CachedSkillCatalog } from './platform/skills/cached-skill-catalog.js';
 import { ManagedSkillProvenance } from './platform/skills/managed-skill-provenance.js';
-import { ManagedSkillCatalog } from './platform/skills/managed-skill-catalog.js';
 import { VerifiedSkillCatalog } from './platform/skills/verified-skill-catalog.js';
 import { CodexSerena } from './platform/codex/codex-serena.js';
 import { ManagedSerena } from './platform/codex/managed-serena.js';
@@ -237,7 +228,6 @@ export type ComposeRelayAppOptions = {
   testRunnerEnabled?: boolean;
   profiles: ProfileCatalog;
   installedCodexVersion: string | null;
-  installedKimiVersion?: string | null;
   componentVersions?: readonly ComponentVersion[];
   startAppServers?: boolean;
   activityDiagnostic?: (
@@ -277,8 +267,6 @@ export type ComposeRelayAppOptions = {
   }) => AppServer;
   /** Test-only explicit-session model resolver; production uses provider runtimes below. */
   sessionModelCatalog?: ModelCatalog;
-  /** Test seam; production constructs the manager when the kimi CLI is installed. */
-  kimiServerManager?: KimiWebServerManager;
   homeDirectory?: string;
   /** Testable source for the one durable opaque WebAuthn user handle. */
   authorizationRandomBytes?: (length: number) => Uint8Array;
@@ -524,25 +512,6 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       reconcile: async (sessionId) => {
         const session = sessions.find(sessionId);
         if (!session) return false;
-        // Kimi sessions own no child-process projection; one detached history
-        // read supplies the whole reconciliation, mirroring the codex tail.
-        if (session.provider === 'kimi') {
-          if (!kimiRuntime) return false;
-          const history = await kimiRuntime.readHistory(session);
-          // Forget may commit while the detached history reader is still in
-          // flight. Revalidate ownership before handing its result to the
-          // registry, whose publisher intentionally keeps the journal strict.
-          if (!sessions.find(sessionId)) return false;
-          const occurredAt = new Date().toISOString();
-          activity.observe({
-            sessionId,
-            occurredAt,
-            kind: history.activeTurnId ? 'turnStarted' : 'turnCompleted',
-            ...(session.threadId ? { threadId: session.threadId } : {}),
-            ...(history.activeTurnId ? { turnId: history.activeTurnId } : {}),
-          });
-          return true;
-        }
         if (!runtime) return false;
         const rootActivity = await runtime.readActivity(session);
         const children = await runtime.listDirectChildren(session);
@@ -832,48 +801,22 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       );
     },
   );
-  // Constructing the manager is cheap (no spawn until `ensure`); building it
-  // before the model catalog lets the catalog reuse the gestalt-owned servers.
-  const kimiManager =
-    options.kimiServerManager ??
-    (options.installedKimiVersion != null && options.startAppServers
-      ? new KimiWebServerManager({
-          stateBase: kimiStateBase(homeDirectory),
-          sourceShareDir: join(homeDirectory, '.kimi-code'),
-          serviceScratch: (profileKey) =>
-            sessionScratch.allocateService(root, `kimi-${profileKey}`),
-        })
-      : undefined);
-  const kimiModels = new KimiModelCatalog(kimiManager ?? null, kimiManager != null);
   const models = new ProviderModelCatalog({
     codex:
       options.installedCodexVersion === null
         ? { list: async () => [] }
         : new CodexModelCatalog(root, options.launchAppServer ?? launchCodexAppServer),
-    kimi: kimiModels,
   });
-  const sessionModels: ModelCatalog = options.sessionModelCatalog ?? {
-    list: (provider) => (provider === 'kimi' ? kimiModels.listForSession() : models.list(provider)),
-  };
+  const sessionModels = options.sessionModelCatalog ?? models;
   const skillProfiles = new FilesystemSkillProfileStore(options.homeDirectory ?? homedir());
   const sessionDefaults = new FilesystemSessionDefaults(options.homeDirectory ?? homedir());
   const sessionModelConfig = new SessionModelConfig(
     process.env.CODEX_HOME ?? join(options.homeDirectory ?? homedir(), '.codex-gestalt'),
     dirname(databasePath),
   );
-  // kimi discovery is workspace-scoped, not profile-scoped: the profile only
-  // decides which discovered skills a session's server materializes.
   const codexHome =
     process.env.CODEX_HOME ?? join(options.homeDirectory ?? homedir(), '.codex-gestalt');
   const skillProvenance = new ManagedSkillProvenance(codexHome);
-  const kimiSkillCatalog = new VerifiedSkillCatalog(
-    new KimiSkillCatalog(
-      kimiManager ?? null,
-      kimiManager != null,
-      new ManagedSkillCatalog(codexHome),
-    ),
-    skillProvenance,
-  );
   const serenaInstallation = new ManagedSerena();
   const capabilities = new CodexCapabilities(new CodexSerena(serenaInstallation));
   const playwright = new CodexPlaywright(new ManagedPlaywright(), sessionScratch);
@@ -893,26 +836,22 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         blockingInteractions(session.id).length > 0,
     };
   };
-  const skillCatalog = (provider: LlmProvider, profile: string) =>
-    provider === 'kimi'
-      ? kimiSkillCatalog
-      : new VerifiedSkillCatalog(
-          new CodexSkillCatalog(profile, options.launchAppServer ?? launchCodexAppServer),
-          skillProvenance,
-        );
+  const skillCatalog = (_provider: LlmProvider, profile: string) =>
+    new VerifiedSkillCatalog(
+      new CodexSkillCatalog(profile, options.launchAppServer ?? launchCodexAppServer),
+      skillProvenance,
+    );
   const editorSkillCatalog = new CachedSkillCatalog(
-    (provider, profile, workspace) =>
-      provider === 'codex'
-        ? new VerifiedSkillCatalog(
-            new CodexSkillCatalog(
-              profile,
-              options.launchAppServer ?? launchCodexAppServer,
-              5_000,
-              capabilities,
-            ),
-            skillProvenance,
-          ).list(workspace)
-        : kimiSkillCatalog.list(workspace),
+    (_provider, profile, workspace) =>
+      new VerifiedSkillCatalog(
+        new CodexSkillCatalog(
+          profile,
+          options.launchAppServer ?? launchCodexAppServer,
+          5_000,
+          capabilities,
+        ),
+        skillProvenance,
+      ).list(workspace),
     async (provider, _profile, workspace, result) => {
       if (provider !== 'codex') return result;
       const serenaStatus = result.skills.some(
@@ -937,26 +876,6 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   const workspacePlanCatalog = new FilesystemWorkspacePlanCatalog();
   const orgPlanContext = new FilesystemOrgPlanContext(workspaces, (id) => sessions.find(id));
   const planArchiver = new FilesystemPlanArchiver();
-  const resolveSkills = async (
-    session: import('./features/sessions/model/relay-session.js').RelaySessionSnapshot,
-  ) => {
-    const catalog =
-      session.provider === 'kimi'
-        ? await kimiSkillCatalog.list(session.workspacePath)
-        : await skillCatalog('codex', session.profile).list(session.workspacePath);
-    if (session.effectiveSkillSelection)
-      return compileSkillOverride({
-        discovered: catalog.skills,
-        explicit: session.effectiveSkillSelection.skills,
-        mandatorySkillsOnly: session.effectiveSkillSelection.mandatorySkillsOnly,
-      }).skillsConfig;
-    const project = await skillProfiles.readWorkspaceDefault(session.workspacePath);
-    return compileSkillOverride({
-      discovered: catalog.skills,
-      explicit: options.explicitSkillProfile?.skills,
-      project: project?.skills,
-    }).skillsConfig;
-  };
   const impeccableAvailable = async (id: string): Promise<boolean> => {
     const session = sessions.find(id);
     if (!session) return false;
@@ -964,9 +883,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       return hasImpeccableSkill(session.effectiveSkillSelection.skills);
     try {
       const [catalog, project] = await Promise.all([
-        session.provider === 'kimi'
-          ? kimiSkillCatalog.list(session.workspacePath)
-          : skillCatalog('codex', session.profile).list(session.workspacePath),
+        skillCatalog(session.provider, session.profile).list(session.workspacePath),
         skillProfiles.readWorkspaceDefault(session.workspacePath),
       ]);
       const effective = compileSkillOverride({
@@ -992,17 +909,6 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     profiles: options.profiles,
     launch: options.launchAppServer ?? launchCodexAppServer,
   });
-  const kimiRecentSessions = createKimiRecentSessionLister({
-    servers: kimiManager ?? null,
-    available: kimiManager != null,
-  });
-  // The relay's recent list spans both llm services; execution-policy metadata
-  // stays a codex rollout concern, so the codex lister remains the source.
-  const recentThreadsForRelay = {
-    list: async (): Promise<
-      import('./features/sessions/list-recent-threads/endpoint.js').RecentThread[]
-    > => (await Promise.all([recentThreads.list(), kimiRecentSessions.list()])).flat(),
-  };
   const recoverExecutionPolicy = async (
     session: RelaySessionSnapshot,
   ): Promise<RelaySessionSnapshot> => {
@@ -1018,15 +924,10 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       available: options.installedCodexVersion !== null && protocol.compatible,
       ...(options.installedCodexVersion === null ? {} : { version: options.installedCodexVersion }),
     },
-    kimi: {
-      available: options.installedKimiVersion != null,
-      ...(options.installedKimiVersion ? { version: options.installedKimiVersion } : {}),
-    },
   };
   const gitFetches = new GitFetchCoordinator(fetchUpstream);
   const gitSummaries = new GitSummaryCache(inspectGit);
   let recoverExitedSession: (sessionId: string) => void = () => {};
-  let recoverExitedKimiSession: (sessionId: string) => void = () => {};
   let scheduleAgentCapacityRecovery: (
     sessionId: string,
     acknowledge: () => boolean,
@@ -1320,7 +1221,6 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       events.publish(journal.append(id, type, payload, new Date().toISOString()));
     },
   });
-  let kimiRuntime: KimiSessionRuntime | null = null;
   const executorPolicyContext = (sessionId: string) => {
     const session = sessions.find(sessionId);
     const plan = supervisedPlans.find(sessionId);
@@ -1348,7 +1248,6 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   /**
    * Shared acceptance path for a provider-neutral pending interaction: it
    * enters the durable store, requests human attention, and notifies autopilot.
-   * Both the codex JSON-RPC handler and the kimi polling handler land here.
    */
   const acceptPendingInteraction = (
     sessionId: string,
@@ -2079,85 +1978,6 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         new SqliteRuntimeReleaseStore(database),
       )
     : null;
-  const handleKimiNotification = (
-    sessionId: string,
-    event: import('./platform/kimi/kimi-ws-client.js').KimiWsEvent,
-  ): void => {
-    const occurredAt = new Date().toISOString();
-    const session = sessions.find(sessionId);
-    const context = kimiRuntime?.eventContext(sessionId) ?? {
-      resolveTurnId: () => null,
-      isChildAgent: () => false,
-    };
-    for (const fact of decodeKimiActivityFacts(sessionId, occurredAt, event, context))
-      activity.observe(fact);
-    const normalized = normalizeKimiEvent(sessionId, 0, occurredAt, event, {
-      ...context,
-      workspacePath: session?.workspacePath,
-      activeTurnId: session?.activeTurnId,
-    });
-    if (!normalized) return;
-    let completedSession: RelaySessionSnapshot | undefined;
-    if (normalized.type === 'turnCompleted' || normalized.type === 'turnInterrupted') {
-      const turnId = (normalized.payload as { turn?: { id?: string } }).turn?.id;
-      if (session && turnId && session.activeTurnId === turnId) {
-        completedSession = RelaySession.rehydrate(session).completeTurn(
-          turnId,
-          occurredAt,
-        ).snapshot;
-        sessions.save(completedSession);
-      }
-    }
-    events.publish(journal.append(sessionId, normalized.type, normalized.payload, occurredAt));
-    if (completedSession)
-      events.publish(journal.append(sessionId, 'session.updated', completedSession, occurredAt));
-  };
-  const handleKimiServerRequest = (
-    sessionId: string,
-    request: { id: number; method: string; params: unknown },
-  ): boolean => {
-    const rawInteraction = toPendingInteraction(request);
-    const session = withPendingInteractions(sessions.find(sessionId));
-    if (!rawInteraction || !session) return false;
-    if (rawInteraction.kind !== 'orgPlanAttention')
-      return acceptPendingInteraction(sessionId, rawInteraction, session);
-    try {
-      acceptPendingInteraction(sessionId, rawInteraction, session, true);
-      void kimiRuntime?.resolveServerRequest(
-        sessionId,
-        rawInteraction.requestId,
-        toOrgPlanAttentionAcknowledgement(),
-      );
-    } catch {
-      void kimiRuntime?.resolveServerRequest(
-        sessionId,
-        rawInteraction.requestId,
-        toOrgPlanAttentionAcknowledgement({ accepted: false, reason: 'persistenceFailed' }),
-      );
-    }
-    return true;
-  };
-  kimiRuntime = kimiManager
-    ? new KimiSessionRuntime({
-        servers: kimiManager,
-        scratch: sessionScratch,
-        skillsFor: async (session) => {
-          const config = await resolveSkills(session);
-          return config?.map((entry) => ({
-            name: basename(entry.path),
-            path: entry.path,
-            enabled: entry.enabled,
-          }));
-        },
-        onNotification: (sessionId, event) => handleKimiNotification(sessionId, event),
-        onServerRequest: (sessionId, request) => handleKimiServerRequest(sessionId, request),
-        onExit: (sessionId) => {
-          activity.disconnected(sessionId, new Date().toISOString());
-          dismissPendingInteractions(sessionId, new Date().toISOString(), 'failed');
-          recoverExitedKimiSession(sessionId);
-        },
-      })
-    : null;
   runtime?.onServerResponseSettled((sessionId, requestId, outcome) => {
     if (attentionAcknowledgement.responseSettled(sessionId, requestId)) return;
     checkpoints.responseSettled(sessionId, requestId, outcome);
@@ -2185,7 +2005,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       prior.state !== 'turnActive' &&
       (session.state === 'ready' || session.state === 'turnActive');
     if (
-      (runtime || kimiRuntime) &&
+      runtime &&
       session.threadId &&
       (!prior || prior.threadId !== session.threadId || becameRuntimeReady)
     )
@@ -2215,25 +2035,13 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       if (commit) commit();
       else saveSession(session);
     });
-  if (kimiRuntime) {
-    // A gestalt-owned kimi web process exited or its websocket dropped: stop
-    // the durable session like the codex supervisor does, without a resume
-    // retry (a later activation reattaches through the normal writer path).
-    recoverExitedKimiSession = (sessionId) => {
-      const session = sessions.find(sessionId);
-      if (session) {
-        autopilot.cancel(sessionId, 'sessionEnded');
-        saveSession(RelaySession.rehydrate(session).stop(new Date().toISOString()).snapshot);
-      }
-    };
-  }
-  /** Routes a session to the runtime owning its provider's llm service. */
+  const providerRuntimes = { codex: runtime };
   const ownerRuntime = (session: Readonly<{ provider: LlmProvider }>) =>
-    session.provider === 'kimi' ? kimiRuntime : runtime;
+    providerRuntimes[session.provider];
   const scratchCleanup = new FilesystemScratchCleanup();
   const workspaceForget = new FilesystemWorkspaceForget(database);
   const cleanTmp = new CleanSessionScratch({
-    sessions: () => sessions.list(),
+    sessions: () => sessions.scratchOwners(),
     knownWorkspacePaths: async () => [root, ...sessions.knownWorkspacePaths()],
     additionalWorkspacePaths: () => workspaces.knownWorkspacePaths(),
     storage: scratchCleanup,
@@ -2436,31 +2244,30 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     skillProfiles,
     skillCatalog,
     defaultSkillProfile: options.explicitSkillProfile,
-    activate:
-      runtime || kimiRuntime
-        ? async (session) => {
-            assertWorkspaceOwner(session);
-            const now = new Date().toISOString();
-            dismissPendingInteractions(session.id, now);
-            const owner = ownerRuntime(session);
-            return withWorkspaceAdmission(session.id, async () => {
-              try {
-                if (!owner) throw new Error('LLM_RUNTIME_UNAVAILABLE');
-                return await owner.start(session, now);
-              } catch (error) {
-                // Publication and scratch admission precede provider startup.
-                // Release its resources before allowing another workspace writer.
-                await owner?.releaseForForget(session);
-                const current = sessions.find(session.id);
-                if (current && current.desiredState === 'active')
-                  saveSession(
-                    RelaySession.rehydrate(current).stop(new Date().toISOString()).snapshot,
-                  );
-                throw error;
-              }
-            });
-          }
-        : undefined,
+    activate: runtime
+      ? async (session) => {
+          assertWorkspaceOwner(session);
+          const now = new Date().toISOString();
+          dismissPendingInteractions(session.id, now);
+          const owner = ownerRuntime(session);
+          return withWorkspaceAdmission(session.id, async () => {
+            try {
+              if (!owner) throw new Error('LLM_RUNTIME_UNAVAILABLE');
+              return await owner.start(session, now);
+            } catch (error) {
+              // Publication and scratch admission precede provider startup.
+              // Release its resources before allowing another workspace writer.
+              await owner?.releaseForForget(session);
+              const current = sessions.find(session.id);
+              if (current && current.desiredState === 'active')
+                saveSession(
+                  RelaySession.rehydrate(current).stop(new Date().toISOString()).snapshot,
+                );
+              throw error;
+            }
+          });
+        }
+      : undefined,
   };
   const ordinaryTurnDependencies: StartTurnDependencies = {
     find: (id) => withPendingInteractions(sessions.find(id)),
@@ -2503,37 +2310,35 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           );
         return owner.startTurn(session, text, clientUserMessageId, new Date().toISOString());
       }),
-    ensureWriter:
-      runtime || kimiRuntime
-        ? async (session) =>
-            withWorkspaceAdmission(session.id, async () => {
-              if (supervisorOwnership(session.id) === 'replaced')
-                throw new WriterAcquisitionError('supervisorReplaced');
-              dismissPendingInteractions(session.id, new Date().toISOString());
-              const owner = ownerRuntime(session);
-              if (!owner) throw new Error('LLM_RUNTIME_UNAVAILABLE');
-              if (!session.threadId && orgPlanLaunches.forSession(session.id))
-                return {
-                  session: await activateInitialPlanSession(session),
-                  replacementCreated: false,
-                  persisted: true,
-                };
-              return owner.ensureWriter(
-                await recoverExecutionPolicy(session),
-                new Date().toISOString(),
-              );
-            })
-        : undefined,
-    releaseWriter:
-      runtime || kimiRuntime
-        ? async (id) => {
-            providerRecovery.cancel(id);
-            dismissPendingInteractions(id, new Date().toISOString());
-            const session = sessions.find(id);
-            const owner = session ? ownerRuntime(session) : null;
-            if (owner && session) await owner.releaseForForget(session);
-          }
-        : undefined,
+    ensureWriter: runtime
+      ? async (session) =>
+          withWorkspaceAdmission(session.id, async () => {
+            if (supervisorOwnership(session.id) === 'replaced')
+              throw new WriterAcquisitionError('supervisorReplaced');
+            dismissPendingInteractions(session.id, new Date().toISOString());
+            const owner = ownerRuntime(session);
+            if (!owner) throw new Error('LLM_RUNTIME_UNAVAILABLE');
+            if (!session.threadId && orgPlanLaunches.forSession(session.id))
+              return {
+                session: await activateInitialPlanSession(session),
+                replacementCreated: false,
+                persisted: true,
+              };
+            return owner.ensureWriter(
+              await recoverExecutionPolicy(session),
+              new Date().toISOString(),
+            );
+          })
+      : undefined,
+    releaseWriter: runtime
+      ? async (id) => {
+          providerRecovery.cancel(id);
+          dismissPendingInteractions(id, new Date().toISOString());
+          const session = sessions.find(id);
+          const owner = session ? ownerRuntime(session) : null;
+          if (owner && session) await owner.releaseForForget(session);
+        }
+      : undefined,
     onStarted: (session) => {
       activity.observe({
         sessionId: session.id,
@@ -3085,7 +2890,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       logger: console,
       staticDir: options.staticDir,
       pwaIcon: options.pwaIcon,
-      recentThreads: recentThreadsForRelay,
+      recentThreads,
       sessionDefaults,
       codexAutoReset: codexResetStore,
       codexAllowance:
@@ -3226,7 +3031,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         : undefined,
       sessionRoutes: {
         ...ordinarySessionLifecycle,
-        replace: runtime || kimiRuntime ? replaceOrdinarySession : undefined,
+        replace: runtime ? replaceOrdinarySession : undefined,
         deliverHandoff: async (session, handoff) => {
           try {
             const result = await submitSessionTurn({
@@ -3255,7 +3060,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         skillCatalog,
         defaultSkillProfile: options.explicitSkillProfile,
         activate: ordinarySessionLifecycle.activate,
-        startTurn: runtime || kimiRuntime ? ordinaryTurnDependencies.start : undefined,
+        startTurn: runtime ? ordinaryTurnDependencies.start : undefined,
         ensureWriter: ordinaryTurnDependencies.ensureWriter,
         releaseWriter: ordinaryTurnDependencies.releaseWriter,
         onTurnStarted: ordinaryTurnDependencies.onStarted,
@@ -3269,83 +3074,73 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         refreshActivity: (id) => activity.refresh(id),
         models,
         sessionModels,
-        readHistory:
-          runtime || kimiRuntime
-            ? (session) => {
-                const owner = ownerRuntime(session);
-                if (!owner) return Promise.reject(new Error('LLM_RUNTIME_UNAVAILABLE'));
-                return owner.readHistory(session);
-              }
-            : undefined,
+        readHistory: runtime
+          ? (session) => {
+              const owner = ownerRuntime(session);
+              if (!owner) return Promise.reject(new Error('LLM_RUNTIME_UNAVAILABLE'));
+              return owner.readHistory(session);
+            }
+          : undefined,
         currentSequence: (sessionId) => journal.currentSequence(sessionId),
         activityHistory: (sessionId, throughSequence) =>
           journal.activityHistory(sessionId, throughSequence),
-        interruptTurn:
-          runtime || kimiRuntime
-            ? (session, turnId) => {
-                providerRecovery.cancel(session.id);
-                const owner = ownerRuntime(session);
-                return owner ? owner.interruptTurn(session, turnId) : Promise.resolve();
-              }
-            : undefined,
-        queueTurnInput:
-          runtime || kimiRuntime
-            ? (session, turnId, text, clientUserMessageId) => {
-                providerRecovery.cancel(session.id);
-                autopilot.manualSend(session.id);
-                const owner = ownerRuntime(session);
-                if (!owner) return Promise.resolve();
-                return owner.queueTurnInput(session, turnId, text, clientUserMessageId);
-              }
-            : undefined,
-        restore:
-          runtime || kimiRuntime
-            ? async (session) => {
-                const owner = ownerRuntime(session);
-                if (!owner) throw new Error('LLM_RUNTIME_UNAVAILABLE');
-                const restored = await owner.restoreWithOutcome(
-                  await recoverExecutionPolicy(session),
-                  new Date().toISOString(),
-                );
-                // An exit can be reported while resume is resolving. Do not let the
-                // route persist a stale ready snapshot over that recovered exit.
-                if (!owner.ownsWriter(session.id))
-                  return {
-                    ...restored,
-                    session: RelaySession.rehydrate(restored.session).stop(new Date().toISOString())
-                      .snapshot,
-                  };
-                return restored;
-              }
-            : undefined,
+        interruptTurn: runtime
+          ? (session, turnId) => {
+              providerRecovery.cancel(session.id);
+              const owner = ownerRuntime(session);
+              return owner ? owner.interruptTurn(session, turnId) : Promise.resolve();
+            }
+          : undefined,
+        queueTurnInput: runtime
+          ? (session, turnId, text, clientUserMessageId) => {
+              providerRecovery.cancel(session.id);
+              autopilot.manualSend(session.id);
+              const owner = ownerRuntime(session);
+              if (!owner) return Promise.resolve();
+              return owner.queueTurnInput(session, turnId, text, clientUserMessageId);
+            }
+          : undefined,
+        restore: runtime
+          ? async (session) => {
+              const owner = ownerRuntime(session);
+              if (!owner) throw new Error('LLM_RUNTIME_UNAVAILABLE');
+              const restored = await owner.restoreWithOutcome(
+                await recoverExecutionPolicy(session),
+                new Date().toISOString(),
+              );
+              // An exit can be reported while resume is resolving. Do not let the
+              // route persist a stale ready snapshot over that recovered exit.
+              if (!owner.ownsWriter(session.id))
+                return {
+                  ...restored,
+                  session: RelaySession.rehydrate(restored.session).stop(new Date().toISOString())
+                    .snapshot,
+                };
+              return restored;
+            }
+          : undefined,
         ownsWriter: (id) => {
           const session = sessions.find(id);
           const owner = session ? ownerRuntime(session) : null;
           return owner ? owner.ownsWriter(id) : false;
         },
-        promoteRecent:
-          runtime || kimiRuntime
-            ? (thread) =>
-                promoteRecentThread(thread, {
-                  createId: randomUUID,
-                  now: () => new Date().toISOString(),
-                  list: () => sessions.list(),
-                  save: saveSession,
-                  publish: (session) =>
-                    withHistoryScratchContainment(session.workspacePath, () =>
-                      saveSession(session),
-                    ),
-                  read: (session) => {
-                    const owner = ownerRuntime(session);
-                    if (!owner) throw new Error('LLM_RUNTIME_UNAVAILABLE');
-                    return owner.readHistory(session);
-                  },
-                  executionPolicy: (candidate) =>
-                    candidate.provider === 'kimi'
-                      ? Promise.resolve(undefined)
-                      : recentThreads.executionPolicy(candidate.id),
-                })
-            : undefined,
+        promoteRecent: runtime
+          ? (thread) =>
+              promoteRecentThread(thread, {
+                createId: randomUUID,
+                now: () => new Date().toISOString(),
+                list: () => sessions.list(),
+                save: saveSession,
+                publish: (session) =>
+                  withHistoryScratchContainment(session.workspacePath, () => saveSession(session)),
+                read: (session) => {
+                  const owner = ownerRuntime(session);
+                  if (!owner) throw new Error('LLM_RUNTIME_UNAVAILABLE');
+                  return owner.readHistory(session);
+                },
+                executionPolicy: (candidate) => recentThreads.executionPolicy(candidate.id),
+              })
+          : undefined,
         release: releaseSessionSnapshot,
         remove: (id) => {
           providerRecovery.cancel(id);
@@ -3354,21 +3149,16 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           sessions.remove(id);
         },
         idempotency,
-        close: runtime || kimiRuntime ? closeReleasedSession : undefined,
-        replyInteraction:
-          runtime || kimiRuntime
-            ? async (sessionId, requestId, value) => {
-                providerRecovery.cancel(sessionId);
-                const session = sessions.find(sessionId);
-                const owner = session ? ownerRuntime(session) : null;
-                if (await owner?.resolveServerRequest(sessionId, requestId, value))
-                  return 'accepted';
-                // Codex reports false when its app-server has already cleared a
-                // request. Kimi returns false for a failed provider delivery and
-                // retains the pending request for retry.
-                return session?.provider === 'kimi' ? 'unavailable' : 'cleared';
-              }
-            : undefined,
+        close: runtime ? closeReleasedSession : undefined,
+        replyInteraction: runtime
+          ? async (sessionId, requestId, value) => {
+              providerRecovery.cancel(sessionId);
+              const session = sessions.find(sessionId);
+              const owner = session ? ownerRuntime(session) : null;
+              if (await owner?.resolveServerRequest(sessionId, requestId, value)) return 'accepted';
+              return 'cleared';
+            }
+          : undefined,
         interactionResolved: (sessionId, requestId, occurredAt, outcome) => {
           const remaining = blockingInteractions(sessionId);
           const attention = remaining.find((item) => item.kind === 'orgPlanAttention');
@@ -3562,7 +3352,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         // not a human disable: a later fenced continuation can reacquire it safely.
         if (session.desiredState === 'active') {
           saveSession(RelaySession.rehydrate(session).stop(new Date().toISOString()).snapshot);
-          await (session.provider === 'kimi' ? kimiRuntime : runtime)?.release(session.id);
+          await ownerRuntime(session)?.release(session.id);
         }
         // An interrupted initial start has no thread to watch or resume, but
         // its durable active reservation must still be detached on restart.
@@ -3585,13 +3375,10 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       void forgetSessions.execute(id).catch(() => undefined);
     const profile = (await options.profiles.list()).find((item) => item.state === 'ok')?.name;
     if (profile) await editorSkillCatalog.refresh('codex', profile, root);
-    // Kimi discovery owns a provider process, so passive relay startup must not
-    // refresh it. Explicit session creation and user-requested skill refreshes
-    // enter KimiSkillCatalog through their normal operation paths instead.
     // Rehydrate durable attachments even when this relay does not launch Codex writers.
     for (const session of sessions.list()) {
       if (forgetOperations.find(session.id)) continue;
-      if (!persistedSessionIds.has(session.id) || session.provider === 'kimi') continue;
+      if (!persistedSessionIds.has(session.id)) continue;
       if (session.lastOrgPlan?.attached && session.lastOrgPlan.path) {
         try {
           await planStatusSource.open(session, (update) => acceptPlanUpdate(session.id, update));
@@ -3654,8 +3441,6 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     }
     runtime?.stopAll();
     await runtime?.drainReleases();
-    kimiRuntime?.stopAll();
-    await kimiManager?.stopAll();
     planStatusSource.closeAll();
     database.close();
     authorization?.close();

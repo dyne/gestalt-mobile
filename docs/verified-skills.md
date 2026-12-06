@@ -73,5 +73,4 @@ missing/tampered receipt behavior, native thread creation, and current screensho
 
 This opt-in collection flow does not bootstrap Agents/Mobile with a complete
 `gestalt install`. The CLI lifecycle suite covers those default install/update
-hooks separately. Kimi materialization has adapter/filesystem coverage; native
-Kimi execution requires its own installed runtime and is not established here.
+hooks separately.

@@ -215,11 +215,10 @@ describe('prelaunch model selection evidence', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps legacy/provider/session selection outside this read path and bounds identifiers', async () => {
+  it('keeps legacy or mismatched sessions outside this read path and bounds identifiers', async () => {
     const c = context();
     const read = vi.fn(async () => observed());
     for (const input of [
-      { ...c, provider: 'kimi' as const },
       { ...c, sessionId: 'different' },
       { ...c, plan: { ...c.plan!, modelPolicyVersion: undefined } },
     ]) {

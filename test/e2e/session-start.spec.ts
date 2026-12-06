@@ -33,7 +33,7 @@ test('confirms the running session and keeps the selected skills profile for its
         workspaces: workspaceTree(),
         profiles: [],
         sessions: [current],
-        models: { codex: ['gpt-6-sol'], kimi: [] },
+        models: { codex: ['gpt-6-sol'] },
       },
     }),
   );
@@ -97,7 +97,7 @@ test('saves session defaults and restores them after reload with Advanced settin
         workspaces: workspaceTree(),
         profiles: [],
         sessions: [],
-        models: { codex: ['gpt-6.1-sol', 'gpt-6-sol'], kimi: [] },
+        models: { codex: ['gpt-6.1-sol', 'gpt-6-sol'] },
         sessionDefaults: defaults,
       }),
     }),
@@ -163,18 +163,18 @@ test('saves session defaults and restores them after reload with Advanced settin
   await expect(page.getByLabel('Executor model')).toHaveCount(0);
   const createBox = await page.getByRole('button', { name: 'Create session' }).boundingBox();
   const saveBox = await page.getByRole('button', { name: 'Save as defaults' }).boundingBox();
-  const providerBox = await page.locator('#session-provider').boundingBox();
+  await expect(page.getByRole('combobox', { name: 'Provider' })).toHaveCount(0);
   const sandboxBox = await page.locator('#sandbox').boundingBox();
+  const approvalBox = await page.locator('#approval-policy').boundingBox();
   expect(modelBox).not.toBeNull();
-  expect(providerBox!.x).toBeCloseTo(thinkingBox!.x, 1);
-  expect(providerBox!.width).toBeCloseTo(thinkingBox!.width, 1);
   expect(createBox!.x).toBeCloseTo(modelBox!.x, 1);
   expect(createBox!.width).toBeCloseTo(modelBox!.width, 1);
   expect(createBox!.height).toBeGreaterThan(modelBox!.height);
   expect(saveBox!.x).toBeGreaterThanOrEqual(modelBox!.x);
   expect(saveBox!.x + saveBox!.width).toBeCloseTo(modelBox!.x + modelBox!.width, 1);
-  expect(providerBox!.y).toBeGreaterThan(thinkingBox!.y + thinkingBox!.height);
-  expect(sandboxBox!.y).toBeGreaterThan(providerBox!.y + providerBox!.height);
+  expect(sandboxBox!.y).toBeGreaterThan(thinkingBox!.y + thinkingBox!.height);
+  expect(sandboxBox!.width).toBeCloseTo(approvalBox!.width, 1);
+  expect(approvalBox!.x + approvalBox!.width).toBeCloseTo(modelBox!.x + modelBox!.width, 1);
   await page.screenshot({
     path: 'test-results/session-settings-advanced-desktop.png',
     fullPage: true,

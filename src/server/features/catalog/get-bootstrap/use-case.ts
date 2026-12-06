@@ -7,7 +7,10 @@
 import type { ModelCatalog, ProfileCatalog, WorkspaceCatalog } from '../application/ports.js';
 import type { BootstrapResponse } from './response.js';
 import type { ComponentVersion } from '../../../../shared/contracts/component-version.js';
-import type { ProviderAvailability } from '../../../../shared/contracts/llm-provider.js';
+import {
+  llmProviders,
+  type ProviderAvailability,
+} from '../../../../shared/contracts/llm-provider.js';
 export type BootstrapDependencies = {
   sessionDefaults?: import('../../../../shared/contracts/session-defaults.js').SessionDefaultsStore;
   workspaces: Pick<WorkspaceCatalog, 'list'>;
@@ -22,11 +25,15 @@ export type BootstrapDependencies = {
   impeccable?: boolean;
 };
 export async function getBootstrap(deps: BootstrapDependencies): Promise<BootstrapResponse> {
-  const [workspaces, profiles, codexModels, kimiModels, preview] = await Promise.all([
+  const [workspaces, profiles, modelEntries, preview] = await Promise.all([
     deps.workspaces.list(),
     deps.profiles.list(),
-    deps.models?.list('codex').catch(() => []) ?? [],
-    deps.models?.list('kimi').catch(() => []) ?? [],
+    Promise.all(
+      llmProviders.map(
+        async (provider) =>
+          [provider, (await deps.models?.list(provider).catch(() => [])) ?? []] as const,
+      ),
+    ),
     deps.preview?.(),
   ]);
   let sessionDefaults: BootstrapResponse['sessionDefaults'] = null;
@@ -42,7 +49,7 @@ export async function getBootstrap(deps: BootstrapDependencies): Promise<Bootstr
     ...(deps.sessionDefaults ? { sessionDefaults, sessionDefaultsError } : {}),
     workspaces,
     profiles,
-    models: { codex: codexModels, kimi: kimiModels },
+    models: Object.fromEntries(modelEntries) as NonNullable<BootstrapResponse['models']>,
     sessions: deps.sessions.list(),
     versions: deps.versions ?? [],
     branding: { headerIconUrl: deps.headerIconUrl ?? null },

@@ -842,42 +842,8 @@ describe('SessionsView session base tree', () => {
 });
 
 describe('SessionsView provider selection', () => {
-  it('keeps unavailable Kimi disabled without redundant help text', () => {
-    renderView();
-    const picker = screen.getByLabelText('Provider') as HTMLSelectElement;
-    expect(picker.value).toBe('codex');
-    expect((picker.querySelector('option[value="kimi"]') as HTMLOptionElement).disabled).toBe(true);
-    expect(screen.queryByText(/Kimi is unavailable because its CLI was not found/i)).toBeNull();
-    expect(screen.getByRole('tree', { name: 'Session base' })).toBeTruthy();
-  });
-
-  it('shows the provider picker and emits changes when kimi is available', async () => {
-    const onproviderchange = vi.fn();
-    renderView({ kimiAvailable: true, onproviderchange });
-    const picker = screen.getByLabelText('Provider') as HTMLSelectElement;
-    expect(picker.value).toBe('codex');
-    await fireEvent.change(picker, { target: { value: 'kimi' } });
-    expect(onproviderchange).toHaveBeenCalledWith('kimi');
-  });
-
-  it('adapts the form to kimi and hides codex-only controls', () => {
-    renderView({
-      provider: 'kimi',
-      kimiAvailable: true,
-      models: ['k2-thinking'],
-      selectedModel: 'k2-thinking',
-    });
-    expect(screen.getByRole('tree', { name: 'Session base' })).toBeTruthy();
-    expect(screen.queryByLabelText('Model thinking')).toBeNull();
-    expect(screen.queryByLabelText('Executor model')).toBeNull();
-    expect(screen.queryByLabelText('Sandbox')).toBeNull();
-    expect(screen.queryByLabelText('Approval policy')).toBeNull();
-    expect(screen.getByLabelText('Skills profile')).toBeTruthy();
-    expect((screen.getByLabelText('Model') as HTMLSelectElement).value).toBe('k2-thinking');
-  });
-
   it('shows model loading state and prevents creating the session', () => {
-    renderView({ kimiAvailable: true, provider: 'kimi', modelsLoading: true });
+    renderView({ modelsLoading: true });
     expect((screen.getByLabelText('Model') as HTMLSelectElement).disabled).toBe(true);
     expect(screen.getByText('Loading models…')).toBeTruthy();
     expect(
@@ -890,92 +856,5 @@ describe('SessionsView provider selection', () => {
     expect(
       (screen.getByRole('button', { name: 'Create session' }) as HTMLButtonElement).disabled,
     ).toBe(true);
-  });
-
-  it('badges kimi sessions and hides their autopilot controls', () => {
-    renderView({
-      sessions: [
-        { id: 'kimi-live', state: 'ready', workspacePath: '/kimi', provider: 'kimi' },
-        {
-          id: 'codex-live',
-          state: 'ready',
-          workspacePath: '/codex',
-          lastOrgPlan: { filename: 'active.org', title: 'Active plan', attached: true },
-        },
-      ],
-    });
-    expect(screen.getByText('Kimi')).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: /^Autopilot/ })).toHaveLength(1);
-  });
-
-  it('hides stale Codex resume actions on managed Kimi sessions', () => {
-    renderView({
-      sessions: [
-        {
-          id: 'kimi-live',
-          state: 'ready',
-          workspacePath: '/kimi',
-          provider: 'kimi',
-          resumeCommand: 'codex resume kimi-thread',
-        },
-        {
-          id: 'codex-live',
-          state: 'ready',
-          workspacePath: '/codex',
-          resumeCommand: 'codex resume codex-thread',
-        },
-      ],
-    });
-
-    expect(screen.getAllByRole('button', { name: 'Copy CLI' })).toHaveLength(1);
-    expect(document.querySelector('.session-menu')).toBeNull();
-  });
-
-  it('hides the resume Copy action for kimi recent threads', () => {
-    renderView({
-      recentSessions: [
-        {
-          id: 'kimi-recent',
-          cwd: '/kimi',
-          recencyAt: 0,
-          provider: 'kimi',
-          model: 'k2-thinking',
-        },
-        {
-          id: 'codex-recent',
-          cwd: '/codex',
-          recencyAt: 0,
-          resumeCommand: 'codex resume codex-recent',
-        },
-      ],
-    });
-    expect(document.querySelectorAll('.session-menu')).toHaveLength(0);
-    expect(screen.getAllByRole('button', { name: 'Copy to CLI' })).toHaveLength(1);
-    expect(screen.getByText('Kimi')).toBeTruthy();
-  });
-
-  it('keeps a Kimi recent thread visible beside an open Codex thread with the same id', () => {
-    renderView({
-      sessions: [
-        {
-          id: 'codex-session',
-          state: 'ready',
-          workspacePath: '/codex',
-          provider: 'codex',
-          threadId: 'shared-thread',
-        },
-      ],
-      recentSessions: [
-        {
-          id: 'shared-thread',
-          cwd: '/kimi',
-          recencyAt: 0,
-          provider: 'kimi',
-          model: 'k2-thinking',
-        },
-      ],
-    });
-
-    expect(screen.getByText('Model: k2-thinking')).toBeTruthy();
   });
 });

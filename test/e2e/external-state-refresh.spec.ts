@@ -77,8 +77,8 @@ test('recovers an empty Codex model list and refreshes it without rediscovering 
         sessions: [],
         profiles: [],
         workspaces: [],
-        models: { codex: [], kimi: [] },
-        capabilities: { providers: { codex: { available: true }, kimi: { available: false } } },
+        models: { codex: [] },
+        capabilities: { providers: { codex: { available: true } } },
         sessionDefaults: { provider: 'codex', model: 'gpt-6.1-sol' },
       },
     });

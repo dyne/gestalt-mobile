@@ -49,7 +49,9 @@ export function registerGetSession(
         observedAt: new Date().toISOString(),
       }),
       resumeCommand:
-        session.threadId && session.provider !== 'kimi' ? buildResumeCommand(session) : null,
+        session.threadId && (session.provider ?? 'codex') === 'codex'
+          ? buildResumeCommand(session)
+          : null,
     });
   });
 }

@@ -16,7 +16,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     RelaySkillProfile,
     StartSessionSettings,
   } from './relay-client.js';
-  import type { LlmProvider } from '../../../shared/contracts/llm-provider.js';
   import { formatRelativeTime } from './relative-time.js';
   import {
     displayWorkspacePath,
@@ -65,10 +64,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     selectedModel?: string;
     reasoningEffort?: ThinkingLevel;
     onreasoningchange?: (value: ThinkingLevel) => void;
-    /** Provider chosen for the new session; defaults to codex. */
-    provider?: LlmProvider;
-    /** Whether the kimi CLI is installed; enables the Kimi provider option when true. */
-    kimiAvailable?: boolean;
     modelsLoading?: boolean;
     onrefreshmodels?: () => void;
     skillProfiles: RelaySkillProfile[];
@@ -86,7 +81,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     onsandboxchange: (value: NonNullable<StartSessionSettings['sandbox']>) => void;
     onapprovalpolicychange: (value: NonNullable<StartSessionSettings['approvalPolicy']>) => void;
     onmodelchange?: (value: string) => void;
-    onproviderchange?: (value: LlmProvider) => void;
     onskillprofilechange: (value: string) => void;
     onmanageprofiles: (trigger: HTMLButtonElement) => void;
     onopen: (id: string) => void;
@@ -138,8 +132,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     selectedModel = '',
     reasoningEffort = 'medium',
     onreasoningchange = () => {},
-    provider = 'codex',
-    kimiAvailable = false,
     modelsLoading = false,
     onrefreshmodels,
     skillProfiles,
@@ -157,7 +149,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     onsandboxchange,
     onapprovalpolicychange,
     onmodelchange = () => {},
-    onproviderchange = () => {},
     onskillprofilechange,
     onmanageprofiles,
     onopen,
@@ -379,14 +370,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 onclick={() => onselectopen(session.id)}
               />
               {@render sessionPlanAction(session)}
-              {#if session.resumeCommand && session.provider !== 'kimi'}
+              {#if session.resumeCommand}
                 <AppControl
                   icon="cli"
                   label="Copy CLI"
                   onclick={() => oncopyresume(session.resumeCommand!)}
                 />
               {/if}
-              {#if hasAssignedOrgPlan(session) && session.provider !== 'kimi'}
+              {#if hasAssignedOrgPlan(session) && (session.provider ?? 'codex') === 'codex'}
                 <AutopilotControl
                   compact
                   autopilot={autopilotSnapshots.get(session.id) ?? session.autopilot ?? null}
@@ -442,7 +433,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 {#if session.model}
                   <span class="profile-badge">Model: {session.model}</span>
                 {/if}
-                {#if session.provider === 'kimi'}<span class="profile-badge">Kimi</span>{/if}
                 {#if session.branch}<span class="profile-badge">Branch: {session.branch}</span>{/if}
                 {#if session.effectiveSkillSelection?.selectedProfileName}
                   <span class="profile-badge"
@@ -496,7 +486,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               onclick={() => onopen(session.id)}
             />
             {@render sessionPlanAction(session)}
-            {#if session.resumeCommand && session.provider !== 'kimi'}
+            {#if session.resumeCommand}
               <AppControl
                 icon="cli"
                 label="Copy CLI"
@@ -530,7 +520,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             {#if session.model}
               <span class="profile-badge">Model: {session.model}</span>
             {/if}
-            {#if session.provider === 'kimi'}<span class="profile-badge">Kimi</span>{/if}
             {#if session.branch}<span class="profile-badge">Branch: {session.branch}</span>{/if}
             {#if session.effectiveSkillSelection?.selectedProfileName}
               <span class="profile-badge"
@@ -614,81 +603,52 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <div class="advanced-model-settings">
               <fieldset class="supervisor-settings">
                 <legend>Main supervisor</legend>
-                {#if provider === 'codex'}
-                  <label for="model-thinking"
-                    >Model thinking
-                    <select
-                      id="model-thinking"
-                      value={reasoningEffort}
-                      onchange={(event) =>
-                        onreasoningchange(event.currentTarget.value as ThinkingLevel)}
-                    >
-                      {#each thinkingLevels as level (level)}<option value={level}>{level}</option
-                        >{/each}
-                    </select>
-                  </label>
-                {/if}
-                <div class="provider-control">
-                  <label for="session-provider">Provider</label>
+                <label for="model-thinking"
+                  >Model thinking
                   <select
-                    id="session-provider"
-                    value={provider}
-                    onchange={(event) => onproviderchange(event.currentTarget.value as LlmProvider)}
+                    id="model-thinking"
+                    value={reasoningEffort}
+                    onchange={(event) =>
+                      onreasoningchange(event.currentTarget.value as ThinkingLevel)}
                   >
-                    <option value="codex">Codex</option>
-                    <option value="kimi" disabled={!kimiAvailable}
-                      >Kimi{kimiAvailable ? '' : ' (unavailable)'}</option
-                    >
+                    {#each thinkingLevels as level (level)}<option value={level}>{level}</option
+                      >{/each}
                   </select>
-                </div>
+                </label>
               </fieldset>
             </div>
-            <div
-              class="session-setting-labels"
-              style:grid-template-columns={provider === 'kimi'
-                ? 'minmax(0, 1fr)'
-                : 'repeat(2, minmax(0, 1fr))'}
-            >
-              {#if provider !== 'kimi'}
-                <label for="sandbox">Sandbox</label>
-                <label for="approval-policy">Approval policy</label>
-              {/if}
+            <div class="session-setting-labels">
+              <label for="sandbox">Sandbox</label>
+              <label for="approval-policy">Approval policy</label>
             </div>
-            <div
-              class="session-setting-controls"
-              style:grid-template-columns={provider === 'kimi'
-                ? 'minmax(0, 1fr)'
-                : 'repeat(2, minmax(0, 1fr))'}
-            >
-              {#if provider !== 'kimi'}
-                <select
-                  id="sandbox"
-                  value={sandbox}
-                  onchange={(event) =>
-                    onsandboxchange(
-                      event.currentTarget.value as NonNullable<StartSessionSettings['sandbox']>,
-                    )}
-                >
-                  <option value="workspace-git">workspace-git (Git writable)</option>
-                  <option value="workspace-write">workspace-write</option>
-                  <option value="read-only">read-only</option>
-                  <option value="danger-full-access">danger-full-access</option>
-                </select>
-                <select
-                  id="approval-policy"
-                  value={approvalPolicy}
-                  onchange={(event) =>
-                    onapprovalpolicychange(
-                      event.currentTarget.value as NonNullable<
-                        StartSessionSettings['approvalPolicy']
-                      >,
-                    )}
-                >
-                  <option value="untrusted">Ask on all commands</option>
-                  <option value="on-request">Ask out of workspace</option>
-                  <option value="never">Never ask for approval</option>
-                </select>
-              {/if}
+            <div class="session-setting-controls">
+              <select
+                id="sandbox"
+                value={sandbox}
+                onchange={(event) =>
+                  onsandboxchange(
+                    event.currentTarget.value as NonNullable<StartSessionSettings['sandbox']>,
+                  )}
+              >
+                <option value="workspace-git">workspace-git (Git writable)</option>
+                <option value="workspace-write">workspace-write</option>
+                <option value="read-only">read-only</option>
+                <option value="danger-full-access">danger-full-access</option>
+              </select>
+              <select
+                id="approval-policy"
+                value={approvalPolicy}
+                onchange={(event) =>
+                  onapprovalpolicychange(
+                    event.currentTarget.value as NonNullable<
+                      StartSessionSettings['approvalPolicy']
+                    >,
+                  )}
+              >
+                <option value="untrusted">Ask on all commands</option>
+                <option value="on-request">Ask out of workspace</option>
+                <option value="never">Never ask for approval</option>
+              </select>
             </div>
             <div class="session-secondary-actions">
               <AppControl
@@ -756,7 +716,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 {/if}
                 <div class="workspace-path">{displayWorkspacePath(session.cwd)}</div>
                 {#if session.model}<span class="profile-badge">Model: {session.model}</span>{/if}
-                {#if session.provider === 'kimi'}<span class="profile-badge">Kimi</span>{/if}
                 {#if session.skillProfile}<span class="profile-badge"
                     >Skills profile: {session.skillProfile}</span
                   >{/if}
@@ -1092,12 +1051,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     min-inline-size: 0;
   }
 
-  .provider-control {
-    display: grid;
-    gap: 0.35rem;
-    min-inline-size: 0;
-  }
-
   .supervisor-settings {
     display: grid;
     gap: 0.65rem;
@@ -1124,7 +1077,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .session-setting-labels,
   .session-setting-controls {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem;
     min-inline-size: 0;
   }

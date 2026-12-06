@@ -279,7 +279,6 @@ describe('SkillsView', () => {
     await fireEvent.click(toggle);
     expect(state.playwrightEnabled).toBe(true);
     expect(screen.getByText('Configured · runtime unavailable')).toBeTruthy();
-    expect(screen.getByText(/Kimi cannot use this capability/)).toBeTruthy();
     await fireEvent.input(screen.getByLabelText('Save as'), { target: { value: 'browser' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
     expect(client.replaceSkillProfile).toHaveBeenCalledWith(

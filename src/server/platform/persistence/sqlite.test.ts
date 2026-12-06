@@ -500,7 +500,7 @@ describe('SQLite relay persistence', () => {
     }
   });
 
-  it('migrates pre-provider rows to codex and round-trips the stored provider', async () => {
+  it('migrates pre-provider rows to Codex and retains archived provider ownership', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'gestalt-mobile-db-'));
     directories.push(directory);
     const path = join(directory, 'relay.sqlite');
@@ -514,12 +514,16 @@ describe('SQLite relay persistence', () => {
     migrate(database);
     const sessions = new SqliteSessionRepository(database);
     expect(sessions.find('legacy')?.provider).toBe('codex');
-    sessions.save({ ...sessions.find('legacy')!, provider: 'kimi' });
-    expect(sessions.find('legacy')?.provider).toBe('kimi');
+    database.prepare('UPDATE relay_sessions SET provider=? WHERE id=?').run('kimi', 'legacy');
+    expect(sessions.find('legacy')).toBeNull();
+    expect(sessions.list()).toEqual([]);
+    expect(sessions.scratchOwners()).toEqual([{ id: 'legacy', workspacePath: '/w' }]);
     database.close();
     const reopened = openRelayDatabase(path);
     migrate(reopened);
-    expect(new SqliteSessionRepository(reopened).find('legacy')?.provider).toBe('kimi');
+    expect(
+      reopened.prepare('SELECT provider FROM relay_sessions WHERE id=?').get('legacy'),
+    ).toMatchObject({ provider: 'kimi' });
     reopened.close();
   });
 

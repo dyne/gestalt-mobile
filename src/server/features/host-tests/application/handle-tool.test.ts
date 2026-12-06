@@ -79,7 +79,11 @@ it('binds host operations to the runtime root and rejects caller-supplied comman
     await handleHostTestTool(runner, { ...context, root: false }, { operation: 'list' }),
   ).toEqual({ error: 'rootSupervisorRequired' });
   expect(
-    await handleHostTestTool(runner, { ...context, provider: 'kimi' }, { operation: 'list' }),
+    await handleHostTestTool(
+      runner,
+      { ...context, provider: 'unsupported-provider' },
+      { operation: 'list' },
+    ),
   ).toEqual({ error: 'rootSupervisorRequired' });
   expect(
     await handleHostTestTool(runner, context, { operation: 'list', command: 'anything' }),

@@ -76,4 +76,17 @@ describe('session defaults', () => {
       await rm(home, { recursive: true, force: true });
     }
   });
+  it('ignores stored defaults for a retired provider and preserves the file', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'session-defaults-retired-'));
+    const store = new FilesystemSessionDefaults(home);
+    try {
+      await mkdir(store.directory);
+      const saved = JSON.stringify({ provider: 'kimi', model: 'old-model' });
+      await writeFile(store.path, saved);
+      await expect(store.read()).resolves.toBeNull();
+      expect(await readFile(store.path, 'utf8')).toBe(saved);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
 });

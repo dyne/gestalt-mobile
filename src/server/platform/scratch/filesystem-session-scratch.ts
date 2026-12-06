@@ -18,6 +18,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
+import { isLlmProvider, type LlmProvider } from '../../../shared/contracts/llm-provider.js';
 import { claimOwnerFence } from './owner-fence.js';
 import type {
   SessionScratch,
@@ -58,7 +59,8 @@ export type ScratchMarker = {
   sessionId: string;
   createdAt: string;
   authority: { kind: 'mobile-roster'; sessionId: string } | { kind: 'lease'; leaseId: string };
-  providerThreads: { provider: 'codex' | 'kimi'; threadId: string }[];
+  /** Existing markers may contain a thread from a retired provider. */
+  providerThreads: { provider: LlmProvider | 'kimi'; threadId: string }[];
 };
 
 function validId(value: string): void {
@@ -84,7 +86,7 @@ function validateMarker(value: unknown, expected: ScratchMarker): ScratchMarker 
     marker.providerThreads.some(
       (thread) =>
         !thread ||
-        !['codex', 'kimi'].includes(thread.provider) ||
+        (!isLlmProvider(thread.provider) && thread.provider !== 'kimi') ||
         typeof thread.threadId !== 'string' ||
         !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$/.test(thread.threadId),
     )
@@ -375,13 +377,13 @@ export class FilesystemSessionScratch implements SessionScratch {
 
   async associateProviderThread(
     session: Readonly<{ id: string; workspacePath: string }>,
-    provider: 'codex' | 'kimi',
+    provider: LlmProvider,
     threadId: string,
   ): Promise<void> {
     validId(session.id);
     this.assertAvailable(session.id);
     validId(threadId);
-    if (!['codex', 'kimi'].includes(provider)) throw new Error('SESSION_SCRATCH_INVALID_PROVIDER');
+    if (!isLlmProvider(provider)) throw new Error('SESSION_SCRATCH_INVALID_PROVIDER');
     await this.serialized(session.workspacePath, () =>
       withScratchContainment(session.workspacePath, async () => {
         this.assertAvailable(session.id);

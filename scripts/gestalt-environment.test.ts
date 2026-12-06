@@ -18,7 +18,6 @@ describe('repository Gestalt environment', () => {
     expect(environment.PATH?.split(delimiter)).toEqual([
       '/home/tester/.local/bin',
       '/home/tester/bin',
-      '/home/tester/.kimi-code/bin',
       '/usr/bin',
     ]);
   });
@@ -38,7 +37,6 @@ describe('repository Gestalt environment', () => {
     expect(environment.PATH?.split(delimiter)).toEqual([
       '/home/tester/.local/bin',
       '/home/tester/bin',
-      '/home/tester/.kimi-code/bin',
       '/usr/bin',
     ]);
   });

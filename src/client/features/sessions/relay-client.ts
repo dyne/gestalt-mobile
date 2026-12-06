@@ -130,7 +130,7 @@ export type RecentSession = {
   recencyAt: number | null;
   /** Owning llm service; absent denotes a codex thread from before providers. */
   provider?: LlmProvider;
-  /** CLI resume command; absent for providers without one (e.g. kimi). */
+  /** CLI resume command, when the provider supplies one. */
   resumeCommand?: string;
   model?: string;
   skillProfile?: string;

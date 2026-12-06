@@ -12,11 +12,7 @@ import { fileURLToPath } from 'node:url';
 /** Builds the same managed homes as the Gestalt launcher while preserving explicit overrides. */
 export function gestaltEnvironment(environment = process.env, homeDirectory = homedir()) {
   const existingPath = (environment.PATH ?? '').split(delimiter).filter(Boolean);
-  const userBins = [
-    join(homeDirectory, '.local', 'bin'),
-    join(homeDirectory, 'bin'),
-    join(homeDirectory, '.kimi-code', 'bin'),
-  ];
+  const userBins = [join(homeDirectory, '.local', 'bin'), join(homeDirectory, 'bin')];
   return {
     ...environment,
     CODEX_HOME: environment.CODEX_HOME || join(homeDirectory, '.codex-gestalt'),

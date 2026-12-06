@@ -27,7 +27,7 @@ saved-owner preservation. Bundling the immutable source also supports shallow
 CI checkouts without fetching history. The older unmarked families above remain
 unsupported for deletion; this fixture does not grant them authority.
 
-Installer staging, cloned source, browser profiles, Kimi state, indexes,
+Installer staging, cloned source, browser profiles, provider state, indexes,
 context-mode databases and evidence keep their existing persistence rules.
 For example, the old Agents `ctx-upgrade-*` Git clone is installation staging;
 it is not eligible merely because it was placed in a temporary directory.

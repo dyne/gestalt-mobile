@@ -35,17 +35,16 @@ describe('POST /api/sessions/recent-threads/open', () => {
     await app.close();
   });
 
-  it('selects a same-id recent thread by provider and defaults legacy requests to Codex', async () => {
+  it('rejects a retired provider and defaults legacy requests to Codex', async () => {
     const app = fastify();
     const codex = { id: 'shared-thread', cwd: '/work/project', profile: 'work', recencyAt: 100 };
-    const kimi = { ...codex, provider: 'kimi' as const };
     const promote = vi.fn(async (thread) => ({ id: 'session-1', provider: thread.provider }));
     registerPromoteRecentThread(app, {
-      list: async () => [codex, kimi],
+      list: async () => [codex],
       promote: promote as never,
     });
 
-    const kimiResponse = await app.inject({
+    const retiredResponse = await app.inject({
       method: 'POST',
       url: '/api/sessions/recent-threads/open',
       payload: { threadId: 'shared-thread', cwd: '/work/project', provider: 'kimi' },
@@ -56,10 +55,9 @@ describe('POST /api/sessions/recent-threads/open', () => {
       payload: { threadId: 'shared-thread', cwd: '/work/project' },
     });
 
-    expect(kimiResponse.statusCode).toBe(202);
+    expect(retiredResponse.statusCode).toBe(400);
     expect(legacyResponse.statusCode).toBe(202);
-    expect(promote).toHaveBeenNthCalledWith(1, kimi);
-    expect(promote).toHaveBeenNthCalledWith(2, codex);
+    expect(promote).toHaveBeenCalledExactlyOnceWith(codex);
     await app.close();
   });
 

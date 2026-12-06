@@ -58,8 +58,6 @@ const relayMessages = {
     'The handoff could not be prepared. The previous session and its history are still available.',
   CODEX_MODEL_UNAVAILABLE:
     'The selected Codex model is unavailable. Choose an available model in New session settings and retry.',
-  KIMI_MODEL_UNAVAILABLE:
-    'The selected Kimi model is unavailable. Choose an available model in New session settings and retry.',
   CODEX_EXECUTOR_MODEL_UNAVAILABLE:
     'The executor model is unavailable. Choose an available executor model in New session settings and retry.',
   WORKSPACE_NOT_FOUND:

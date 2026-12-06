@@ -47,7 +47,7 @@ const app = await buildApp({
       status: 'ok',
       version: 'qualification',
       codex: { installedVersion: null, protocolVersion: 'qualification', compatible: true },
-      providers: { codex: { available: true }, kimi: { available: false } },
+      providers: { codex: { available: true } },
     }),
   },
   logger: console,
@@ -59,7 +59,7 @@ const app = await buildApp({
     models,
     sessions: { list: () => [...sessions.values()] },
     protocolCompatible: true,
-    providers: { codex: { available: true }, kimi: { available: false } },
+    providers: { codex: { available: true } },
   },
   recentThreads: { list: async () => [] },
   skills: {

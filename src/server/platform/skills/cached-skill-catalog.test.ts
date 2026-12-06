@@ -32,7 +32,7 @@ describe('CachedSkillCatalog', () => {
     expect(
       (await new CachedSkillCatalog(discover).list('codex', 'default', '/workspace')).skills,
     ).toEqual([]);
-    expect((await catalog.list('kimi', 'default', '/workspace')).skills).toEqual([]);
+    expect((await catalog.list('codex', 'separate', '/workspace')).skills).toEqual([]);
   });
   it('serves a startup refresh from memory until an explicit refresh', async () => {
     const discover = vi
@@ -60,19 +60,22 @@ describe('CachedSkillCatalog', () => {
     expect(discover).toHaveBeenCalledTimes(2);
   });
 
-  it('caches each provider independently for the same workspace and profile', async () => {
+  it('caches each profile independently for the same workspace', async () => {
     const discover = vi
       .fn()
       .mockResolvedValueOnce({ skills: [{ name: 'Codex', path: '/c', enabled: true }], errors: [] })
-      .mockResolvedValueOnce({ skills: [{ name: 'Kimi', path: '/k', enabled: true }], errors: [] });
+      .mockResolvedValueOnce({
+        skills: [{ name: 'Separate', path: '/k', enabled: true }],
+        errors: [],
+      });
     const catalog = new CachedSkillCatalog(discover);
     await catalog.refresh('codex', 'default', '/workspace');
-    await catalog.refresh('kimi', 'default', '/workspace');
+    await catalog.refresh('codex', 'separate', '/workspace');
     await expect(catalog.list('codex', 'default', '/workspace')).resolves.toMatchObject({
       skills: [{ name: 'Codex' }],
     });
-    await expect(catalog.list('kimi', 'default', '/workspace')).resolves.toMatchObject({
-      skills: [{ name: 'Kimi' }],
+    await expect(catalog.list('codex', 'separate', '/workspace')).resolves.toMatchObject({
+      skills: [{ name: 'Separate' }],
     });
   });
 

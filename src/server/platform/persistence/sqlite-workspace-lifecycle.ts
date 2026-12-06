@@ -7,6 +7,7 @@
 import { realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import { isLlmProvider } from '../../../shared/contracts/llm-provider.js';
 import type { RelaySessionSnapshot } from '../../features/sessions/model/relay-session.js';
 import { WorkspaceSessionConflict } from '../../features/sessions/application/workspace-conflict.js';
 
@@ -62,10 +63,13 @@ export class SqliteWorkspaceLifecycle {
     if (!running || (alreadyRunning && !requireAdmission)) return;
     for (const other of this.db
       .prepare(
-        "SELECT id,workspace_path FROM relay_sessions WHERE id != ? AND desired_state='active' AND state NOT IN ('stopped','released')",
+        "SELECT id,workspace_path,provider FROM relay_sessions WHERE id != ? AND desired_state='active' AND state NOT IN ('stopped','released')",
       )
-      .all(session.id) as { id: string; workspace_path: string }[]) {
-      if (canonicalSessionWorkspace(other.workspace_path) === path)
+      .all(session.id) as { id: string; workspace_path: string; provider: string | null }[]) {
+      if (
+        isLlmProvider(other.provider ?? 'codex') &&
+        canonicalSessionWorkspace(other.workspace_path) === path
+      )
         throw new WorkspaceSessionConflict('SESSION_WORKSPACE_BUSY', other.id);
     }
   }

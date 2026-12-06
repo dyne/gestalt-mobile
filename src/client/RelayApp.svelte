@@ -193,7 +193,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   >(newSessionFallback.reasoningEffort);
   let sessionModels = $state.raw<Record<LlmProvider, string[]>>({
     codex: [defaultSessionModel],
-    kimi: [],
   });
   let componentVersions = $state.raw<ComponentVersion[]>([]);
   let configurationOpen = $state(false);
@@ -246,15 +245,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     return () => readinessAbort?.abort();
   });
   let headerIconUrl = $state<string | null>(null);
-  let sessionProvider = $state<LlmProvider>('codex');
-  let selectedSessionModels = $state.raw<Record<LlmProvider, string>>({
-    codex: defaultSessionModel,
-    kimi: '',
-  });
+  const activeSessionProvider: LlmProvider = 'codex';
+  let selectedSessionModel = $state<string>(defaultSessionModel);
   let providerCapabilities = $state.raw<ProviderAvailability | null>(null);
-  let loadingSessionModels = $state({ codex: false, kimi: false });
-  let kimiAvailable = $derived(providerCapabilities?.kimi.available ?? false);
-  let activeSessionProvider = $derived(kimiAvailable ? sessionProvider : 'codex');
+  let loadingSessionModels = $state(false);
   let codexProfiles = $state.raw<Array<{ name: string; state: string; status: string }>>([]);
   let skillsState = $state<SkillsState | null>(null);
   let skillsLoaded = false;
@@ -363,7 +357,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   const readinessEligible = $derived(
     Boolean(
       selectedSession &&
-      selectedSession.provider !== 'kimi' &&
+      (selectedSession.provider ?? 'codex') === 'codex' &&
       ['ready', 'turnActive'].includes(selectedSession.state),
     ),
   );
@@ -415,11 +409,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     ),
   );
   let selectedSessionPath = $derived(displayWorkspacePath(selectedSession?.workspacePath ?? ''));
-  let selectedSessionModelLabel = $derived(
-    selectedSession
-      ? `${selectedSession.provider === 'kimi' ? 'Kimi · ' : ''}${selectedSession.model ?? defaultSessionModel}`
-      : defaultSessionModel,
-  );
+  let selectedSessionModelLabel = $derived(selectedSession?.model ?? defaultSessionModel);
   function isWorkspaceOrgPreview(
     value: SupervisedPlan | WorkspaceOrgPreview,
   ): value is WorkspaceOrgPreview {
@@ -934,11 +924,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       codexProfiles = bootstrap.profiles;
       sessionModels = {
         codex: [...new Set(bootstrap.models?.codex ?? [defaultSessionModel])],
-        kimi: bootstrap.models?.kimi ?? [],
-      };
-      selectedSessionModels = {
-        ...selectedSessionModels,
-        kimi: selectedSessionModels.kimi || (bootstrap.models?.kimi?.[0] ?? ''),
       };
       providerCapabilities = bootstrap.capabilities?.providers ?? null;
       previewEnabled = bootstrap.capabilities?.preview === true;
@@ -955,12 +940,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           sandbox = defaults.sandbox;
           approvalPolicy = defaults.approvalPolicy;
           selectedSessionSkillProfile = defaults.skillProfile;
-          sessionProvider = defaults.provider;
           sessionReasoningEffort = defaults.reasoningEffort;
-          selectedSessionModels = {
-            codex: resolveNewSessionDefaults(saved, 'codex', sessionModels.codex).model,
-            kimi: resolveNewSessionDefaults(saved, 'kimi', sessionModels.kimi).model,
-          };
+          selectedSessionModel = defaults.model;
           if (findTreeNode(bootstrap.workspaces, defaults.workspaceId))
             sessionWorkspaceId = defaults.workspaceId;
           if (!sessionModels[defaults.provider].includes(defaults.model)) {
@@ -969,12 +950,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               [defaults.provider]: [defaults.model, ...sessionModels[defaults.provider]],
             };
           }
-        } else if (selectedSessionModels.codex === defaultSessionModel) {
-          // Initial fallback may follow the real catalog; in-progress provider/model choices stay owned by the form.
-          selectedSessionModels = {
-            ...selectedSessionModels,
-            codex: resolveNewSessionDefaults(null, 'codex', sessionModels.codex).model,
-          };
+        } else if (selectedSessionModel === defaultSessionModel) {
+          selectedSessionModel = resolveNewSessionDefaults(
+            null,
+            'codex',
+            sessionModels.codex,
+          ).model;
         }
       } catch (error) {
         reportRelayError(error, 'SESSION_DEFAULTS_READ_FAILED');
@@ -1076,23 +1057,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     skillsState?.dispose();
   });
 
-  async function selectSessionProvider(provider: LlmProvider): Promise<void> {
-    sessionProvider = provider;
-    const list = sessionModels[provider];
-    if (!selectedSessionModels[provider] && list[0]) {
-      selectedSessionModels = { ...selectedSessionModels, [provider]: list[0] };
-    }
-    if (!list.length) await refreshSessionModels(provider);
-  }
-
   async function refreshSessionModels(provider: LlmProvider, keepSelection = true): Promise<void> {
-    if (loadingSessionModels[provider]) return;
-    loadingSessionModels[provider] = true;
+    if (loadingSessionModels) return;
+    loadingSessionModels = true;
     try {
       const resolved = await relay.listSessionModels(provider);
       if (!resolved.models?.length) throw new Error('SESSION_MODELS_READ_FAILED');
       const selected =
-        (keepSelection && selectedSessionModels[provider]) ||
+        (keepSelection && selectedSessionModel) ||
         resolveNewSessionDefaults(null, provider, resolved.models).model;
       sessionModels = {
         ...sessionModels,
@@ -1100,17 +1072,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           ? resolved.models
           : [selected, ...resolved.models],
       };
-      selectedSessionModels = { ...selectedSessionModels, [provider]: selected };
+      selectedSessionModel = selected;
     } catch (error) {
       reportRelayError(error, 'SESSION_MODELS_READ_FAILED');
     } finally {
-      loadingSessionModels[provider] = false;
+      loadingSessionModels = false;
     }
   }
 
   async function startSession() {
     if (!sessionWorkspaceId || startingSession || preparingReplacement) return;
-    const provider = kimiAvailable ? sessionProvider : 'codex';
+    const provider = activeSessionProvider;
     const errors = validateStartForm({
       workspaceId: sessionWorkspaceId,
       profile: 'default',
@@ -1124,7 +1096,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       provider,
       sandbox,
       approvalPolicy,
-      model: selectedSessionModels[provider] || undefined,
+      model: selectedSessionModel || undefined,
       ...(provider === 'codex'
         ? {
             reasoningEffort: sessionReasoningEffort,
@@ -1498,7 +1470,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           workspaceId: sessionWorkspaceId,
           skillProfile: selectedSessionSkillProfile,
           provider: activeSessionProvider,
-          model: selectedSessionModels[activeSessionProvider],
+          model: selectedSessionModel,
           reasoningEffort: sessionReasoningEffort,
           sandbox,
           approvalPolicy,
@@ -2438,12 +2410,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     {sandbox}
     {approvalPolicy}
     models={sessionModels[activeSessionProvider]}
-    selectedModel={selectedSessionModels[activeSessionProvider]}
+    selectedModel={selectedSessionModel}
     reasoningEffort={sessionReasoningEffort}
     onreasoningchange={(value) => (sessionReasoningEffort = value)}
-    provider={activeSessionProvider}
-    {kimiAvailable}
-    modelsLoading={loadingSessionModels[activeSessionProvider]}
+    modelsLoading={loadingSessionModels}
     onrefreshmodels={() => void refreshSessionModels(activeSessionProvider)}
     skillProfiles={sessionSkillProfiles}
     selectedSkillProfile={selectedSessionSkillProfile}
@@ -2465,12 +2435,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     onexpandedchange={(value) => (sessionExpandedIds = value)}
     onsandboxchange={(value) => (sandbox = value)}
     onapprovalpolicychange={(value) => (approvalPolicy = value)}
-    onmodelchange={(value) =>
-      (selectedSessionModels = {
-        ...selectedSessionModels,
-        [activeSessionProvider]: value,
-      })}
-    onproviderchange={(value) => void selectSessionProvider(value)}
+    onmodelchange={(value) => (selectedSessionModel = value)}
     onskillprofilechange={(value) => (selectedSessionSkillProfile = value)}
     onmanageprofiles={(trigger) => void openProfileManager(trigger)}
     onopen={openSession}
@@ -2529,7 +2494,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         weeklyQuotaRemaining={weeklyQuotaRemainingValue}
         brandIconUrl={headerIconUrl}
         {componentVersions}
-        retrieval={selectedSession && selectedSession.provider !== 'kimi'
+        retrieval={selectedSession && (selectedSession.provider ?? 'codex') === 'codex'
           ? retrievalStatus
           : undefined}
         {readinessLoading}
@@ -2564,9 +2529,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           >
         </div>
         {#if selectedSession?.model}
-          <span class="detached-chat-model"
-            >{selectedSession.provider === 'kimi' ? 'Kimi · ' : ''}{selectedSession.model}</span
-          >
+          <span class="detached-chat-model">{selectedSession.model}</span>
         {/if}
         {#if selectedSession && hasAssignedOrgPlan(selectedSession)}
           <AppControl
@@ -2642,8 +2605,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                   models={sessionModels[
                     sessions.find((session) => session.id === sessionId)?.provider ?? 'codex'
                   ]}
-                  provider={sessions.find((session) => session.id === sessionId)?.provider ??
-                    'codex'}
                   impeccable={impeccableEnabled}
                   onchange={updateDraft}
                   onrevealprompt={revealChatPrompt}
@@ -2665,7 +2626,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                         onclick={() => openSessionPlanViewer(sessionId!)}
                       />
                     {/if}
-                    {#if selectedSession?.provider !== 'kimi'}
+                    {#if (selectedSession?.provider ?? 'codex') === 'codex'}
                       <AutopilotControl
                         compact
                         autopilot={autopilotState.snapshots.get(sessionId) ?? null}
@@ -2685,7 +2646,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                     />
                   </div>
                 {/if}
-                {#if selectedSession?.provider !== 'kimi'}
+                {#if (selectedSession?.provider ?? 'codex') === 'codex'}
                   {#key sessionId}
                     <ToolEfficiencyDetails
                       {sessionId}
@@ -2733,9 +2694,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               <p>
                 {detachedSessionId
                   ? shellStatus
-                  : kimiAvailable
-                    ? 'Start a session from the Sessions tab to chat with Codex or Kimi.'
-                    : 'Start a session from the Sessions tab to chat with Codex.'}
+                  : 'Start a session from the Sessions tab to chat with Codex.'}
               </p>
             {/if}
           </section>

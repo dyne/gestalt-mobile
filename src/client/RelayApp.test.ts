@@ -204,7 +204,7 @@ async function renderChat(
             ? {
                 workspaces: [],
                 profiles: [],
-                models: { codex: [], kimi: [] },
+                models: { codex: [] },
                 sessions: initialSessions,
               }
             : String(input) === '/api/sessions'
@@ -259,7 +259,7 @@ describe('RelayApp chat controller composition', () => {
       return new Response(
         JSON.stringify(
           path === '/api/bootstrap'
-            ? { workspaces: [], profiles: [], models: { codex: [], kimi: [] }, sessions: roster }
+            ? { workspaces: [], profiles: [], models: { codex: [] }, sessions: roster }
             : path === '/api/skill-profiles'
               ? { profiles: [] }
               : [],
@@ -433,7 +433,7 @@ describe('RelayApp chat controller composition', () => {
       return new Response(
         JSON.stringify(
           path === '/api/bootstrap'
-            ? { workspaces: [], profiles: [], models: { codex: [], kimi: [] }, sessions: roster }
+            ? { workspaces: [], profiles: [], models: { codex: [] }, sessions: roster }
             : path === '/api/sessions'
               ? roster
               : path === '/api/skill-profiles'
@@ -610,7 +610,7 @@ describe('RelayApp chat controller composition', () => {
               ? {
                   workspaces: [],
                   profiles: [],
-                  models: { codex: [], kimi: [] },
+                  models: { codex: [] },
                   sessions: roster(),
                 }
               : path === '/api/sessions'
@@ -828,7 +828,7 @@ describe('RelayApp chat controller composition', () => {
               ? {
                   workspaces: [],
                   profiles: [],
-                  models: { codex: [], kimi: [] },
+                  models: { codex: [] },
                   sessions: [
                     { id: 'a', state: 'ready', workspacePath: '/a' },
                     { id: 'b', state: 'ready', workspacePath: '/b' },
@@ -979,7 +979,7 @@ describe('RelayApp chat controller composition', () => {
               ? {
                   workspaces: [],
                   profiles: [],
-                  models: { codex: [], kimi: [] },
+                  models: { codex: [] },
                   sessions: [
                     { id: 'a', state: 'ready', workspacePath: '/work/a' },
                     { id: 'b', state: 'ready', workspacePath: '/work/b', model: 'gpt-5.6-sol' },
@@ -1026,7 +1026,7 @@ describe('RelayApp chat controller composition', () => {
               ? {
                   workspaces: [],
                   profiles: [],
-                  models: { codex: [], kimi: [] },
+                  models: { codex: [] },
                   sessions: [
                     { id: 'a', state: 'ready', workspacePath: '/work/a' },
                     { id: 'b', state: 'ready', workspacePath: '/work/b' },
@@ -1084,7 +1084,7 @@ describe('RelayApp chat controller composition', () => {
               ? {
                   workspaces: [],
                   profiles: [],
-                  models: { codex: [], kimi: [] },
+                  models: { codex: [] },
                   sessions: [{ id: 'a', state: 'ready', workspacePath: '/work/a' }],
                 }
               : String(input) === '/api/skill-profiles'
@@ -1166,7 +1166,7 @@ describe('RelayApp chat controller composition', () => {
               ? {
                   workspaces: [],
                   profiles: [],
-                  models: { codex: [], kimi: [] },
+                  models: { codex: [] },
                   sessions,
                 }
               : String(input) === '/api/sessions'
@@ -1235,7 +1235,7 @@ describe('RelayApp chat controller composition', () => {
               ? {
                   workspaces: [],
                   profiles: [],
-                  models: { codex: [], kimi: [] },
+                  models: { codex: [] },
                   sessions: [{ id: 'a', state: 'ready', workspacePath: '/work/a' }],
                 }
               : String(input) === '/api/skill-profiles'
@@ -1288,131 +1288,5 @@ describe('RelayApp chat controller composition', () => {
     expect(warning?.classList.contains('warning')).toBe(true);
     expect(screen.queryByRole('button', { name: 'Retry send' })).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
-  });
-});
-
-describe('RelayApp provider selection', () => {
-  afterEach(() => {
-    cleanup();
-    fakeController = null;
-    controllerOptions = null;
-    window.localStorage.removeItem(NOTIFICATION_HISTORY_STORAGE_KEY);
-    vi.unstubAllGlobals();
-    window.history.replaceState({}, '', '/');
-    if (originalScrollIntoView) Element.prototype.scrollIntoView = originalScrollIntoView;
-    else delete (Element.prototype as Partial<Element>).scrollIntoView;
-  });
-
-  function stubBrowserGlobals() {
-    vi.stubGlobal('matchMedia', () => ({ matches: false }));
-    vi.stubGlobal('scrollTo', vi.fn());
-    vi.stubGlobal(
-      'IntersectionObserver',
-      class {
-        observe() {}
-        disconnect() {}
-      },
-    );
-    Element.prototype.scrollIntoView = vi.fn();
-  }
-
-  type RecordedRequest = { url: string; method: string; body: unknown };
-  const recordedRequests: RecordedRequest[] = [];
-
-  function bootstrapPayload(providers?: unknown) {
-    return {
-      workspaces: [
-        { id: 'ws1', name: 'repo', relativePath: 'repo', isGitRepository: true, children: [] },
-      ],
-      profiles: [],
-      models: { codex: ['gpt-5.6-terra'], kimi: [] },
-      sessions: [],
-      capabilities: {
-        approvals: true,
-        userInput: true,
-        git: true,
-        protocolCompatible: true,
-        ...(providers ? { providers } : {}),
-      },
-    };
-  }
-
-  function renderWithBootstrap(providers?: unknown) {
-    recordedRequests.length = 0;
-    const authorizedFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url === '/api/bootstrap')
-        return new Response(JSON.stringify(bootstrapPayload(providers)));
-      recordedRequests.push({
-        url,
-        method: init?.method ?? 'GET',
-        body: init?.body ? JSON.parse(String(init.body)) : null,
-      });
-      if (url === '/api/sessions' && init?.method === 'POST')
-        return new Response(
-          JSON.stringify({
-            id: 'k1',
-            state: 'ready',
-            workspacePath: '/repo',
-            provider: 'kimi',
-            model: 'k2-thinking',
-          }),
-        );
-      if (url === '/api/session-models/kimi' && init?.method === 'POST')
-        return new Response(JSON.stringify({ models: ['k2-thinking'] }));
-      if (url === '/api/skill-profiles') return new Response(JSON.stringify({ profiles: [] }));
-      return new Response(JSON.stringify([]));
-    });
-    render(RelayApp, {
-      authorizedFetch,
-      passkeyAuthEnabled: false,
-      theme: 'minimal-dark',
-      onlock: vi.fn(),
-    });
-  }
-
-  const kimiProviders = {
-    codex: { available: true, version: '1.0' },
-    kimi: { available: true, version: '2.0.2' },
-  };
-
-  it('starts a kimi session with a kimi model when the provider picker selects kimi', async () => {
-    stubBrowserGlobals();
-    renderWithBootstrap(kimiProviders);
-
-    const picker = (await screen.findByLabelText('Provider')) as HTMLSelectElement;
-    expect(picker.value).toBe('codex');
-    await fireEvent.change(picker, { target: { value: 'kimi' } });
-    await vi.waitFor(() => expect(screen.queryByLabelText('Sandbox')).toBeNull());
-    await vi.waitFor(() =>
-      expect((screen.getByLabelText('Model') as HTMLSelectElement).value).toBe('k2-thinking'),
-    );
-    expect(recordedRequests.some((request) => request.url === '/api/session-models/kimi')).toBe(
-      true,
-    );
-
-    await fireEvent.click(screen.getByRole('button', { name: 'Create session' }));
-    await vi.waitFor(() =>
-      expect(recordedRequests.some((request) => request.url === '/api/sessions')).toBe(true),
-    );
-    const start = recordedRequests.find((request) => request.url === '/api/sessions');
-    expect(start?.body).toMatchObject({
-      workspaceId: 'ws1',
-      provider: 'kimi',
-      model: 'k2-thinking',
-    });
-  });
-
-  it('shows why kimi cannot be selected when it is unavailable', async () => {
-    stubBrowserGlobals();
-    renderWithBootstrap({
-      codex: { available: true, version: '1.0' },
-      kimi: { available: false },
-    });
-    await screen.findByLabelText('Skills profile');
-    const picker = screen.getByLabelText('Provider') as HTMLSelectElement;
-    expect((picker.querySelector('option[value="kimi"]') as HTMLOptionElement).disabled).toBe(true);
-    expect(screen.queryByText(/Kimi is unavailable because its CLI was not found/i)).toBeNull();
-    expect(screen.getByLabelText('Sandbox')).toBeTruthy();
   });
 });

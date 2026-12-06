@@ -81,7 +81,7 @@ describe('autopilot toggle endpoint', () => {
     await app.close();
   });
 
-  it('rejects kimi session toggles in both directions', async () => {
+  it('rejects unsupported-provider session toggles in both directions', async () => {
     const app = fastify();
     const enable = vi.fn(() => ({ code: 'AUTOPILOT_PLAN_REQUIRED' }));
     const disable = vi.fn(() => ({
@@ -91,12 +91,12 @@ describe('autopilot toggle endpoint', () => {
       updatedAt: 't',
     }));
     registerAutopilotToggle(app, { enable, disable } as never, undefined, (sessionId) =>
-      sessionId === 'kimi-session' ? 'kimi' : undefined,
+      sessionId === 'unsupported-provider-session' ? 'unsupported-provider' : undefined,
     );
     for (const enabled of [true, false]) {
       const response = await app.inject({
         method: 'PUT',
-        url: '/api/sessions/kimi-session/autopilot',
+        url: '/api/sessions/unsupported-provider-session/autopilot',
         payload: { enabled },
       });
       expect(response.statusCode).toBe(409);

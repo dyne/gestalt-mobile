@@ -168,8 +168,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         Allow the Gestalt host to start Playwright when a Codex supervisor or active plan requests
         it. Enabling this option does not start a browser immediately. Login state is stored in a
         dedicated browser profile for this workspace, separate from your personal browser. Host
-        browser access follows MCP permissions, beyond the agent shell sandbox. Kimi cannot use this
-        capability.
+        browser access follows MCP permissions, beyond the agent shell sandbox.
       </p>
     </fieldset>
     <div class="profile-actions">

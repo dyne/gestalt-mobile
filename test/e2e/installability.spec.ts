@@ -75,7 +75,7 @@ test('a configured install icon replaces only the header symbol', async ({ page 
       body: JSON.stringify({
         workspaces: [],
         profiles: [],
-        models: { codex: [], kimi: [] },
+        models: { codex: [] },
         sessions: [],
         versions: [],
         branding: { headerIconUrl: '/install-icon.svg' },

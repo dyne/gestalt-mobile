@@ -15,7 +15,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     matchingCommands,
     sortModelsNewestFirst,
   } from './command-completion.js';
-  import type { LlmProvider } from '../../../shared/contracts/llm-provider.js';
   type Props = {
     status: string;
     readySince?: number | null;
@@ -28,8 +27,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     retryable?: boolean;
     models?: string[];
     impeccable?: boolean;
-    /** Owning provider; used only for provider-aware copy. */
-    provider?: LlmProvider;
     onchange(value: string): void;
     onrevealprompt?(): void;
     onmodelselect?(model: string): void;
@@ -52,7 +49,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     retryable = false,
     models = [],
     impeccable = false,
-    provider = 'codex',
     onchange,
     onrevealprompt = () => {},
     onmodelselect = () => {},
@@ -283,9 +279,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   {/if}
   {#if detached}
     <p id="writer-hint" class="writer-hint">
-      You can read this conversation. Sending will connect to {provider === 'kimi'
-        ? 'Kimi'
-        : 'Codex'}.
+      You can read this conversation. Sending will connect to Codex.
     </p>
   {/if}
   {#if retryMessage}

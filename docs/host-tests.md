@@ -57,7 +57,7 @@ Creating a workspace file cannot override that option.
 ## Supervisor API
 
 Codex sessions expose `gestalt_test_runner`. Only the session's root thread can
-use it; child, unknown, and Kimi callers are rejected. Tool arguments never accept
+use it; child and unknown callers are rejected. Tool arguments never accept
 commands, environment, paths, or another session's identity.
 
 ```json

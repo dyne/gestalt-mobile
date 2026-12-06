@@ -6,6 +6,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { llmProviders } from '../../../../shared/contracts/llm-provider.js';
 
 import type { LlmProvider } from '../../../../shared/contracts/llm-provider.js';
 import type { ProfileCatalog, WorkspaceCatalog } from '../../catalog/application/ports.js';
@@ -19,7 +20,7 @@ const querySchema = z
   .object({
     workspaceId: z.string().min(1),
     profile: z.string().min(1),
-    provider: z.enum(['codex', 'kimi']).optional(),
+    provider: z.enum(llmProviders).optional(),
     refresh: z.enum(['true']).optional(),
   })
   .strict();

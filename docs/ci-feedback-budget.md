@@ -1,6 +1,6 @@
 # CI feedback budget
 
-The required pull-request path runs quality, Vitest, package smoke, and the stable Browser smoke job concurrently. Release waits for all four results. Browser smoke validates an explicit thirteen-case inventory and requires thirteen first-attempt passes; see [browser smoke contracts](browser-smoke.md).
+The required pull-request path runs quality, Vitest, package smoke, and the stable Browser smoke job concurrently. Release waits for all four results. Browser smoke validates an explicit twelve-case inventory and requires twelve first-attempt passes; see [browser smoke contracts](browser-smoke.md).
 
 Manual dispatch with `run_slow_tests` retains four browser-functional shards, exhaustive visual evidence, real-auth and authorization-stress lanes. Functional shard membership is mechanically checked by `npm run test:e2e:shards`; counts evolve with the suite. Each shard has a separate runner, port (4173–4176), Playwright result directory, and failed-trace artifact name.
 

@@ -198,7 +198,6 @@ describe('POST /api/sessions', () => {
 
   it.each([
     ['CODEX_MODEL_UNAVAILABLE', 400, 'Choose an available model'],
-    ['KIMI_MODEL_UNAVAILABLE', 400, 'Choose an available model'],
     ['WORKSPACE_NOT_FOUND', 404, 'Select an existing workspace'],
     ['PROFILE_NOT_FOUND', 400, 'Refresh New session settings'],
     ['LLM_RUNTIME_UNAVAILABLE', 503, 'provider runtime is unavailable'],
@@ -236,7 +235,7 @@ describe('POST /api/sessions', () => {
         payload: {
           workspaceId: 'w',
           profile: 'default',
-          provider: code === 'KIMI_MODEL_UNAVAILABLE' ? 'kimi' : 'codex',
+          provider: 'codex',
           model: code.endsWith('MODEL_UNAVAILABLE') ? 'removed' : 'available',
         },
       });

@@ -5,12 +5,12 @@
  */
 
 /** LLM providers the relay can drive; each session belongs to exactly one. */
-export type LlmProvider = 'codex' | 'kimi';
+export const llmProviders = ['codex'] as const;
+export type LlmProvider = (typeof llmProviders)[number];
 
-export const llmProviders: readonly LlmProvider[] = ['codex', 'kimi'];
+export function isLlmProvider(value: unknown): value is LlmProvider {
+  return llmProviders.some((provider) => provider === value);
+}
 
 /** Per-provider availability reported by bootstrap and health. */
-export type ProviderAvailability = {
-  codex: { available: boolean; version?: string };
-  kimi: { available: boolean; version?: string };
-};
+export type ProviderAvailability = Record<LlmProvider, { available: boolean; version?: string }>;

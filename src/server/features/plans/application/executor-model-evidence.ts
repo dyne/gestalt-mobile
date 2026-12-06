@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import type { LlmProvider } from '../../../../shared/contracts/llm-provider.js';
+
 import { resolvePolicyModel, modelClasses } from '../../../../shared/model-class.js';
 import { createHash } from 'node:crypto';
 import { parseOrgPlanAgentIdentity } from '../../../../shared/org-plan-position.js';
@@ -56,7 +58,7 @@ export interface ExecutorConfigurationReader {
 }
 export type ExecutorPolicyContext = Readonly<{
   sessionId: string;
-  provider: 'codex' | 'kimi';
+  provider: LlmProvider;
   rootThreadId: string | null;
   planIdentity: string | null;
   plan: SupervisedPlan | null;

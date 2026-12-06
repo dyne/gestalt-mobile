@@ -160,24 +160,20 @@ describe('managed Mobile Playwright session', () => {
     expect(f.installation.check).not.toHaveBeenCalled();
     expect(f.installation.ready).not.toHaveBeenCalled();
   });
-  it.each(['legacy', 'disabled', 'kimi'])(
+  it.each(['legacy', 'disabled'])(
     'rejects %s consent even with a declaration and explicit request',
     async (mode) => {
       const f = await fixture();
       f.authority.declared = true;
       f.authority.session = {
         ...f.authority.session,
-        ...(mode === 'kimi'
-          ? { provider: 'kimi' }
-          : {
-              effectiveSkillSelection:
-                mode === 'legacy'
-                  ? undefined
-                  : {
-                      ...f.authority.session.effectiveSkillSelection!,
-                      capabilities: { playwright: { enabled: false } },
-                    },
-            }),
+        effectiveSkillSelection:
+          mode === 'legacy'
+            ? undefined
+            : {
+                ...f.authority.session.effectiveSkillSelection!,
+                capabilities: { playwright: { enabled: false } },
+              },
       };
       expect(await f.control('start')).toMatchObject({ status: 'off' });
       await f.prepare();

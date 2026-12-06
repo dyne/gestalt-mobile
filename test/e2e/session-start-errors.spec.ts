@@ -23,7 +23,7 @@ for (const [code, guidance] of [
           ],
           profiles: [],
           sessions: [],
-          models: { codex: ['gpt-6.1-sol'], kimi: [] },
+          models: { codex: ['gpt-6.1-sol'] },
         },
       }),
     );

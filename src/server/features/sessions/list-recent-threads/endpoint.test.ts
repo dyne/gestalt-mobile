@@ -18,7 +18,7 @@ describe('GET /api/sessions/recent-threads', () => {
           status: 'ok',
           version: 'test',
           codex: { installedVersion: null, protocolVersion: 'test', compatible: true },
-          providers: { codex: { available: true }, kimi: { available: false as const } },
+          providers: { codex: { available: true } },
         }),
       },
       logger: console,
@@ -81,34 +81,21 @@ describe('GET /api/sessions/recent-threads', () => {
     await app.close();
   });
 
-  it('looks up managed-session metadata with provider-qualified thread identity', async () => {
+  it('uses the newest managed session for an existing Codex thread', async () => {
     const app = fastify();
     const listManaged = vi.fn(() => [
       { threadId: 'shared-thread', model: 'gpt-5.6-terra' },
-      { threadId: 'shared-thread', provider: 'kimi' as const, model: 'k2-thinking' },
       { threadId: 'shared-thread', model: 'older-owner' },
     ]);
     registerListRecentThreads(app, {
-      list: async () => [
-        { id: 'shared-thread', cwd: '/codex', profile: 'default', recencyAt: 2 },
-        {
-          id: 'shared-thread',
-          cwd: '/kimi',
-          profile: 'default',
-          provider: 'kimi',
-          recencyAt: 1,
-        },
-      ],
+      list: async () => [{ id: 'shared-thread', cwd: '/codex', profile: 'default', recencyAt: 2 }],
       listManaged,
     });
 
     const response = await app.inject({ method: 'GET', url: '/api/sessions/recent-threads' });
 
     expect(listManaged).toHaveBeenCalledOnce();
-    expect(response.json()).toMatchObject([
-      { id: 'shared-thread', model: 'gpt-5.6-terra' },
-      { id: 'shared-thread', provider: 'kimi', model: 'k2-thinking' },
-    ]);
+    expect(response.json()).toMatchObject([{ id: 'shared-thread', model: 'gpt-5.6-terra' }]);
     await app.close();
   });
 });

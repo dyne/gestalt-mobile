@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import type { LlmProvider } from '../../../../shared/contracts/llm-provider.js';
+
 export type SessionScratchContext = Readonly<{
   workspacePath: string;
   ownerId: string;
@@ -26,7 +28,7 @@ export interface SessionScratch {
   ): Promise<SessionScratchContext>;
   associateProviderThread(
     session: Readonly<{ id: string; workspacePath: string }>,
-    provider: 'codex' | 'kimi',
+    provider: LlmProvider,
     threadId: string,
   ): Promise<void>;
 }
