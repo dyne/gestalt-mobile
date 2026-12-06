@@ -4,7 +4,10 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import type { CleanTmpFailedFolder } from '../../../../shared/contracts/tmp-cleanup.js';
+import type {
+  CleanTmpFailedFolder,
+  CleanTmpOptions,
+} from '../../../../shared/contracts/tmp-cleanup.js';
 
 export type ScratchCleanupReason =
   'protected' | 'busy' | 'lease' | 'unrecognized' | 'unsafe' | 'unavailable' | 'io';
@@ -31,8 +34,11 @@ export interface ScratchCleanupStorage {
   cleanWorkspace(
     path: string,
     protectedSessions: () => readonly ScratchSessionOwner[],
+    options?: { canCleanClosedSession?: ClosedSessionCleanupAuthority },
   ): Promise<ScratchFolderCounts>;
 }
+
+type ClosedSessionCleanupAuthority = (owner: ScratchSessionOwner) => boolean;
 
 export type ScratchSessionOwner = Readonly<{ id: string; workspacePath: string }>;
 
@@ -56,10 +62,11 @@ export class CleanSessionScratch {
       additionalWorkspacePaths?(): Promise<readonly string[]>;
       sessions(): readonly { id: string; workspacePath: string }[];
       storage: ScratchCleanupStorage;
+      canCleanClosedSession?: ClosedSessionCleanupAuthority;
     },
   ) {}
 
-  async execute(): Promise<ScratchCleanupResult> {
+  async execute(options?: CleanTmpOptions): Promise<ScratchCleanupResult> {
     const result: ScratchCleanupResult = {
       status: 'complete',
       workspaces: { cleaned: 0, removed: 0, skipped: 0, failed: 0, unavailable: 0 },
@@ -93,9 +100,11 @@ export class CleanSessionScratch {
       if (seen.has(canonical)) continue;
       seen.add(canonical);
       try {
-        const counts = await this.deps.storage.cleanWorkspace(canonical, () =>
-          this.deps.sessions(),
-        );
+        const counts = await this.deps.storage.cleanWorkspace(canonical, this.deps.sessions, {
+          canCleanClosedSession: options?.includeClosedSessions
+            ? this.deps.canCleanClosedSession
+            : undefined,
+        });
         result.folders.removed += counts.removed;
         if (counts.removed) result.workspaces.removed++;
         result.folders.skipped += counts.skipped;

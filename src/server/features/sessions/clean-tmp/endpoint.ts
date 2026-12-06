@@ -6,18 +6,26 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { CleanTmpResult } from '../../../../shared/contracts/tmp-cleanup.js';
+import {
+  type CleanTmpOptions,
+  type CleanTmpResult,
+  type RelayCompactionResult,
+  relayCompactionStatuses,
+} from '../../../../shared/contracts/tmp-cleanup.js';
 import type { ScratchCleanupResult } from './use-case.js';
 import { problem } from '../../../platform/http/problem.js';
 
 export interface TmpCleanupPort {
-  execute(): Promise<ScratchCleanupResult>;
+  execute(
+    options?: CleanTmpOptions,
+  ): Promise<ScratchCleanupResult & { compaction?: RelayCompactionResult }>;
 }
 
-const requestSchema = z.object({}).strict();
+const requestSchema = z.object({ includeClosedSessions: z.boolean().optional() }).strict();
 const counter = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const responseSchema = z.object({
   status: z.enum(['complete', 'partial']),
+  compaction: z.object({ status: z.enum(relayCompactionStatuses), bytes: counter }).optional(),
   folders: z.object({ removed: counter, skipped: counter, failed: counter }),
   workspaces: z.object({
     cleaned: counter,
@@ -51,21 +59,24 @@ const responseSchema = z.object({
 export function registerCleanTmp(app: FastifyInstance, cleanup?: TmpCleanupPort): void {
   app.post('/api/maintenance/clean-tmp', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
+    const options = requestSchema.safeParse(request.body === undefined ? {} : request.body);
     if (
-      !requestSchema.safeParse(request.body === undefined ? {} : request.body).success ||
-      !requestSchema.safeParse(request.query ?? {}).success
+      !options.success ||
+      !z
+        .object({})
+        .strict()
+        .safeParse(request.query ?? {}).success
     )
-      return reply
-        .code(400)
-        .send(problem('INVALID_REQUEST', 400, 'Clean TMP does not accept paths or options.'));
+      return reply.code(400).send(problem('INVALID_REQUEST', 400, 'Invalid Clean TMP options.'));
     if (!cleanup)
       return reply
         .code(503)
         .send(problem('TMP_CLEANUP_UNAVAILABLE', 503, 'Temporary cleanup is unavailable.'));
     try {
-      const result = await cleanup.execute();
+      const result = await cleanup.execute(options.data);
       const response: CleanTmpResult = responseSchema.parse({
         status: result.status,
+        compaction: result.compaction,
         folders: {
           removed: result.folders.removed,
           skipped: result.folders.skipped,

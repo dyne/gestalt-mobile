@@ -4,13 +4,31 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+export type CleanTmpOptions = Readonly<{ includeClosedSessions?: boolean }>;
+
 export type CleanTmpFailedFolder = Readonly<{
   workspaceName: string;
   relativePath: string;
 }>;
 
+export const relayCompactionStatuses = [
+  'preview',
+  'compacted',
+  'unchanged',
+  'missing',
+  'busy',
+  'lowSpace',
+  'unavailable',
+] as const;
+
+export type RelayCompactionResult = Readonly<{
+  status: (typeof relayCompactionStatuses)[number];
+  bytes: number;
+}>;
+
 export type CleanTmpResult = Readonly<{
   status: 'complete' | 'partial';
+  compaction?: RelayCompactionResult;
   folders: Readonly<{ removed: number; skipped: number; failed: number }>;
   workspaces: Readonly<{
     /** Complete workspace scans without skipped/failed candidates. */

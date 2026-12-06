@@ -322,3 +322,40 @@ for (const viewport of [
     });
   }
 }
+
+test('clearing closed-session scratch requires a separate confirmation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockAuthenticatedStatus(page);
+  await new ChatRelayFixture(page).install([]);
+  const requests: unknown[] = [];
+  await page.route('**/api/maintenance/clean-tmp', async (route) => {
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({
+      json: {
+        ...empty,
+        folders: { removed: 1, skipped: 0, failed: 0 },
+        workspaces: { ...empty.workspaces, removed: 1 },
+        compaction: { status: 'compacted', bytes: 2097152 },
+      } satisfies CleanTmpResult,
+    });
+  });
+  await page.goto('/');
+  const menu = page.getByRole('button', { name: 'Open configuration' });
+  const action = page.getByRole('button', { name: 'Clear Closed Session Files' });
+  const dialog = page.getByRole('dialog', { name: 'Clear temporary files from closed sessions?' });
+  await menu.click();
+  await action.click();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  expect(requests).toEqual([]);
+
+  await menu.click();
+  await action.click();
+  await expect(dialog.getByText('uncommitted changes', { exact: false })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Delete Temporary Files' }).click();
+  await expect(
+    page.getByText('Reclaimed 2.0 MiB from the session database.', { exact: false }),
+  ).toBeVisible();
+  expect(requests).toEqual([{ includeClosedSessions: true }]);
+});
