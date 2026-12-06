@@ -341,7 +341,7 @@ export async function runCli(dependencies: CliDependencies = {}): Promise<number
   const stderr = dependencies.stderr ?? process.stderr;
   const home = dependencies.homeDirectory ?? homedir();
   const launcher = (dependencies.environment ?? process.env).GESTALT_MANAGER_VERSION
-    ? 'npx gestalt mobile'
+    ? 'gestalt mobile'
     : 'gestalt-mobile';
   let invocation: ReturnType<typeof parseInvocation>;
 
