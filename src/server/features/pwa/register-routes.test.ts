@@ -31,7 +31,7 @@ describe('custom PWA install icon', () => {
           status: 'ok',
           version: 'test',
           codex: { installedVersion: null, protocolVersion: 'test', compatible: true },
-          providers: { codex: { available: true }, kimi: { available: false as const } },
+          providers: { codex: { available: true } },
         }),
       },
       logger: console,

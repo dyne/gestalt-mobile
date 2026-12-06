@@ -262,9 +262,8 @@ describe('controller-bound L1 configuration evidence', () => {
     }
   });
 
-  it('keeps Kimi and legacy sessions outside the Org model-policy read path', async () => {
+  it('keeps legacy sessions outside the Org model-policy read path', async () => {
     for (const input of [
-      { ...context(), provider: 'kimi' as const },
       { ...context(), plan: { ...context().plan!, modelPolicyVersion: undefined } },
     ]) {
       const { service, read } = reader(input);

@@ -54,8 +54,8 @@ describe('POST /api/sessions/:id/model', () => {
         workspaceId: 'workspace',
         workspacePath: '/workspace',
         profile: 'default',
-        provider: 'kimi' as const,
-        model: 'kimi-for-coding',
+        provider: 'codex' as const,
+        model: 'gpt-5.6-terra',
         threadId: 'thread',
         state: 'ready',
         desiredState: 'active',
@@ -66,25 +66,25 @@ describe('POST /api/sessions/:id/model', () => {
         createdAt: 'before',
         updatedAt: 'before',
       }),
-      models: async (provider) => (provider === 'codex' ? ['gpt-5.6-terra'] : ['kimi-for-coding']),
+      models: async () => ['gpt-5.6-terra'],
       now: () => 'after',
       save: (session) => (saved = session),
     });
-    const codexModel = await app.inject({
+    const unavailableModel = await app.inject({
       method: 'POST',
       url: '/api/sessions/s/model',
-      payload: { model: 'gpt-5.6-terra' },
+      payload: { model: 'unavailable-model' },
     });
-    expect(codexModel.statusCode).toBe(400);
-    expect(codexModel.json()).toMatchObject({ code: 'MODEL_UNAVAILABLE' });
+    expect(unavailableModel.statusCode).toBe(400);
+    expect(unavailableModel.json()).toMatchObject({ code: 'MODEL_UNAVAILABLE' });
     expect(saved).toBeUndefined();
     const ownProviderModel = await app.inject({
       method: 'POST',
       url: '/api/sessions/s/model',
-      payload: { model: 'kimi-for-coding' },
+      payload: { model: 'gpt-5.6-terra' },
     });
     expect(ownProviderModel.statusCode).toBe(200);
-    expect(saved).toMatchObject({ model: 'kimi-for-coding' });
+    expect(saved).toMatchObject({ model: 'gpt-5.6-terra' });
     await app.close();
   });
 });

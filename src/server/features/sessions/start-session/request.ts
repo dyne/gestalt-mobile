@@ -5,11 +5,12 @@
  */
 
 import { z } from 'zod';
+import { llmProviders } from '../../../../shared/contracts/llm-provider.js';
 import { thinkingLevels } from '../../../../shared/contracts/session-model-settings.js';
 
 const schema = z.object({
   workspaceId: z.string().min(1),
-  provider: z.enum(['codex', 'kimi']),
+  provider: z.enum(llmProviders),
   profile: z.string().min(1),
   skillProfile: z.string().trim().min(1).optional(),
   mandatorySkillsOnly: z.literal(true).optional(),

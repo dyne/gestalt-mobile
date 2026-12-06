@@ -23,9 +23,8 @@ export function registerAutopilotToggle(
       return reply.code(400).send({ code: 'AUTOPILOT_ENABLED_REQUIRED' });
     const key = request.headers['idempotency-key'];
     const sessionId = (request.params as { id: string }).id;
-    // Autopilot orchestration (executors, plan measurement, wait leases) is
-    // codex-only; kimi sessions must not toggle it at all, in either direction.
-    if (providerFor?.(sessionId) === 'kimi')
+    const provider = providerFor?.(sessionId);
+    if (provider !== undefined && provider !== 'codex')
       return reply.code(409).send({ code: 'AUTOPILOT_PROVIDER_UNSUPPORTED' });
     const scope = `autopilot-toggle:${sessionId}`;
     const fingerprint = createHash('sha256').update(String(enabled)).digest('hex');

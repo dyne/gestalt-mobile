@@ -9,8 +9,6 @@ development with durable Codex sessions.
 - The `codex` CLI installed, available on `PATH`, and authenticated. Gestalt's
   launcher establishes the environment and Mobile starts `codex app-server --stdio`
   directly within it.
-- Optionally, the `kimi` CLI installed and available on `PATH` to offer Kimi
-  as a second chat provider (see "Kimi provider" below).
 
 ## Install and run
 
@@ -30,7 +28,7 @@ gestalt-mobile --cwd .
 
 The command prints the loopback URL when it is ready. Open that URL in a
 browser. Choose **Quit** from the configuration menu and confirm to stop the
-HTTP server and every managed Codex or Kimi process, including running work.
+HTTP server and every managed Codex process, including running work.
 Pressing Ctrl-C or sending SIGINT or SIGTERM uses the same clean shutdown path.
 
 The header configuration menu lists the installed **Playwright MCP** version,
@@ -56,7 +54,7 @@ least 512×512 is recommended for consistent launcher presentation.
 `npm run start` builds and runs the current checkout with the same managed
 `CODEX_HOME` and `GESTALT_HOME` defaults as `gestalt mobile`. Explicit overrides
 remain authoritative. The wrapper also prepends the usual user command paths so
-locally installed `codex` and `kimi` executables remain discoverable. It defaults
+the locally installed `codex` executable remains discoverable. It defaults
 to port 3001 and isolated state under `.gestalt/start-state`, allowing the managed
 instance to remain on port 3000; pass explicit `--port` or `--data-dir` options to
 override either default.
@@ -219,7 +217,7 @@ the control leaves an idle session idle. Existing version-1 profiles remain off.
 New saved sessions retain their validated capability snapshot, including on
 resume; changing an ambient profile does not silently change existing consent.
 `gestalt:playwright` is conditional and appears only with verified connected
-browser tools. Kimi cannot activate it. See [Managed browser access](docs/managed-playwright.md)
+browser tools. See [Managed browser access](docs/managed-playwright.md)
 for installation, the distinct CLI profile format, controls, permissions,
 workspace state, supported runtime boundaries, and component compatibility.
 
@@ -270,7 +268,7 @@ session's permission-constrained semantic readiness. `gestalt serena index --cwd
 the language runtime and the project's dependencies/build configuration (for
 example Python dependencies or a TypeScript project's dependencies). Missing
 services or restricted session network/bootstrap access produce a fallback;
-permissions are never broadened to repair them. Kimi behavior is unchanged.
+permissions are never broadened to repair them.
 
 Managed launch provides `GESTALT_MANAGER_BIN`; direct launch discovers the manager
 on `PATH` or accepts an absolute executable path in that variable. Optional
@@ -286,44 +284,6 @@ recovery guidance before startup. Run `gestalt update` to migrate positively
 identified managed configuration before reopening an older installation.
 User-defined MCP services, installed binaries, indexes and session data are
 preserved. See [retirement compatibility](docs/xerj.md).
-
-## Kimi provider
-
-When the `kimi` CLI is found on `PATH`, the Session tab shows a **Provider**
-picker next to the model selector, and the bootstrap catalog advertises Kimi's
-available models next to the Codex ones. Picking **Kimi** adapts the form:
-Codex-only controls (sandbox modes and approval policy) are hidden, since kimi
-web governs permissions itself.
-
-A Kimi session runs inside a dedicated `kimi web` process that Gestalt Mobile
-spawns and owns (`kimi web --no-open` on a private loopback port). The session
-workspace is matched against kimi web's workspace registry; chat turns,
-steering while a turn is busy, interrupts, approvals, and questions all flow
-through kimi web's REST and WebSocket API. Chat parity is exact: once a
-session starts, `/model` in the composer offers only that session's own
-provider models — a Codex chat switches between Codex models only, and a Kimi
-chat between Kimi models only. The model cannot be switched across providers
-inside a chat.
-
-Skill profiles apply to Kimi sessions too. Because `kimi web` has no
-`--skills-dir` flag, Gestalt Mobile materializes each skill profile as an
-isolated kimi web state directory (a separate `kimi web` process per active
-profile, keyed by the profile's skill selection) under
-`~/.codex-gestalt/gestalt-mobile/kimi/`, so profiles with different skills
-enabled never share a runtime. Authentication is shared by symlinking it from
-`~/.kimi-code`; Gestalt never copies or rewrites kimi credentials.
-
-The managed optional collection also appears in Kimi's skill catalog. Only
-selected entries are added to the isolated profile directory; disabled entries
-and newly installed skills absent from a saved complete selection are omitted.
-Kimi still discovers unrelated user and project skills itself, and its web API
-cannot disable those native discoveries.
-
-Kimi sessions stay on core chat: org-plan/autopilot tooling (the Plan tab,
-autopilot controls) remains Codex-only and is hidden for Kimi sessions.
-
-Kimi threads have no CLI resume command, so recent Kimi threads offer **Open**
-but no **Copy**, and the session card carries a **Kimi** badge instead.
 
 ## Themes
 
@@ -465,11 +425,6 @@ keep it accessible only to the local relay user. Back up `auth.sqlite`
 with `auth.sqlite-wal` and `auth.sqlite-shm` only after **all** instances are
 stopped, or use SQLite backup tooling.
 
-Kimi provider state lives apart from both: gestalt-owned `kimi web` servers
-keep their isolated per-profile state under
-`~/.codex-gestalt/gestalt-mobile/kimi/`, with authentication symlinked from
-`~/.kimi-code`. Relay SQLite state never holds kimi credentials or chat state.
-
 Recovery after losing every passkey is deliberately local and manual: stop every
 instance, make a backup, remove only `auth.sqlite` and its `-wal`/`-shm`
 sidecars, restart into visibly open bootstrap mode, and immediately enroll a new
@@ -494,7 +449,7 @@ visible items; Enter or Space selects the focused directory. The selected path
 remains highlighted when branches are folded or the catalog is refreshed.
 
 At startup, Gestalt Mobile asks the installed Codex app-server for its available
-models and a running Kimi web server for the Kimi catalog. If the Codex request
+models. If that request
 fails, Mobile tries the installed CLI's `codex debug models` command. Use
 **Refresh models** beside the model picker to reload the selected provider's
 catalog. New Codex sessions prefer the latest available `sol` release when no supervisor model has been saved. The selected model is

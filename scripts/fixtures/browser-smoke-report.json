@@ -212,25 +212,6 @@
           ]
         },
         {
-          "file": "kimi-provider.spec.ts",
-          "title": "restricts chat model switching to the session provider and badges kimi sessions",
-          "tags": ["smoke"],
-          "tests": [
-            {
-              "expectedStatus": "passed",
-              "annotations": [],
-              "status": "expected",
-              "results": [
-                {
-                  "status": "passed",
-                  "retry": 0,
-                  "errors": []
-                }
-              ]
-            }
-          ]
-        },
-        {
           "file": "session-start.spec.ts",
           "title": "sends a selected named skill profile only when creating a new session",
           "tags": ["smoke"],
@@ -254,7 +235,7 @@
   ],
   "errors": [],
   "stats": {
-    "expected": 13,
+    "expected": 12,
     "skipped": 0,
     "unexpected": 0,
     "flaky": 0

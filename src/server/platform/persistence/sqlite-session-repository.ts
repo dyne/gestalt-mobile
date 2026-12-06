@@ -5,6 +5,7 @@
  */
 
 import type { DatabaseSync } from 'node:sqlite';
+import { isLlmProvider, type LlmProvider } from '../../../shared/contracts/llm-provider.js';
 import {
   canonicalSessionWorkspace,
   type SqliteWorkspaceLifecycle,
@@ -101,12 +102,22 @@ export class SqliteSessionRepository {
   find(id: string): RelaySessionSnapshot | null {
     const row = this.db.prepare('SELECT * FROM relay_sessions WHERE id = ?').get(id) as
       Row | undefined;
-    return row ? map(row) : null;
+    const provider = row?.provider ?? 'codex';
+    return row && isLlmProvider(provider) ? map(row, provider) : null;
   }
   list(): RelaySessionSnapshot[] {
     return (
       this.db.prepare('SELECT * FROM relay_sessions ORDER BY updated_at DESC').all() as Row[]
-    ).map(map);
+    ).flatMap((row) => {
+      const provider = row.provider ?? 'codex';
+      return isLlmProvider(provider) ? [map(row, provider)] : [];
+    });
+  }
+  /** Scratch ownership survives removal of a provider from the runnable roster. */
+  scratchOwners(): Array<{ id: string; workspacePath: string }> {
+    return this.db
+      .prepare('SELECT id, workspace_path AS workspacePath FROM relay_sessions')
+      .all() as Array<{ id: string; workspacePath: string }>;
   }
   workspacePathForId(id: string): string | undefined {
     const row = this.db
@@ -126,7 +137,7 @@ export class SqliteSessionRepository {
     this.db.prepare('DELETE FROM relay_sessions WHERE id = ?').run(id);
   }
 }
-function map(row: Row): RelaySessionSnapshot {
+function map(row: Row, provider: LlmProvider): RelaySessionSnapshot {
   const sandbox = row.sandbox ?? null;
   const approvalPolicy = row.approval_policy ?? null;
   if (approvalPolicy === null && sandbox !== null)
@@ -150,7 +161,7 @@ function map(row: Row): RelaySessionSnapshot {
     id: row.id,
     workspaceId: row.workspace_id,
     workspacePath: row.workspace_path,
-    provider: row.provider === 'kimi' ? 'kimi' : 'codex',
+    provider,
     profile: row.profile,
     ...(row.model === null ? {} : { model: row.model }),
     ...(row.model_settings_json

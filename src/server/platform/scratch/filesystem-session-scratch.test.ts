@@ -153,7 +153,7 @@ describe('FilesystemSessionScratch', () => {
       scratch.associateProviderThread(session, 'codex', 'provider-thread-1'),
       scratch.associateProviderThread(session, 'codex', 'provider-thread-1'),
     ]);
-    await scratch.associateProviderThread(session, 'kimi', 'provider-thread-2');
+    await scratch.associateProviderThread(session, 'codex', 'provider-thread-2');
     expect(
       JSON.parse(await readFile(join(contexts[0].directory, scratchMarkerName), 'utf8')),
     ).toMatchObject({
@@ -161,7 +161,7 @@ describe('FilesystemSessionScratch', () => {
       authority: { kind: 'mobile-roster', sessionId: session.id },
       providerThreads: [
         { provider: 'codex', threadId: 'provider-thread-1' },
-        { provider: 'kimi', threadId: 'provider-thread-2' },
+        { provider: 'codex', threadId: 'provider-thread-2' },
       ],
     });
     expect(await readdir(contexts[0].directory)).toEqual([scratchMarkerName]);

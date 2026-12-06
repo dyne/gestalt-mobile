@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -18,9 +18,6 @@ import {
 } from '../../features/skills/model/skill-profile.js';
 import { startSession } from '../../features/sessions/start-session/use-case.js';
 import { threadSkillConfig } from '../codex/session-runtime.js';
-import { KimiSkillCatalog } from '../kimi/kimi-skill-catalog.js';
-import type { KimiWebServerManager } from '../kimi/kimi-web-server-manager.js';
-import { materializeKimiSkillsDir } from '../kimi/kimi-skills-materializer.js';
 import { ManagedSkillCatalog } from './managed-skill-catalog.js';
 import { FilesystemSkillProfileStore } from './filesystem-skill-profile-store.js';
 
@@ -67,48 +64,7 @@ describe('managed optional skill provider/profile contract', () => {
     });
   });
 
-  it('adds managed skills to Kimi discovery with canonical identity, without duplicate directory entries or process bypass configuration', async () => {
-    const f = await fixture();
-    const user = join(f.root, 'user/nuklear-gui');
-    await mkdir(user, { recursive: true });
-    await writeFile(join(user, 'SKILL.md'), '---\nname: nuklear-gui\n---\n');
-    const requests: unknown[][] = [];
-    const servers = {
-      ensure: async (...args: unknown[]) => {
-        requests.push(args);
-        return {
-          client: {
-            get: async (path: string) =>
-              path === '/api/v1/workspaces'
-                ? { items: [{ id: 'w', root: f.workspace }] }
-                : {
-                    skills: [
-                      { name: 'nuklear-gui', path: dirname(f.managed) },
-                      { name: 'nuklear-gui', path: user },
-                    ],
-                  },
-          },
-        };
-      },
-    } as unknown as KimiWebServerManager;
-    const catalog = new KimiSkillCatalog(servers, true, f.catalog);
-    const discovered = await catalog.list(f.workspace);
-    expect(discovered.skills.map(({ path }) => path)).toEqual([user, f.managed]);
-    expect(requests).toEqual([['default', []]]);
-    expect((await new KimiSkillCatalog(null, false, f.catalog).list(f.workspace)).skills).toEqual(
-      [],
-    );
-    const noWorkspace = {
-      ensure: async () => ({ client: { get: async () => ({ items: [] }) } }),
-    } as unknown as KimiWebServerManager;
-    expect(
-      (await new KimiSkillCatalog(noWorkspace, true, f.catalog).list(f.workspace)).skills.map(
-        (skill) => skill.path,
-      ),
-    ).toEqual([f.managed]);
-  });
-
-  it.each(['codex', 'kimi'] as const)(
+  it.each(['codex'] as const)(
     'keeps %s native defaults, complete snapshots and explicit precedence independent of provenance',
     async (provider) => {
       const f = await fixture();
@@ -187,16 +143,6 @@ describe('managed optional skill provider/profile contract', () => {
       expect(threadSkillConfig(compiled.skillsConfig)).toEqual({
         config: { 'tools.update_plan.enabled': true, skills: { config: compiled.skillsConfig } },
       });
-      const skillsDir = join(f.root, 'isolated-kimi/skills');
-      const result = materializeKimiSkillsDir(
-        skillsDir,
-        compiled.skillsConfig.map((entry) => ({ ...entry, name: 'display metadata' })),
-      );
-      expect(result.linked).toEqual(enabled ? [f.managed] : []);
-      if (enabled)
-        expect(await readFile(join(skillsDir, 'nuklear-gui/references/guide.md'), 'utf8')).toBe(
-          'version two',
-        );
       expect((await f.store.readGlobalProfile('work'))?.skills).toEqual(profile.skills);
       await rm(dirname(f.managed), { recursive: true });
       const missing = compileSkillOverride({

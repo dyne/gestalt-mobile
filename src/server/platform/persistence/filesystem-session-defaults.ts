@@ -7,6 +7,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { isLlmProvider } from '../../../shared/contracts/llm-provider.js';
 import {
   sessionDefaultsSchema,
   type SessionDefaults,
@@ -22,7 +23,9 @@ export class FilesystemSessionDefaults implements SessionDefaultsStore {
   }
   async read(): Promise<SessionDefaults | null> {
     try {
-      return sessionDefaultsSchema.parse(JSON.parse(await readFile(this.path, 'utf8')));
+      const saved = JSON.parse(await readFile(this.path, 'utf8'));
+      if (typeof saved?.provider === 'string' && !isLlmProvider(saved.provider)) return null;
+      return sessionDefaultsSchema.parse(saved);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw error;

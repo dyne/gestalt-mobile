@@ -16,8 +16,8 @@ const fixture = () => structuredClone(captured);
 const workflow = () => parseDocument(readFileSync('.github/workflows/ci.yml', 'utf8'));
 
 describe('required browser smoke reports', () => {
-  it('accepts the captured thirteen distinct first-attempt passes', () => {
-    expect(validateSmokeReport(fixture(), true).tests).toBe(13);
+  it('accepts the captured twelve distinct first-attempt passes', () => {
+    expect(validateSmokeReport(fixture(), true).tests).toBe(12);
   });
 
   it.each([

@@ -140,7 +140,6 @@ describe('profile browser consent', () => {
       enabled: false,
     },
     { provider: 'codex' as const, global: profile(true), workspace: profile(false), enabled: true },
-    { provider: 'kimi' as const, global: profile(true), workspace: profile(true), enabled: false },
   ])(
     'snapshots $provider global/workspace precedence with consent $enabled across persistence/resume',
     async ({ provider, global, workspace, enabled }) => {
@@ -188,23 +187,4 @@ describe('profile browser consent', () => {
       }
     },
   );
-
-  it('forces Kimi off when a persisted or inherited snapshot requests browser access', () => {
-    const session = RelaySession.create({
-      id: 's',
-      workspaceId: 'w',
-      workspacePath: '/w',
-      provider: 'kimi',
-      profile: 'default',
-      now: 't',
-      effectiveSkillSelection: { skills: [], capabilities: capabilities(true) },
-    }).snapshot;
-    expect(session.effectiveSkillSelection?.capabilities).toEqual(capabilities(false));
-    expect(
-      RelaySession.rehydrate({
-        ...session,
-        effectiveSkillSelection: { skills: [], capabilities: capabilities(true) },
-      }).snapshot.effectiveSkillSelection?.capabilities,
-    ).toEqual(capabilities(false));
-  });
 });

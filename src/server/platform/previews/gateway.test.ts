@@ -82,7 +82,7 @@ describe('passkey-protected preview', () => {
           status: 'ok',
           version: 'test',
           codex: { installedVersion: null, protocolVersion: null, compatible: true },
-          providers: { codex: { available: true }, kimi: { available: false } },
+          providers: { codex: { available: true } },
         }),
       },
     });

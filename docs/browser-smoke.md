@@ -2,7 +2,7 @@
 
 `npm run test:e2e:smoke` protects the `@smoke` cases from the existing functional
 harness. It discovers and validates the exact file/title/tag inventory before
-execution, then requires thirteen first-attempt passes in a fresh JSON report.
+execution, then requires twelve first-attempt passes in a fresh JSON report.
 Missing, additional, duplicate, skipped, retried or failing cases fail the command;
 runner failures propagate. The command accepts only optional `--list`, so extra
 filters cannot silently narrow the protection set. It uses two workers, no
@@ -14,7 +14,7 @@ dispatches. Main release depends on it. Reports, screenshots and traces under
 days. The comprehensive four-shard functional, visual evidence, real-auth and
 authorization-stress lanes remain available through manual `run_slow_tests`.
 
-The expected inventory is **13 cases**. Enumerate before execution:
+The expected inventory is **12 cases**. Enumerate before execution:
 
 ```sh
 npx playwright test --config playwright.smoke.config.ts --list --reporter=json
@@ -26,7 +26,7 @@ Those raw Playwright commands support inspection; the CI command is the guarded
 discovery only. `scripts/browser-smoke-contract.mjs` owns the reviewed inventory;
 update it deliberately with the selected assertions and this contract table.
 The contract fixture preserves only sanitized identities/status structure from
-the initial thirteen-case Playwright run. Guard tests mutate that captured
+the initial twelve-case Playwright run. Guard tests mutate that captured
 report to exercise zero/missing/extra/duplicate/skip/failure paths and test child
 exit propagation without launching a browser.
 
@@ -50,24 +50,18 @@ and each case installs local HTTP/WebSocket fixtures.
 | `autopilot-ui.spec.ts`    | `200 percent attention remains operable`                                                               | 1: focusable attention/Resume controls clear navigation, touch target size, no visible horizontal overflow and browser diagnostics.                                                                                            |
 | `file-browser.spec.ts`    | `selecting a file opens the shared preview from Git and restores focus to that file`                   | 1: select `note.txt`, assert the requested preview path, render contents, close with Escape, restore focus, and reopen with Enter.                                                                                             |
 | `session-start.spec.ts`   | `sends a selected named skill profile only when creating a new session`                                | 1: select `focused`, create a session, and assert the complete session request including `skillProfile: focused`.                                                                                                              |
-| `kimi-provider.spec.ts`   | `restricts chat model switching to the session provider and badges kimi sessions`                      | 1: show the Kimi session/model badge, offer only Kimi models, and hide Autopilot in both Sessions and Chat.                                                                                                                    |
 
 The four paired journeys use **390×844 mobile and 1280×800 desktop at 100%**.
 The separate font-scale case uses **390×844, minimal-dark, 200%**. Cache runs at
-390×844; file/profile/Kimi cases use Playwright's default 1280×720 viewport.
+390×844; file and profile cases use Playwright's default 1280×720 viewport.
 This is a focused sample, not a complete viewport/theme/font-scale matrix.
 
 The browser lane asserts client behavior against intercepted relay contracts;
 it does not prove real provider processing, server authorization or durability.
 The existing server test
 `src/server/features/autopilot/toggle/endpoint.test.ts` →
-`rejects kimi session toggles in both directions` asserts real endpoint rejection
-for both enable and disable (`409 AUTOPILOT_PROVIDER_UNSUPPORTED`) and preserves
-the Codex plan-required response. Its focused command is:
-
-```sh
-npx vitest run src/server/features/autopilot/toggle/endpoint.test.ts -t 'rejects kimi session toggles in both directions'
-```
+`rejects unsupported-provider session toggles in both directions` checks
+`409 AUTOPILOT_PROVIDER_UNSUPPORTED` for enable and disable.
 
 In restricted host runs, direct `AUTOPILOT_EVIDENCE_DIR` to an owned evidence
 directory; its selected font-scale case writes

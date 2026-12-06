@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import type { LlmProvider } from '../../../../shared/contracts/llm-provider.js';
+
 import {
   sessionDefaultsSchema,
   resolveNewSessionDefaults,
@@ -45,7 +47,7 @@ export type OrgPlanSettingsDependencies = {
     SkillProfileStore,
     'listGlobalProfileNames' | 'readGlobalProfile' | 'readWorkspaceDefault'
   >;
-  skillCatalog(provider: 'codex' | 'kimi', profile: string): Pick<SkillCatalog, 'list'>;
+  skillCatalog(provider: LlmProvider, profile: string): Pick<SkillCatalog, 'list'>;
 };
 
 /** Resolve the same supervisor skills during preparation and launch. */

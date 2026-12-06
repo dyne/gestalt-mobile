@@ -413,7 +413,6 @@ describe('runCli', () => {
       signalSource: fakeSignals(new EventEmitter()),
       compose,
       probeCodexVersion: async () => null,
-      probeKimiVersion: async () => null,
     };
     await expect(
       runCli({

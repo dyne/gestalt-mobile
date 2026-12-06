@@ -54,7 +54,6 @@ it('atomically blocks a second running session across connections but allows sav
   databases.push(second);
   const other = new SqliteSessionRepository(second, new SqliteWorkspaceLifecycle(second));
   expect(() => other.save(f.session('second'))).toThrow('already running');
-  expect(() => other.save({ ...f.session('kimi'), provider: 'kimi' })).toThrow('already running');
   expect(other.find('second')).toBeNull();
   const saved = RelaySession.rehydrate(f.session('saved')).stop(
     '2026-01-01T00:00:01.000Z',
@@ -71,6 +70,16 @@ it('atomically blocks a second running session across connections but allows sav
   );
   other.save(RelaySession.rehydrate(saved).beginRecovery('2026-01-01T00:00:04.000Z').snapshot);
   expect(other.find('saved')?.desiredState).toBe('active');
+});
+
+it('keeps retired provider scratch protected without reserving the workspace writer', async () => {
+  const f = await fixture();
+  f.sessions.save(f.session('retired'));
+  f.db.prepare('UPDATE relay_sessions SET provider=? WHERE id=?').run('kimi', 'retired');
+  expect(f.sessions.find('retired')).toBeNull();
+  expect(f.sessions.scratchOwners()).toContainEqual({ id: 'retired', workspacePath: f.root });
+  f.sessions.save(f.session('current'));
+  expect(f.sessions.list().map(({ id }) => id)).toEqual(['current']);
 });
 
 it('preserves a workspace admission conflict during automatic writer acquisition before launching Codex', async () => {

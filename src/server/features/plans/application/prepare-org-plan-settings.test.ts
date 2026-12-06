@@ -165,17 +165,16 @@ describe('prepareOrgPlanSettings', () => {
     },
   );
 
-  it('uses Codex unset-model rules for saved Kimi defaults without inheriting its model', async () => {
-    const f = fixture({ ...saved, provider: 'kimi', model: 'kimi-only' });
+  it('uses Codex unset-model rules when no defaults are saved', async () => {
+    const f = fixture(null);
     const prepared = await prepareOrgPlanSettings('/plan-project', f.deps);
     expect(prepared).toMatchObject({
       kind: 'available',
       settings: {
         provider: 'codex',
         model: newSessionFallback.model,
-
-        sandbox: saved.sandbox,
-        approvalPolicy: saved.approvalPolicy,
+        sandbox: newSessionFallback.sandbox,
+        approvalPolicy: newSessionFallback.approvalPolicy,
       },
     });
     expect(f.deps.models.list).toHaveBeenCalledExactlyOnceWith('codex');

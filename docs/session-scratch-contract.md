@@ -172,20 +172,6 @@ published leases are protected until explicit authoritative recovery proves
 release. A shared service keeps its own owner and consumer leases, never the
 first caller's directory; changing callers/workspaces cannot relocate it.
 
-Mobile implements workspace-service allocation for shared Kimi processes.
-Each gets a fresh UUID and a manager consumer identity (`kimi-<profile>`).
-Its workspace is Mobile's configured canonical
-root, independent of the requesting session's workspace/cwd. The manager releases
-the consumer only after the owned process group is confirmed absent with a
-signal-zero probe. Shutdown allows bounded TERM grace, then KILL and bounded
-confirmation; successful signal delivery alone never authorizes release. Timeout,
-permission failure, unknown group identity and unreaped zombies retain an active
-protected lease. Process exit alone does not release it. An already-exited
-leader permits only bounded read-only absence checks: a cached numeric group ID
-never authorizes a new termination signal after leader exit. Unconfirmed shutdown
-retains an indeterminate protected lease. Kimi commands share this service context because
-Kimi shares a process per profile; each relay still has its own Mobile marker and
-explicit provider mapping. Persistent Kimi profiles stay in their original paths.
 The launcher implements CLI allocation before cleanup may recognize CLI owners.
 
 ## Lifecycle and cleanup boundary
@@ -389,10 +375,7 @@ process-group absence; termination delivery alone is insufficient. Forget waits
 for host-test cancellation and starting/closing runtime resources, uses existing
 native controls for known detached child claims, and requires confirmed runtime
 release. Unknown claims from another server retain their owner until that owner
-confirms release. Kimi commands use shared service scratch: Forget aborts only
-that session's known prompts, verifies the provider's inactive status and releases
-its subscription; other sessions keep the shared service. Persistent provider
-history, auth and profiles are never removed.
+confirms release. Persistent provider history, auth and profiles are preserved.
 
 Cleanup targets only the session's validated managed owner/removal directories,
 under its durable operation's authority. A successful request returns 204 after

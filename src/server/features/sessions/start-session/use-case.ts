@@ -50,9 +50,6 @@ export async function startSession(
     ): Promise<RelaySessionSnapshot>;
   },
 ): Promise<RelaySessionSnapshot & { pendingHandoffFile?: string }> {
-  // Codex launcher profiles select the app-server skill directory. Kimi owns
-  // its isolated profile lifecycle, so it must not require a Codex launcher
-  // profile before its own catalog/runtime can be selected.
   const [workspace] = await Promise.all([
     deps.workspaces.resolve(input.workspaceId),
     ...(input.provider === 'codex' ? [deps.profiles.require(input.profile)] : []),
@@ -61,14 +58,8 @@ export async function startSession(
   const modelCatalog = deps.sessionModels ?? deps.models;
   if (modelCatalog) {
     const models = await modelCatalog.list(input.provider);
-    // An omitted model resolves to the provider's own default: the relay-wide
-    // default when that provider serves it, otherwise the provider's first
-    // available model, so a kimi request never inherits the codex default.
     model ??= defaultProviderModel(input.provider, models);
-    if (!models.includes(model))
-      throw new Error(
-        input.provider === 'codex' ? 'CODEX_MODEL_UNAVAILABLE' : 'KIMI_MODEL_UNAVAILABLE',
-      );
+    if (!models.includes(model)) throw new Error('CODEX_MODEL_UNAVAILABLE');
     if (input.provider === 'codex' && input.executorModel && !models.includes(input.executorModel))
       throw new Error('CODEX_EXECUTOR_MODEL_UNAVAILABLE');
   } else {

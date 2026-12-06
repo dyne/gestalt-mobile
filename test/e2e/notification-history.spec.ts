@@ -15,7 +15,7 @@ async function openRelay(page: Page): Promise<void> {
       body: JSON.stringify({
         workspaces: [],
         profiles: [],
-        models: { codex: [], kimi: [] },
+        models: { codex: [] },
         sessions: [],
       }),
     }),

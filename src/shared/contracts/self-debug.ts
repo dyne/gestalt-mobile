@@ -45,9 +45,6 @@ export function debugIdentifierRows(context: DebugContext): readonly [string, st
     ['Control', context.control ?? 'Unavailable'],
     ['Mobile session', context.mobileSession],
     ['Codex thread', context.codexThread ?? 'Unavailable'],
-    ...(context.provider === 'kimi'
-      ? [['Kimi thread', context.sourceThread ?? 'Unavailable'] as [string, string]]
-      : []),
   ];
 }
 

@@ -68,7 +68,6 @@ export type CliDependencies = {
   stderr?: Output;
   signalSource?: Pick<NodeJS.Process, 'once' | 'removeListener'>;
   probeCodexVersion?: () => Promise<string | null>;
-  probeKimiVersion?: () => Promise<string | null>;
   readPlaywrightComponent?: typeof readPlaywrightComponent;
   compose?: typeof composeRelayApp;
   homeDirectory?: string;
@@ -151,13 +150,6 @@ export async function packageVersion(moduleUrl: string): Promise<string> {
 
 export async function probeCodexVersion(): Promise<string | null> {
   return runFile('codex', ['--version'])
-    .then(({ stdout }) => stdout.trim() || null)
-    .catch(() => null);
-}
-
-/** Detects the kimi CLI exactly like the codex probe; absence is a soft status. */
-export async function probeKimiVersion(): Promise<string | null> {
-  return runFile('kimi', ['--version'])
     .then(({ stdout }) => stdout.trim() || null)
     .catch(() => null);
 }
@@ -431,7 +423,6 @@ export async function runCli(dependencies: CliDependencies = {}): Promise<number
     return 2;
   }
   const installedCodexVersion = await (dependencies.probeCodexVersion ?? probeCodexVersion)();
-  const installedKimiVersion = await (dependencies.probeKimiVersion ?? probeKimiVersion)();
   const mobileVersion = await packageVersion(moduleUrl);
   const app = await (dependencies.compose ?? composeRelayApp)({
     root: config.root,
@@ -445,7 +436,6 @@ export async function runCli(dependencies: CliDependencies = {}): Promise<number
     pwaIcon,
     profiles: new LauncherProfileCatalog(),
     installedCodexVersion,
-    installedKimiVersion,
     componentVersions: componentVersions(
       mobileVersion,
       installedCodexVersion,

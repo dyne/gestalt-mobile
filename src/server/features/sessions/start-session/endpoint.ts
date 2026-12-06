@@ -148,7 +148,6 @@ function sessionStartProblem(code: string) {
         true,
       );
     case 'CODEX_MODEL_UNAVAILABLE':
-    case 'KIMI_MODEL_UNAVAILABLE':
       return problem(
         code,
         400,

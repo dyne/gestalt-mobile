@@ -98,7 +98,6 @@ it('creates the preview host file at startup and reloads it without CLI preview 
           stdout: { write: () => true },
           signalSource: { once: () => process, removeListener: () => process },
           probeCodexVersion: async () => null,
-          probeKimiVersion: async () => null,
           compose: async (options) => (app = await composeRelayApp(options)),
         }),
       ).resolves.toBe(0);

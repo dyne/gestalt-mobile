@@ -207,12 +207,7 @@ export class RelaySession {
       ...(input.model === undefined ? {} : { model: input.model }),
       ...(input.modelSettings === undefined ? {} : { modelSettings: { ...input.modelSettings } }),
       ...(input.branch === undefined ? {} : { branch: input.branch }),
-      effectiveSkillSelection: createEffectiveSkillSelection({
-        ...input.effectiveSkillSelection,
-        ...(input.provider === 'kimi' && input.effectiveSkillSelection.capabilities !== undefined
-          ? { capabilities: { playwright: { enabled: false } } }
-          : {}),
-      }),
+      effectiveSkillSelection: createEffectiveSkillSelection(input.effectiveSkillSelection),
       executionPolicy: createSessionExecutionPolicy(input),
       threadId: null,
       state: 'starting',
@@ -382,13 +377,7 @@ function copy(snapshot: RelaySessionSnapshot): RelaySessionSnapshot {
     ...(snapshot.effectiveSkillSelection === undefined
       ? {}
       : {
-          effectiveSkillSelection: createEffectiveSkillSelection({
-            ...snapshot.effectiveSkillSelection,
-            ...(snapshot.provider === 'kimi' &&
-            snapshot.effectiveSkillSelection.capabilities !== undefined
-              ? { capabilities: { playwright: { enabled: false } } }
-              : {}),
-          }),
+          effectiveSkillSelection: createEffectiveSkillSelection(snapshot.effectiveSkillSelection),
         }),
     pendingInteractions: snapshot.pendingInteractions.map((item) => ({ ...item })),
   };

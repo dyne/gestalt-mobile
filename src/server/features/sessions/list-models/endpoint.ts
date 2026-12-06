@@ -6,10 +6,11 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { llmProviders } from '../../../../shared/contracts/llm-provider.js';
 
 import type { ModelCatalog } from '../../catalog/application/ports.js';
 
-const paramsSchema = z.object({ provider: z.enum(['codex', 'kimi']) });
+const paramsSchema = z.object({ provider: z.enum(llmProviders) });
 
 /** Resolves the selected provider's current model catalog for new-session setup. */
 export function registerListSessionModels(

@@ -39,10 +39,6 @@ export const browserSmokeTests = [
     file: 'session-start.spec.ts',
     title: 'sends a selected named skill profile only when creating a new session',
   },
-  {
-    file: 'kimi-provider.spec.ts',
-    title: 'restricts chat model switching to the session provider and badges kimi sessions',
-  },
 ];
 
 export const browserSmokeSpecs = [...new Set(browserSmokeTests.map(({ file }) => file))].sort();

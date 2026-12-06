@@ -6,6 +6,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { llmProviders } from '../../../../shared/contracts/llm-provider.js';
 
 import type { RecentThread } from '../list-recent-threads/endpoint.js';
 import type { RelaySessionSnapshot } from '../model/relay-session.js';
@@ -15,7 +16,7 @@ const requestSchema = z.object({
   threadId: z.string().min(1),
   cwd: z.string().startsWith('/'),
   // Requests written before provider support remain Codex-compatible.
-  provider: z.enum(['codex', 'kimi']).optional().default('codex'),
+  provider: z.enum(llmProviders).optional().default('codex'),
 });
 
 export function registerPromoteRecentThread(

@@ -136,12 +136,7 @@ describe('skills REPR endpoints', () => {
     });
     const codex = await app.inject('/api/skills?workspaceId=opaque&profile=default');
     expect(codex.statusCode).toBe(200);
-    const kimi = await app.inject('/api/skills?workspaceId=opaque&profile=default&provider=kimi');
-    expect(kimi.statusCode).toBe(200);
-    expect(listed).toEqual([
-      ['codex', 'default'],
-      ['kimi', 'default'],
-    ]);
+    expect(listed).toEqual([['codex', 'default']]);
     const invalid = await app.inject(
       '/api/skills?workspaceId=opaque&profile=default&provider=other',
     );

@@ -7,7 +7,7 @@
 import { resolvePolicyModel } from '../model-class.js';
 import { z } from 'zod';
 import { thinkingLevels } from './session-model-settings.js';
-import type { LlmProvider } from './llm-provider.js';
+import { llmProviders, type LlmProvider } from './llm-provider.js';
 
 /** Normal New session defaults, shared by the form and server preparation. */
 export const newSessionFallback = {
@@ -32,7 +32,7 @@ export const sessionDefaultsSchema = z
   .object({
     workspaceId: z.string().max(4096),
     skillProfile: z.string().max(256),
-    provider: z.enum(['codex', 'kimi']),
+    provider: z.enum(llmProviders),
     model: z.string().min(1).max(256),
     reasoningEffort: z.enum(thinkingLevels).default(newSessionFallback.reasoningEffort),
     // Accept saved settings from older clients and discard their executor pins.

@@ -52,11 +52,9 @@ export function registerListRecentThreads(
         model: session?.model,
         skillProfile: session?.effectiveSkillSelection?.selectedProfileName,
         orgPlanFilename: session?.lastOrgPlan?.filename,
-        // The CLI resume command is codex-specific; kimi threads open in the
-        // relay without one.
-        ...(provider === 'kimi'
-          ? {}
-          : { resumeCommand: buildResumeCommand({ threadId: id, workspacePath: cwd }) }),
+        ...((provider ?? 'codex') === 'codex'
+          ? { resumeCommand: buildResumeCommand({ threadId: id, workspacePath: cwd }) }
+          : {}),
       };
     });
   });

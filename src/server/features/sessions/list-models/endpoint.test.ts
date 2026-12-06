@@ -12,17 +12,15 @@ import { registerListSessionModels } from './endpoint.js';
 describe('POST /api/session-models/:provider', () => {
   it('resolves only the selected provider catalog', async () => {
     const app = fastify();
-    const list = vi.fn(async (provider: 'codex' | 'kimi') =>
-      provider === 'kimi' ? ['k2-thinking', 'kimi-k2.5'] : ['gpt-5.6-terra'],
-    );
+    const list = vi.fn(async () => ['gpt-5.6-terra']);
     registerListSessionModels(app, { list });
 
-    const response = await app.inject({ method: 'POST', url: '/api/session-models/kimi' });
+    const response = await app.inject({ method: 'POST', url: '/api/session-models/codex' });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ models: ['k2-thinking', 'kimi-k2.5'] });
+    expect(response.json()).toEqual({ models: ['gpt-5.6-terra'] });
     expect(list).toHaveBeenCalledOnce();
-    expect(list).toHaveBeenCalledWith('kimi');
+    expect(list).toHaveBeenCalledWith('codex');
     await app.close();
   });
 

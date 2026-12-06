@@ -147,7 +147,7 @@ export async function installExecuteFixture(
         ],
         profiles: [],
         sessions: roster(),
-        models: { codex: [newSessionFallback.model], kimi: [] },
+        models: { codex: [newSessionFallback.model] },
       },
     }),
   );

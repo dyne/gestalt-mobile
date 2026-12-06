@@ -55,7 +55,7 @@ async function fixture(page: Page, partial = false, responseGate?: Promise<void>
         ],
         profiles: [],
         sessions: roster(),
-        models: { codex: [newSessionFallback.model], kimi: [] },
+        models: { codex: [newSessionFallback.model] },
       },
     }),
   );

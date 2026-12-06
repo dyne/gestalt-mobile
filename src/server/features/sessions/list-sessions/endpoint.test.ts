@@ -25,18 +25,11 @@ describe('GET /api/sessions', () => {
     ]);
     await app.close();
   });
-  it('omits Codex resume commands for Kimi while preserving legacy Codex sessions', async () => {
+  it('preserves Codex resume commands for legacy sessions', async () => {
     const app = fastify();
     registerListSessions(app, {
       list: () =>
         [
-          {
-            id: 'kimi',
-            provider: 'kimi',
-            threadId: 'thread-kimi',
-            workspacePath: '/repo',
-            state: 'stopped',
-          },
           {
             id: 'legacy',
             threadId: 'thread-codex',
@@ -46,8 +39,7 @@ describe('GET /api/sessions', () => {
         ] as never,
     });
 
-    const [kimi, legacy] = (await app.inject('/api/sessions')).json();
-    expect(kimi.resumeCommand).toBeNull();
+    const [legacy] = (await app.inject('/api/sessions')).json();
     expect(legacy.resumeCommand).toContain('thread-codex');
     await app.close();
   });
