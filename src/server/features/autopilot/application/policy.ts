@@ -302,7 +302,11 @@ export function decideAutopilot(input: {
   const disposition = classifySupervisedActivity(activity, plan);
   if (disposition === 'attention') return { kind: 'observe' };
   if (disposition === 'reconcile') return { kind: 'reconcile' };
-  if (disposition !== 'settled') return { kind: 'observe' };
+  // An expired proactive wait gives the idle supervisor one turn to reassess
+  // ongoing work, including an executor that is still active at the deadline.
+  const idleSupervisorDue =
+    state.supervision?.wakeCause?.condition === 'deadline' && activity.root.state === 'idle';
+  if (disposition !== 'settled' && !idleSupervisorDue) return { kind: 'observe' };
   // Automatic action counts and partial generations pace continuation, but
   // cannot manufacture a human blocker while durable Org state remains WIP.
   return {

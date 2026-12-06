@@ -277,10 +277,10 @@ describe('continuation deadline across reconciliation', () => {
         await vi.advanceTimersByTimeAsync(66_000);
         expect(f.resume).not.toHaveBeenCalled();
         expect(f.store.find('s')?.executor?.commands?.[0]?.status).toBe(status);
-        if (gate === 'continue') {
+        if (gate === 'continue' || gate === 'executor-active') {
           expect(f.start).toHaveBeenCalledOnce();
           expect(f.events.filter((type) => type === 'autopilot.wait-expired')).toHaveLength(1);
-          expect(f.events).toContain('autopilot.probe-required');
+          expect(f.events.includes('autopilot.probe-required')).toBe(gate === 'continue');
         } else expect(f.start).not.toHaveBeenCalled();
       } finally {
         f.close();

@@ -3392,7 +3392,7 @@ describe('production composition', () => {
       },
     );
 
-    it.each(['checkpoint', 'wait expiry'] as const)(
+    it.each(['checkpoint', 'wait expiry', 'wait expiry with a working executor'] as const)(
       'continues the durable root after %s when startup observed a provisional disconnected thread',
       async (boundary) => {
         const timers: Array<{
@@ -3438,6 +3438,7 @@ describe('production composition', () => {
         let threadId: string;
         let turnId: string;
         let handle: LiveServerHandle;
+        let rootActive = true;
         if (boundary === 'checkpoint') {
           const checkpoint = await holdCheckpointRequest(fixture, timers, 8910);
           ({ threadId, turnId, handle } = checkpoint);
@@ -3461,6 +3462,34 @@ describe('production composition', () => {
           handle = handles.find((candidate) =>
             candidate.requests.some((request) => request.method === 'turn/start'),
           )!;
+          if (boundary === 'wait expiry with a working executor') {
+            for (const candidate of handles)
+              candidate.respond = (method, params) => {
+                if (method === 'thread/read')
+                  return {
+                    thread: {
+                      id: (params as { threadId: string }).threadId,
+                      status: { type: rootActive ? 'active' : 'idle' },
+                      turns: [],
+                    },
+                  };
+                if (method === 'thread/list')
+                  return {
+                    data: [
+                      {
+                        id: 'working-executor',
+                        status: { type: 'active' },
+                        source: { subAgent: { thread_spawn: { agent_path: '/root/l1' } } },
+                      },
+                    ],
+                  };
+                return undefined;
+              };
+            await fixture.app.inject({
+              method: 'POST',
+              url: `/api/sessions/${fixture.sessionId}/activity/refresh`,
+            });
+          }
           expect(
             coordinator!.registerProactiveWait(fixture.sessionId, {
               id: 'wait-report',
@@ -3470,6 +3499,7 @@ describe('production composition', () => {
             }),
           ).toBe(true);
         }
+        rootActive = false;
         handle.notify!({
           method: 'turn/completed',
           params: { threadId, turn: { id: turnId, status: 'completed' } },
@@ -3480,7 +3510,16 @@ describe('production composition', () => {
               .root.state,
           ).toBe('idle'),
         );
-        if (boundary === 'wait expiry') {
+        if (boundary === 'wait expiry with a working executor') {
+          expect(
+            (await fixture.app.inject(`/api/sessions/${fixture.sessionId}`)).json().agentActivity,
+          ).toMatchObject({
+            confidence: 'fresh',
+            root: { state: 'idle' },
+            subagents: [{ state: 'working' }],
+          });
+        }
+        if (boundary !== 'checkpoint') {
           expect(coordinator!.snapshot(fixture.sessionId).health).toMatchObject({
             supervision: 'parked',
             wait: { present: true },
@@ -3536,6 +3575,25 @@ describe('production composition', () => {
                 boundary === 'checkpoint' ? 'org-plan.step-reported' : 'autopilot.final-rejected',
               ),
           ).toEqual({ count: 1 });
+          if (boundary === 'wait expiry with a working executor') {
+            const events = database
+              .prepare(
+                "SELECT type, payload_json FROM session_events WHERE session_id = ? AND type IN ('autopilot.wait-expired', 'autopilot.continuation-scheduled', 'autopilot.turn-started', 'autopilot.executor-resumed') ORDER BY sequence",
+              )
+              .all(fixture.sessionId)
+              .map((row) => ({ type: row.type, payload: JSON.parse(String(row.payload_json)) }));
+            expect(events.slice(2)).toMatchObject([
+              { type: 'autopilot.wait-expired', payload: { leaseId: 'wait-lease' } },
+              {
+                type: 'autopilot.continuation-scheduled',
+                payload: { wakeReason: 'deadline', leaseId: 'wait-lease' },
+              },
+              {
+                type: 'autopilot.turn-started',
+                payload: { wakeReason: 'deadline', leaseId: 'wait-lease' },
+              },
+            ]);
+          }
         } finally {
           database.close();
         }
