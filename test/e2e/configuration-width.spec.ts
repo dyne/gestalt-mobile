@@ -8,12 +8,14 @@ import { expect, test } from '@playwright/test';
 import { mockAuthenticatedStatus } from './auth-fixture.js';
 import { ChatRelayFixture } from './chat-relay-fixture.js';
 import { chatSnapshot } from './chat-snapshot-fixture.js';
+import { hostStatusRoute, hostStatusSample, mockHostStatus } from './host-status-fixture.js';
 
 test('opens Configuration only from Menu and restores focus after Escape or Close', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockAuthenticatedStatus(page);
+  await mockHostStatus(page);
   await page.route('**/api/bootstrap', (route) =>
     route.fulfill({ json: { workspaces: [], profiles: [], sessions: [] } }),
   );
@@ -72,6 +74,7 @@ for (const { width, height, fontScale } of [
   }, testInfo) => {
     await page.setViewportSize({ width, height });
     await mockAuthenticatedStatus(page);
+    await mockHostStatus(page);
     await new ChatRelayFixture(page).install([]);
     await page.goto('/');
     await page.locator('html').evaluate((element, scale) => {
@@ -81,8 +84,38 @@ for (const { width, height, fontScale } of [
     await page.getByRole('button', { name: 'Open menu' }).click();
     await page.getByRole('button', { name: 'Configuration', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Configuration' });
+    const host = dialog.getByRole('region', { name: 'Host status' });
     const settings = dialog.getByRole('region', { name: 'Settings' });
-    await expect(settings.getByLabel('Appearance')).toBeInViewport();
+    const dataMeter = host.getByRole('meter', { name: 'Free space on Relay data' });
+    const workspaceMeter = host.getByRole('meter', { name: 'Free space on Workspace' });
+    await expect(dataMeter).toHaveAttribute('value', '25');
+    await expect(dataMeter).toHaveAttribute('aria-valuetext', '25% free');
+    await expect(workspaceMeter).toHaveAttribute('value', '50');
+    await expect(workspaceMeter).toHaveAttribute('aria-valuetext', '50% free');
+    await page.screenshot({
+      path: testInfo.outputPath(`configuration-${width}x${height}-font${fontScale}.png`),
+    });
+    for (const text of ['25% free', '120 GiB', '480 GiB', hostStatusSample.storage.data.path])
+      await expect(host.getByText(text, { exact: true })).toBeInViewport();
+    if (fontScale === 200) {
+      await host.getByRole('heading', { name: 'Workspace' }).evaluate((element) => {
+        element.scrollIntoView({ block: 'start' });
+      });
+      await page.screenshot({
+        path: testInfo.outputPath('configuration-390x844-font200-scrolled.png'),
+      });
+    }
+    for (const text of [
+      '50% free',
+      '384 GiB',
+      '768 GiB',
+      hostStatusSample.storage.workspace!.path,
+      'Unavailable',
+      'Logical CPUs',
+      '0',
+    ])
+      await expect(host.getByText(text, { exact: true })).toBeInViewport();
+    await expect(host.locator('time')).toHaveAttribute('datetime', hostStatusSample.observedAt);
     await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
     await expect(dialog.getByRole('tablist')).toHaveCount(0);
     const box = (await dialog.boundingBox())!;
@@ -96,9 +129,13 @@ for (const { width, height, fontScale } of [
     expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
       true,
     );
-    await page.screenshot({
-      path: testInfo.outputPath(`configuration-${width}x${height}-font${fontScale}.png`),
-    });
+    const content = dialog.locator('.configuration-content');
+    expect(await content.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+      true,
+    );
+    await settings.getByLabel('Appearance').scrollIntoViewIfNeeded();
+    await expect(settings.getByLabel('Appearance')).toBeInViewport();
+    await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
   });
 }
 
@@ -107,6 +144,7 @@ test('Configuration contains keyboard focus and preserves active chat, scroll an
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockAuthenticatedStatus(page);
+  await mockHostStatus(page);
   const fixture = new ChatRelayFixture(page);
   await fixture.install([
     {
@@ -192,6 +230,7 @@ test('Configuration scrolls Settings within a short viewport and keeps Close vis
 }) => {
   await page.setViewportSize({ width: 390, height: 300 });
   await mockAuthenticatedStatus(page);
+  await mockHostStatus(page);
   await new ChatRelayFixture(page).install([]);
   await page.goto('/');
   await page.locator('html').evaluate((element) => {
@@ -210,6 +249,53 @@ test('Configuration scrolls Settings within a short viewport and keeps Close vis
   await expect.poll(() => content.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   await expect(close).toBeInViewport();
   expect(await close.boundingBox()).toEqual(before);
+});
+
+test('Configuration keeps the past sample and one shared notification during an outage', async ({
+  page,
+}) => {
+  await mockAuthenticatedStatus(page);
+  await new ChatRelayFixture(page).install([]);
+  await page.clock.install();
+  let requests = 0;
+  const recoveredAt = '2026-12-06T12:01:00.000Z';
+  await page.route(hostStatusRoute, (route) => {
+    requests += 1;
+    if (requests === 1) return route.fulfill({ json: hostStatusSample });
+    if (requests === 4)
+      return route.fulfill({ json: { ...hostStatusSample, observedAt: recoveredAt } });
+    return route.fulfill({ status: 503 });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  await page.getByRole('button', { name: 'Configuration', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Configuration' });
+  const host = dialog.getByRole('region', { name: 'Host status' });
+  const alert = dialog.getByRole('alert');
+  await expect(host.locator('time')).toHaveAttribute('datetime', hostStatusSample.observedAt);
+  await page.clock.fastForward(15_000);
+  await expect(alert).toContainText('Host readings could not be refreshed.');
+  await expect(host).toContainText('Last reading');
+  await expect(host.locator('time')).toHaveAttribute('datetime', hostStatusSample.observedAt);
+  await expect(host.getByRole('meter', { name: 'Free space on Relay data' })).toHaveAttribute(
+    'value',
+    '25',
+  );
+  await page.clock.fastForward(15_000);
+  await expect.poll(() => requests).toBe(3);
+  await expect(alert).toHaveCount(1);
+  await expect(alert).not.toContainText('Repeated');
+  await page.clock.fastForward(15_000);
+  await expect(host.locator('time')).toHaveAttribute('datetime', recoveredAt);
+  await expect(host).toContainText('Observed');
+  await alert.getByRole('button', { name: 'Dismiss error notification' }).click();
+  await page.clock.fastForward(15_000);
+  await expect(alert).toContainText('Host readings could not be refreshed.');
+  await expect(host.locator('time')).toHaveAttribute('datetime', recoveredAt);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await page.clock.fastForward(60_000);
+  expect(requests).toBe(5);
 });
 
 test('Menu keeps version rows compact at normal and enlarged text sizes', async ({

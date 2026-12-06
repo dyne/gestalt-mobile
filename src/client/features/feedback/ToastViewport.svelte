@@ -8,14 +8,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import { onMount } from 'svelte';
   import { visibleToastLimit, type Toast, type ToastQueue } from './toast-queue.js';
 
-  let { queue }: { queue: ToastQueue } = $props();
+  let { queue, inline = false }: { queue: ToastQueue; inline?: boolean } = $props();
   let toasts = $state.raw<Toast[]>([]);
   let visibleToasts = $derived(toasts.slice(-visibleToastLimit));
 
   onMount(() => queue.subscribe((value) => (toasts = value)));
 </script>
 
-<div class="toast-viewport" aria-label="Notifications">
+<div class="toast-viewport" class:inline aria-label="Notifications">
   {#each visibleToasts as toast (toast.id)}
     <section
       class:error={toast.kind === 'error'}
@@ -73,6 +73,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     max-block-size: calc(100dvh - 7rem);
     overflow-y: auto;
     pointer-events: none;
+  }
+
+  .toast-viewport.inline {
+    position: static;
+    inline-size: 100%;
+    max-block-size: none;
+    margin-block: 0 0.75rem;
+  }
+
+  .toast-viewport.inline:empty {
+    display: none;
   }
 
   .toast {

@@ -7,6 +7,7 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { mockAuthenticatedStatus } from './auth-fixture.js';
 import { chatSnapshot } from './chat-snapshot-fixture.js';
+import { mockHostStatus } from './host-status-fixture.js';
 import { screenshotPath } from './screenshot-path.js';
 import { writeFile } from 'node:fs/promises';
 
@@ -2154,6 +2155,7 @@ test('switches primary navigation with arrow keys', async ({ page }) => {
 test('shows Gestalt branding and persists every named appearance from configuration', async ({
   page,
 }) => {
+  await mockHostStatus(page);
   await page.route('**/api/bootstrap', (route) =>
     route.fulfill({
       contentType: 'application/json',
@@ -2185,6 +2187,7 @@ test('shows Gestalt branding and persists every named appearance from configurat
 test('captures the header menu across the named theme accessibility matrix', async ({
   page,
 }, testInfo: TestInfo) => {
+  await mockHostStatus(page);
   await page.route('**/api/bootstrap', (route) =>
     route.fulfill({
       contentType: 'application/json',

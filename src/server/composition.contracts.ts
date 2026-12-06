@@ -11,7 +11,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import WebSocket from 'ws';
@@ -28,6 +28,7 @@ import { SqliteIdempotencyStore } from './platform/persistence/sqlite-idempotenc
 import { SqliteOrgPlanLaunchStore } from './platform/persistence/sqlite-org-plan-launch-store.js';
 import { SqliteSupervisionTakeoverStore } from './platform/persistence/sqlite-supervision-takeover-store.js';
 import { SqliteSessionRepository } from './platform/persistence/sqlite-session-repository.js';
+import { legacyRelayStatePath, relayStatePath } from './platform/persistence/state-path.js';
 import { RelaySession } from './features/sessions/model/relay-session.js';
 import { SqliteAutopilotStore } from './platform/persistence/sqlite-autopilot-store.js';
 import { startSupervisionProtocol } from './features/autopilot/domain/supervision-protocol.js';
@@ -9915,6 +9916,8 @@ describe('production composition', () => {
         ['DELETE', '/api/auth/devices/:deviceId', '/api/auth/devices/device-1', 'protected'],
         ['GET', '/api/bootstrap', '/api/bootstrap', 'protected'],
         ['HEAD', '/api/bootstrap', '/api/bootstrap', 'protected'],
+        ['GET', '/api/configuration/host-status', '/api/configuration/host-status', 'protected'],
+        ['HEAD', '/api/configuration/host-status', '/api/configuration/host-status', 'protected'],
         ['GET', '/api/codex/allowance', '/api/codex/allowance', 'protected'],
         ['HEAD', '/api/codex/allowance', '/api/codex/allowance', 'protected'],
         ['GET', '/api/codex/allowance/auto-reset', '/api/codex/allowance/auto-reset', 'protected'],
@@ -10130,6 +10133,9 @@ describe('production composition', () => {
         .sort();
       const expectedInventory = routes.map(([method, pattern]) => `${method} ${pattern}`).sort();
       expect(inventory).toEqual(expectedInventory);
+      const hostStatus = await app.inject('/api/configuration/host-status');
+      expect(hostStatus.statusCode).toBe(200);
+      expect(hostStatus.json()).toMatchObject({ storage: { data: { path: dataDir } } });
       expect(routes.filter(([, , , access]) => access === 'public')).toEqual([
         ['GET', '/api/auth/status', '/api/auth/status', 'public'],
         ['POST', '/api/auth/login/options', '/api/auth/login/options', 'public'],
@@ -10163,6 +10169,45 @@ describe('production composition', () => {
   });
 
   describeCompositionConcern('authorization', () => {
+    it.each(['current', 'legacy'] as const)(
+      'reports the effective %s relay state directory independently of the workspace path',
+      async (kind) => {
+        const root = await mkdtemp(join(tmpdir(), 'gestalt-mobile-root-'));
+        const stateHome = await mkdtemp(join(tmpdir(), 'gestalt-mobile-state-'));
+        ownTemporaryPaths(root, stateHome);
+        vi.stubEnv('XDG_STATE_HOME', stateHome);
+        onTestFinished(() => {
+          vi.unstubAllEnvs();
+        });
+        const databasePath =
+          kind === 'legacy'
+            ? legacyRelayStatePath(root, stateHome)
+            : relayStatePath(root, stateHome);
+        if (kind === 'legacy') {
+          await mkdir(dirname(databasePath), { recursive: true });
+          new DatabaseSync(databasePath).close();
+        }
+        const app = await composeAuthorizedApp({
+          root,
+          relyingParty,
+          profiles: {
+            list: async () => [],
+            require: async () => ({ name: 'default', state: 'ok', status: 'ready' }),
+          },
+          installedCodexVersion: null,
+        });
+        try {
+          const response = await app.inject('/api/configuration/host-status');
+          expect(response.statusCode).toBe(200);
+          expect(response.json()).toMatchObject({
+            storage: { data: { path: dirname(databasePath) } },
+          });
+        } finally {
+          await app.close();
+        }
+      },
+    );
+
     it('shares one authorization owner across independently composed relay databases and closes handles independently', async () => {
       const rootOne = await mkdtemp(join(tmpdir(), 'gestalt-mobile-root-'));
       const rootTwo = await mkdtemp(join(tmpdir(), 'gestalt-mobile-root-'));

@@ -14,6 +14,8 @@ import fastify, { type FastifyInstance } from 'fastify';
 
 import { registerGetHealth, type HealthReader } from './features/health/get-health/endpoint.js';
 import { registerCatalogRoutes } from './features/catalog/register-routes.js';
+import { registerConfigurationRoutes } from './features/configuration/register-routes.js';
+import type { HostStatusReader } from './features/configuration/get-host-status/use-case.js';
 import type { SessionDefaultsStore } from '../shared/contracts/session-defaults.js';
 import { registerAuthRoutes } from './features/auth/register-routes.js';
 import { registerGitRoutes } from './features/git/register-routes.js';
@@ -76,6 +78,7 @@ export type AppDependencies = {
   transportDiagnostic?(sessionId: string, event: TransportDiagnostic): void;
   upgrade?: import('./features/maintenance/upgrade/endpoint.js').UpgradePort;
   sessionDefaults?: SessionDefaultsStore;
+  hostStatus?: HostStatusReader;
   selfDebug?: SelfDebugDependencies;
   health: HealthReader;
   codexAllowance?: import('./features/catalog/get-codex-allowance/endpoint.js').CodexAllowanceReader;
@@ -330,6 +333,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     codexAllowance: deps.codexAllowance,
     codexAutoReset: deps.codexAutoReset,
   });
+  registerConfigurationRoutes(app, deps.hostStatus);
   registerSessionRoutes(app, deps);
   if (deps.selfDebug) registerSelfDebug(app, deps.selfDebug);
   if (deps.autopilot)
