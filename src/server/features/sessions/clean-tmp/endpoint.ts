@@ -23,6 +23,13 @@ export interface TmpCleanupPort {
 
 const requestSchema = z.object({ includeClosedSessions: z.boolean().optional() }).strict();
 const counter = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const folderSchema = z.object({
+  workspaceName: z.string().min(1).max(255),
+  relativePath: z
+    .string()
+    .max(200)
+    .regex(/^tmp\/sessions\/(?:\.cleanup-)?[a-z0-9-]+$/),
+});
 const responseSchema = z.object({
   status: z.enum(['complete', 'partial']),
   compaction: z.object({ status: z.enum(relayCompactionStatuses), bytes: counter }).optional(),
@@ -43,14 +50,19 @@ const responseSchema = z.object({
     unavailable: counter,
     io: counter,
   }),
-  failedFolders: z
+  failedFolders: z.array(folderSchema).optional(),
+  skippedFolders: z
     .array(
-      z.object({
-        workspaceName: z.string().min(1).max(255),
-        relativePath: z
-          .string()
-          .max(200)
-          .regex(/^tmp\/sessions\/(?:\.cleanup-)?[a-z0-9-]+$/),
+      folderSchema.extend({
+        reason: z.enum([
+          'protected',
+          'busy',
+          'lease',
+          'unrecognized',
+          'unsafe',
+          'unavailable',
+          'io',
+        ]),
       }),
     )
     .optional(),
@@ -91,6 +103,7 @@ export function registerCleanTmp(app: FastifyInstance, cleanup?: TmpCleanupPort)
         },
         reasons: result.folders.reasons,
         failedFolders: result.folders.failedFolders,
+        skippedFolders: result.folders.skippedFolders,
       });
       return reply.send(response);
     } catch {

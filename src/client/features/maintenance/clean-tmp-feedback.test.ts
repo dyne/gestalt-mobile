@@ -18,9 +18,14 @@ const empty = (): CleanTmpResult => ({
 describe('Clean TMP feedback', () => {
   it('reports a complete empty scan', () => {
     expect(cleanTmpFeedback(empty())).toEqual({
-      kind: 'success',
+      kind: 'error',
       message: 'No temporary folders to remove.',
     });
+  });
+  it('reports success when only the database reclaimed space', () => {
+    expect(
+      cleanTmpFeedback({ ...empty(), compaction: { status: 'compacted', bytes: 4096 } }).kind,
+    ).toBe('success');
   });
   it('reports one removed folder in one workspace', () => {
     const value = empty();
@@ -55,6 +60,20 @@ describe('Clean TMP feedback', () => {
       }).message,
     ).toBe('No temporary folders removed. Kept 1 protected folder.');
   });
+  it('reports an error when every folder was protected or otherwise skipped', () => {
+    const value = empty();
+    expect(
+      cleanTmpFeedback({
+        ...value,
+        folders: { removed: 0, skipped: 16, failed: 0 },
+        workspaces: { ...value.workspaces, cleaned: 0, skipped: 1 },
+        reasons: { ...value.reasons, protected: 2, unrecognized: 14 },
+      }),
+    ).toEqual({
+      kind: 'error',
+      message: 'No temporary folders removed. Kept 2 protected folders. Skipped 14 other folders.',
+    });
+  });
   it('keeps ambiguous legacy candidates in the skipped count', () => {
     const value = empty();
     expect(
@@ -64,6 +83,20 @@ describe('Clean TMP feedback', () => {
         reasons: { ...value.reasons, unrecognized: 2 },
       }).message,
     ).toBe('No temporary folders removed. Skipped 2 other folders.');
+  });
+  it('identifies a retained owner and its reason in notification history', () => {
+    const value = empty();
+    const relativePath = 'tmp/sessions/mobile-example';
+    const result = cleanTmpFeedback({
+      ...value,
+      folders: { removed: 0, skipped: 1, failed: 0 },
+      reasons: { ...value.reasons, lease: 1 },
+      skippedFolders: [{ workspaceName: 'frei0r', relativePath, reason: 'lease' }],
+    });
+    expect(result.kind).toBe('error');
+    expect(result.history?.details).toEqual([
+      `Unreleased or invalid lease — “${relativePath}” in “frei0r”`,
+    ]);
   });
   it('reports removals alongside partial failures through the error channel', () => {
     const value = empty();

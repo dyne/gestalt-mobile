@@ -337,8 +337,15 @@ remaining failures. Notifications shows the full list of known folders for
 Clean TMP and Forget. Discovery-only failures may have no known workspace count, so the
 notification states that some locations could not be checked without inventing a
 count. Request errors make no removal claim. Partial and request failures use the
-shared error toast with retry guidance; completed results use the success toast.
+shared error toast with retry guidance. A complete scan uses the success toast when it removes folders or reclaims database space.
+A complete scan that accomplishes neither uses the error toast.
 Notifications remain available in the existing notification history.
+For managed owners that were skipped, history identifies the workspace, relative owner
+path and reason. A completed Forget permits the menu sweep to retire verified nested
+scratch even when the operator kept files during that earlier Forget. Both paths use
+the same ownership and lease checks as Forget. A different session at the workspace root
+protects its own owner. A workspace located inside the candidate still protects that tree.
+Org task and plan completion do not establish filesystem ownership or release a lease.
 
 | Component                                             | Allocation and execution responsibility                                                                                                                                                       | Cleanup authority and limits                                                                                                                                                                                                                  |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
