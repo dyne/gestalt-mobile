@@ -149,19 +149,22 @@ describe('executor admission at the owned runtime dispatch boundary', () => {
       f.runtime.stopAll();
     }
   });
-  it('accepts exact runtime model/effort support without creating a child or receipt', async () => {
-    const f = await fixture({
-      data: [{ id: 'gpt-6-luna', supportedReasoningEfforts: [{ reasoningEffort: 'medium' }] }],
-    });
-    try {
-      await expect(
-        f.runtime.validateExecutorPolicy('s', { model: 'gpt-6-luna', reasoningEffort: 'medium' }),
-      ).resolves.toBeUndefined();
-      expect(f.calls.map((call) => call.method)).toEqual(['model/list']);
-    } finally {
-      f.runtime.stopAll();
-    }
-  });
+  it.each(['luna', 'gpt-6-luna'])(
+    'resolves %s to the supported runtime ID without creating a child',
+    async (model) => {
+      const f = await fixture({
+        data: [{ id: 'gpt-6-luna', supportedReasoningEfforts: [{ reasoningEffort: 'medium' }] }],
+      });
+      try {
+        await expect(
+          f.runtime.validateExecutorPolicy('s', { model, reasoningEffort: 'medium' }),
+        ).resolves.toBe('gpt-6-luna');
+        expect(f.calls.map((call) => call.method)).toEqual(['model/list']);
+      } finally {
+        f.runtime.stopAll();
+      }
+    },
+  );
   it('rejects unsupported new-policy work before turn/start, thread/resume or metadata probes', async () => {
     const f = await fixture();
     try {

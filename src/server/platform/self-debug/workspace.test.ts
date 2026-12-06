@@ -77,6 +77,16 @@ describe('Self DEBUG workspace', () => {
         'model = "custom-model"\nmodel_reasoning_effort = "high"\ndeveloper_instructions = "child only"',
       ),
     ).toEqual({ name: 'org-plan-executor', model: 'custom-model', reasoningEffort: 'high' });
+    expect(
+      executorSettings('name = "org-plan-executor"', {
+        model: 'source-model',
+        reasoningEffort: 'medium',
+      }),
+    ).toEqual({
+      name: 'org-plan-executor',
+      model: 'source-model',
+      reasoningEffort: 'medium',
+    });
     expect(() => executorSettings('developer_instructions = "missing model"')).toThrow(
       'DEBUG_EXECUTOR_CONFIGURATION_INVALID',
     );

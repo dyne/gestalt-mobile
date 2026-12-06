@@ -8,9 +8,11 @@ import type { AgentActivitySnapshot } from '../../agent-activity/model.js';
 import {
   currentExecutableL1Index,
   type SupervisedPlan,
+  type PlanModelPolicy,
 } from '../../plans/domain/supervised-plan.js';
 import type { AutopilotSession } from '../domain/autopilot-session.js';
 import type { ExecutorIdentity } from '../domain/supervised-lifecycle.js';
+import { modelClasses } from '../../../../shared/model-class.js';
 import { parseOrgPlanAgentIdentity } from '../../../../shared/org-plan-position.js';
 
 export const AUTOPILOT_PROMPT_VERSION = 'v15';
@@ -24,12 +26,19 @@ export const AUTOPILOT_EXECUTOR_CONTINUATION_PROMPT =
 export function autopilotExecutorLaunchPrompt(
   identity: ExecutorIdentity,
   plan?: SupervisedPlan | null,
+  validated?: { policy: PlanModelPolicy; model: string },
 ): string {
   const policy = plan?.steps.find(
     (_, index) => `L${index + 1}` === identity.canonicalPosition,
   )?.modelPolicy;
+  const modelInstruction =
+    validated && validated.policy === policy
+      ? `explicit model ${validated.model}`
+      : policy && modelClasses.includes(policy.model)
+        ? `resolve the authored class ${policy.model} through executorLaunch health and pass its validated resolvedModel as the explicit model`
+        : `explicit model ${policy?.model}`;
   const launch = policy
-    ? `Launch task_name ${identity.taskName} for canonical ${identity.canonicalPosition}, preferring agent_type default, fork_turns none, explicit model ${policy.model} and reasoning_effort ${policy.reasoningEffort}. If explicit overrides are unavailable, use the verified fixed org-plan-executor role only when both pins exactly match ${policy.model}/${policy.reasoningEffort}, omitting ineffective overrides. Load the executor duties and full L1 assignment from the Org-plan launch contract. Validate actual host support and sandbox/approval inheritance before spawning; unsupported routes are capability blockers. Assurance is configured compatibility: unavailable runtime metadata remains unknown and does not require repeated human approval. Reject observed settings mismatches; never call requested settings observed or runtime-enforced. Preserve one writer, independent review, checkpoint and terminal review gates.`
+    ? `Launch task_name ${identity.taskName} for canonical ${identity.canonicalPosition}, preferring agent_type default, fork_turns none, ${modelInstruction} and reasoning_effort ${policy.reasoningEffort}. If explicit overrides are unavailable, use the verified fixed org-plan-executor role only when both pins exactly match the resolved ID and ${policy.reasoningEffort}, omitting ineffective overrides. Load the executor duties and full L1 assignment from the Org-plan launch contract. Validate actual host support and sandbox/approval inheritance before spawning; unsupported routes are capability blockers. Assurance is configured compatibility: unavailable runtime metadata remains unknown and does not require repeated human approval. Reject observed settings mismatches; never call requested settings observed or runtime-enforced. Preserve one writer, independent review, checkpoint and terminal review gates.`
     : `Launch task_name ${identity.taskName} for canonical ${identity.canonicalPosition}. The supervisor chooses the exact runtime-supported model and reasoning effort for this L1. For an explicit choice use agent_type default, fork_turns none, explicit model and reasoning_effort, and supply the executor duties and full assignment. The configured org-plan-executor role is a fallback only when no L1 choice is supplied; omit ineffective overrides on a fixed role. Retain canonical identity, permissions and review gates.`;
   if (identity.generation === 1) return `${AUTOPILOT_CONTINUATION_PROMPT} ${launch}`;
   return `${AUTOPILOT_CONTINUATION_PROMPT} ${launch} This exact replacement generation ${identity.generation} is durably authorized by Mobile; do not infer another generation from this prompt or the roster; the durable ${identity.canonicalTaskName} slot may remain reserved. Do not reuse that task_name or treat a model change as replacement authorization. Apply updated model/effort only at a safe turn boundary. Interrupt the previous physical executor if it is still running, then spawn the authorized ${identity.taskName}. Transfer sole ${identity.canonicalPosition} ownership and continue from its durable Org Plan and worktree state.`;

@@ -159,6 +159,7 @@ export function compactSupervisionSnapshot(input: Input) {
       ? {
           code: l.code,
           requested: l.requested,
+          resolvedModel: l.resolvedModel,
           validated: l.validated,
           assurance: l.assurance,
           runtimeEnforcement: l.runtimeEnforcement,

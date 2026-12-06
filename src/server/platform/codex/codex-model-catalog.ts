@@ -41,15 +41,42 @@ async function readCliModels(cwd: string): Promise<string[]> {
     .parse(JSON.parse(stdout));
   return models.filter((model) => model.visibility === 'list').map((model) => model.slug);
 }
-/** Bounded policy catalog from the same model/list source; missing effort support stays unknown. */
-export function decodeCodexPolicyCatalog(value: unknown): RuntimeExecutorConfiguration['catalog'] {
-  const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
-  if (!record || (record.nextCursor !== undefined && record.nextCursor !== null)) return null;
+function policyRows(record: Record<string, unknown>) {
   const nested =
     record.data && typeof record.data === 'object'
       ? (record.data as Record<string, unknown>)
       : null;
-  const rows = Array.isArray(record.data) ? record.data : (record.models ?? nested?.models);
+  return Array.isArray(record.data) ? record.data : (record.models ?? nested?.models);
+}
+
+/** A policy decision needs the complete catalog, including later releases on subsequent pages. */
+export async function readCodexPolicyCatalog(
+  request: (method: string, params: unknown) => Promise<unknown>,
+) {
+  const rows: unknown[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const value = await request('model/list', cursor ? { cursor } : {});
+    if (!value || typeof value !== 'object') return null;
+    const record = value as Record<string, unknown>;
+    const pageRows = policyRows(record);
+    if (!Array.isArray(pageRows) || rows.length + pageRows.length > 512) return null;
+    rows.push(...pageRows);
+    const next = record.nextCursor;
+    if (next == null) break;
+    if (typeof next !== 'string' || !next || seen.has(next) || seen.size >= 64) return null;
+    seen.add(next);
+    cursor = next;
+  } while (cursor);
+  return decodeCodexPolicyCatalog({ data: rows });
+}
+
+/** Bounded policy catalog from the same model/list source; missing effort support stays unknown. */
+export function decodeCodexPolicyCatalog(value: unknown): RuntimeExecutorConfiguration['catalog'] {
+  const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
+  if (!record || (record.nextCursor !== undefined && record.nextCursor !== null)) return null;
+  const rows = policyRows(record);
   if (!Array.isArray(rows) || rows.length === 0 || rows.length > 512) return null;
   const schema = z.object({
     id: z.string().min(1).max(128),

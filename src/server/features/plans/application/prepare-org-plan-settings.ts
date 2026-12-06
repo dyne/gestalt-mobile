@@ -95,10 +95,10 @@ export async function prepareOrgPlanSettings(
     );
   }
   const defaults = resolveNewSessionDefaults(saved, 'codex', models);
-  if (!models.includes(defaults.model) || !models.includes(defaults.executorModel))
+  if (!models.includes(defaults.model))
     return unavailable(
       'MODEL_UNAVAILABLE',
-      'The saved supervisor or executor model is unavailable in Codex. Update New session defaults and retry.',
+      'The saved supervisor model is unavailable in Codex. Update New session defaults and retry.',
     );
   try {
     await deps.profiles.require('default');

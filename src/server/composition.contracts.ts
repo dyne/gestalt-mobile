@@ -1557,7 +1557,7 @@ describe('production composition', () => {
       });
     });
 
-    it('activates existing v1, validates catalog, dispatches launch instructions and records a report checkpoint', async () => {
+    it('activates a class-based plan, validates catalog, dispatches launch instructions and records a report checkpoint', async () => {
       const timers: Array<{ callback: () => void; cancelled: boolean }> = [];
       const fixture = await createProductionAutopilotFixture(
         {
@@ -1569,7 +1569,7 @@ describe('production composition', () => {
             };
           },
         },
-        versionedText(),
+        versionedText().replace(':MODEL: gpt-6.1-sol', ':MODEL: sol'),
       );
       const { app, sessionId, handles, workspacePath } = fixture;
       onTestFinished(() => app.close());
@@ -1620,7 +1620,8 @@ describe('production composition', () => {
           scope: 'prelaunch-catalog',
           validated: true,
           code: 'CATALOG_MATCH',
-          requested: { model: 'gpt-6.1-sol', reasoningEffort: 'medium' },
+          requested: { model: 'sol', reasoningEffort: 'medium' },
+          resolvedModel: 'gpt-6.1-sol',
           catalog: {
             source: 'runtime-model-list',
             fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
@@ -1640,7 +1641,10 @@ describe('production composition', () => {
         'model/list',
       ]);
       // Synthetic executor report: real composition validates the authoritative plan boundary.
-      await writeFile(join(workspacePath, 'autopilot.org'), versionedText('DONE'));
+      await writeFile(
+        join(workspacePath, 'autopilot.org'),
+        versionedText('DONE').replace(':MODEL: gpt-6.1-sol', ':MODEL: sol'),
+      );
       const result = await handle.request!({
         id: 9901,
         method: 'item/tool/call',
@@ -7995,7 +7999,7 @@ describe('production composition', () => {
             id,
             workspacePath: f.workspacePath,
             model: 'gpt-6.1-sol',
-            modelSettings: { executorModel: 'gpt-5.6-terra', reasoningEffort: 'medium' },
+            modelSettings: { reasoningEffort: 'medium' },
             executionPolicy: { sandbox: 'workspace-git', approvalPolicy: 'never' },
           },
           bootstrap: { kind: 'accepted' },
@@ -8651,11 +8655,7 @@ describe('production composition', () => {
               profile: 'default',
               state: 'turnActive',
               model: 'gpt-5.6-terra',
-              modelSettings: {
-                reasoningEffort: 'high',
-                executorModel: 'gpt-6.1-sol',
-                executorReasoningEffort: 'medium',
-              },
+              modelSettings: { reasoningEffort: 'high' },
               executionPolicy: { sandbox: 'workspace-git', approvalPolicy: 'never' },
               effectiveSkillSelection: {
                 selectedProfileName: skillProfile,

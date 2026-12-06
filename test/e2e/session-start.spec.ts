@@ -135,8 +135,6 @@ test('saves session defaults and restores them after reload with Advanced settin
   await page.getByLabel('Sandbox').selectOption('read-only');
   await page.getByLabel('Approval policy').selectOption('untrusted');
   await page.getByLabel('Model thinking').selectOption('high');
-  await page.getByLabel('Executor model').selectOption('gpt-6.1-sol');
-  await page.getByLabel('Executor thinking').selectOption('xhigh');
   await page.getByRole('button', { name: 'Save as defaults' }).click();
   await expect
     .poll(() => defaults)
@@ -148,8 +146,6 @@ test('saves session defaults and restores them after reload with Advanced settin
       approvalPolicy: 'untrusted',
       skillProfile: '',
       reasoningEffort: 'high',
-      executorModel: 'gpt-6.1-sol',
-      executorReasoningEffort: 'xhigh',
     });
   await page.reload();
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveValue('gpt-6-sol');
@@ -162,22 +158,14 @@ test('saves session defaults and restores them after reload with Advanced settin
   await expect(page.getByLabel('Sandbox')).toHaveValue('read-only');
   await expect(page.getByLabel('Approval policy')).toHaveValue('untrusted');
   await expect(page.getByLabel('Model thinking')).toHaveValue('high');
-  await expect(page.getByLabel('Executor model')).toHaveValue('gpt-6.1-sol');
-  await expect(page.getByLabel('Executor thinking')).toHaveValue('xhigh');
   const modelBox = await page.locator('#model').boundingBox();
   const thinkingBox = await page.locator('#model-thinking').boundingBox();
-  const supervisorBox = await page.getByRole('group', { name: 'Main supervisor' }).boundingBox();
-  const executorModelBox = await page.locator('#executor-model').boundingBox();
+  await expect(page.getByLabel('Executor model')).toHaveCount(0);
   const createBox = await page.getByRole('button', { name: 'Create session' }).boundingBox();
   const saveBox = await page.getByRole('button', { name: 'Save as defaults' }).boundingBox();
   const providerBox = await page.locator('#session-provider').boundingBox();
-  const skillsBox = await page.locator('#skills-profile').boundingBox();
-  const executorBox = await page.locator('.executor-settings').boundingBox();
   const sandboxBox = await page.locator('#sandbox').boundingBox();
   expect(modelBox).not.toBeNull();
-  expect(supervisorBox!.x).toBeCloseTo(modelBox!.x, 1);
-  expect(supervisorBox!.width).toBeCloseTo(modelBox!.width, 1);
-  expect(thinkingBox!.width).toBeCloseTo(executorModelBox!.width, 1);
   expect(providerBox!.x).toBeCloseTo(thinkingBox!.x, 1);
   expect(providerBox!.width).toBeCloseTo(thinkingBox!.width, 1);
   expect(createBox!.x).toBeCloseTo(modelBox!.x, 1);
@@ -186,9 +174,6 @@ test('saves session defaults and restores them after reload with Advanced settin
   expect(saveBox!.x).toBeGreaterThanOrEqual(modelBox!.x);
   expect(saveBox!.x + saveBox!.width).toBeCloseTo(modelBox!.x + modelBox!.width, 1);
   expect(providerBox!.y).toBeGreaterThan(thinkingBox!.y + thinkingBox!.height);
-  expect(executorBox!.x).toBeCloseTo(skillsBox!.x, 1);
-  expect(executorBox!.width).toBeCloseTo(skillsBox!.width, 1);
-  expect(sandboxBox!.y).toBeGreaterThan(executorBox!.y + executorBox!.height);
   expect(sandboxBox!.y).toBeGreaterThan(providerBox!.y + providerBox!.height);
   await page.screenshot({
     path: 'test-results/session-settings-advanced-desktop.png',
@@ -210,8 +195,6 @@ test('saves session defaults and restores them after reload with Advanced settin
     .toMatchObject({
       model: 'gpt-6-sol',
       reasoningEffort: 'high',
-      executorModel: 'gpt-6.1-sol',
-      executorReasoningEffort: 'xhigh',
       sandbox: 'read-only',
       approvalPolicy: 'untrusted',
     });
@@ -311,8 +294,6 @@ for (const width of [1280, 390]) {
           provider: 'codex',
           model: 'gpt-6.1-sol',
           reasoningEffort: 'medium',
-          executorModel: 'gpt-5.6-terra',
-          executorReasoningEffort: 'high',
           sandbox: 'workspace-git',
           approvalPolicy: 'on-request',
           mandatorySkillsOnly: true,
@@ -428,8 +409,6 @@ test(
         provider: 'codex',
         model: 'gpt-6.1-sol',
         reasoningEffort: 'medium',
-        executorModel: 'gpt-5.6-terra',
-        executorReasoningEffort: 'high',
         sandbox: 'workspace-git',
         approvalPolicy: 'never',
         skillProfile: 'focused',
@@ -829,8 +808,6 @@ test('starts a session with sandbox and approval settings', async ({ page }) => 
       provider: 'codex',
       model: 'gpt-6.1-sol',
       reasoningEffort: 'medium',
-      executorModel: 'gpt-5.6-terra',
-      executorReasoningEffort: 'high',
       sandbox: 'workspace-write',
       approvalPolicy: 'never',
       mandatorySkillsOnly: true,

@@ -22,12 +22,17 @@ import {
 const exec = promisify(execFile);
 const repositories = ['gestalt', 'gestalt-mobile', 'gestalt-agents'] as const;
 
+type DebugFallback = { model?: string; reasoningEffort?: ThinkingLevel };
+
 /** Reads only execution settings; executor role instructions do not belong to a root thread. */
-export function executorSettings(source: string): SelfDebugSession['agent'] {
+export function executorSettings(
+  source: string,
+  fallback?: DebugFallback,
+): SelfDebugSession['agent'] {
   const scalar = (key: string) =>
     source.match(new RegExp(`^${key}\\s*=\\s*["']([a-zA-Z0-9_.-]+)["']\\s*(?:#.*)?$`, 'm'))?.[1];
-  const model = scalar('model');
-  const reasoningEffort = scalar('model_reasoning_effort');
+  const model = scalar('model') ?? (/^model\s*=/m.test(source) ? undefined : fallback?.model);
+  const reasoningEffort = scalar('model_reasoning_effort') ?? fallback?.reasoningEffort;
   if (!model || (reasoningEffort && !thinkingLevels.includes(reasoningEffort as ThinkingLevel)))
     throw new Error('DEBUG_EXECUTOR_CONFIGURATION_INVALID');
   return {
@@ -45,8 +50,8 @@ export class SelfDebugWorkspace {
     private readonly databasePath: string,
   ) {}
 
-  async settings(): Promise<SelfDebugSession['agent']> {
-    return executorSettings(await readFile(this.executorProfile, 'utf8'));
+  async settings(fallback?: DebugFallback): Promise<SelfDebugSession['agent']> {
+    return executorSettings(await readFile(this.executorProfile, 'utf8'), fallback);
   }
 
   prepare(): Promise<string> {

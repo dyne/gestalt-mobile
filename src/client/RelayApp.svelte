@@ -191,10 +191,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let sessionReasoningEffort = $state<
     import('../shared/contracts/session-model-settings.js').ThinkingLevel
   >(newSessionFallback.reasoningEffort);
-  let sessionExecutorModel = $state<string>(newSessionFallback.executorModel);
-  let sessionExecutorReasoningEffort = $state<
-    import('../shared/contracts/session-model-settings.js').ThinkingLevel
-  >(newSessionFallback.executorReasoningEffort);
   let sessionModels = $state.raw<Record<LlmProvider, string[]>>({
     codex: [defaultSessionModel],
     kimi: [],
@@ -961,8 +957,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           selectedSessionSkillProfile = defaults.skillProfile;
           sessionProvider = defaults.provider;
           sessionReasoningEffort = defaults.reasoningEffort;
-          sessionExecutorModel = defaults.executorModel;
-          sessionExecutorReasoningEffort = defaults.executorReasoningEffort;
           selectedSessionModels = {
             codex: resolveNewSessionDefaults(saved, 'codex', sessionModels.codex).model,
             kimi: resolveNewSessionDefaults(saved, 'kimi', sessionModels.kimi).model,
@@ -1134,8 +1128,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       ...(provider === 'codex'
         ? {
             reasoningEffort: sessionReasoningEffort,
-            executorModel: sessionExecutorModel,
-            executorReasoningEffort: sessionExecutorReasoningEffort,
           }
         : {}),
       ...(selectedSessionSkillProfile
@@ -1508,8 +1500,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           provider: activeSessionProvider,
           model: selectedSessionModels[activeSessionProvider],
           reasoningEffort: sessionReasoningEffort,
-          executorModel: sessionExecutorModel,
-          executorReasoningEffort: sessionExecutorReasoningEffort,
           sandbox,
           approvalPolicy,
         }),
@@ -2450,12 +2440,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     models={sessionModels[activeSessionProvider]}
     selectedModel={selectedSessionModels[activeSessionProvider]}
     reasoningEffort={sessionReasoningEffort}
-    executorModels={sessionModels.codex}
-    executorModel={sessionExecutorModel}
-    executorReasoningEffort={sessionExecutorReasoningEffort}
     onreasoningchange={(value) => (sessionReasoningEffort = value)}
-    onexecutormodelchange={(value) => (sessionExecutorModel = value)}
-    onexecutorreasoningchange={(value) => (sessionExecutorReasoningEffort = value)}
     provider={activeSessionProvider}
     {kimiAvailable}
     modelsLoading={loadingSessionModels[activeSessionProvider]}

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { resolvePolicyModel } from '../model-class.js';
 import { z } from 'zod';
 import { thinkingLevels } from './session-model-settings.js';
 import type { LlmProvider } from './llm-provider.js';
@@ -12,16 +13,19 @@ import type { LlmProvider } from './llm-provider.js';
 export const newSessionFallback = {
   model: 'gpt-6.1-sol',
   reasoningEffort: 'medium',
-  executorModel: 'gpt-5.6-terra',
-  executorReasoningEffort: 'high',
   sandbox: 'workspace-git',
   approvalPolicy: 'never',
 } as const;
 
 export function defaultProviderModel(provider: LlmProvider, models: readonly string[]): string {
-  return provider === 'codex' && models.includes(newSessionFallback.model)
-    ? newSessionFallback.model
-    : (models[0] ?? (provider === 'codex' ? newSessionFallback.model : ''));
+  if (provider === 'codex') {
+    const latest = resolvePolicyModel(
+      'sol',
+      models.map((id) => ({ id })),
+    );
+    return latest?.id ?? models[0] ?? newSessionFallback.model;
+  }
+  return models[0] ?? '';
 }
 
 export const sessionDefaultsSchema = z
@@ -31,14 +35,18 @@ export const sessionDefaultsSchema = z
     provider: z.enum(['codex', 'kimi']),
     model: z.string().min(1).max(256),
     reasoningEffort: z.enum(thinkingLevels).default(newSessionFallback.reasoningEffort),
-    executorModel: z.string().trim().min(1).max(256).default(newSessionFallback.executorModel),
-    executorReasoningEffort: z
-      .enum(thinkingLevels)
-      .default(newSessionFallback.executorReasoningEffort),
+    // Accept saved settings from older clients and discard their executor pins.
+    executorModel: z.unknown().optional(),
+    executorReasoningEffort: z.unknown().optional(),
     sandbox: z.enum(['workspace-git', 'workspace-write', 'read-only', 'danger-full-access']),
     approvalPolicy: z.enum(['untrusted', 'on-request', 'never']),
   })
-  .strict();
+  .strict()
+  .transform((settings): Omit<typeof settings, 'executorModel' | 'executorReasoningEffort'> => {
+    delete settings.executorModel;
+    delete settings.executorReasoningEffort;
+    return settings;
+  });
 
 export type SessionDefaults = z.infer<typeof sessionDefaultsSchema>;
 
@@ -54,9 +62,6 @@ export function resolveNewSessionDefaults(
     provider,
     model: saved?.provider === provider ? saved.model : defaultProviderModel(provider, models),
     reasoningEffort: saved?.reasoningEffort ?? newSessionFallback.reasoningEffort,
-    executorModel: saved?.executorModel ?? newSessionFallback.executorModel,
-    executorReasoningEffort:
-      saved?.executorReasoningEffort ?? newSessionFallback.executorReasoningEffort,
     sandbox: saved?.sandbox ?? newSessionFallback.sandbox,
     approvalPolicy: saved?.approvalPolicy ?? newSessionFallback.approvalPolicy,
   };

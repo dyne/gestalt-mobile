@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { resolvePolicyModel, modelClasses } from '../../../../shared/model-class.js';
 import { createHash } from 'node:crypto';
 import { parseOrgPlanAgentIdentity } from '../../../../shared/org-plan-position.js';
 import type { ExecutorLifecycle } from '../../autopilot/domain/supervised-lifecycle.js';
@@ -210,7 +211,13 @@ export class ExecutorModelEvidenceReader {
       report.configuration = 'mismatch';
       return finish('ROLE_MISMATCH');
     }
-    if (report.effective.model !== null && report.effective.model !== policy.model) {
+    const available = observed.catalog && resolvePolicyModel(policy.model, observed.catalog.models);
+    const expected = available?.id ?? (modelClasses.includes(policy.model) ? null : policy.model);
+    if (
+      expected !== null &&
+      report.effective.model !== null &&
+      report.effective.model !== expected
+    ) {
       report.configuration = 'mismatch';
       return finish('MODEL_MISMATCH');
     }
@@ -222,7 +229,6 @@ export class ExecutorModelEvidenceReader {
       return finish('EFFORT_MISMATCH');
     }
     if (!observed.catalog) return finish('CATALOG_UNKNOWN');
-    const available = observed.catalog.models.find((model) => model.id === policy.model);
     if (!available || !available.reasoningEfforts.includes(policy.reasoningEffort)) {
       report.configuration = 'mismatch';
       return finish(!available ? 'MODEL_UNAVAILABLE' : 'EFFORT_UNSUPPORTED');
