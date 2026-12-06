@@ -65,7 +65,7 @@ describe('codexChildEnvironment', () => {
 });
 
 describe('app-server process lifecycle', () => {
-  async function fixture(mode: string, manager?: string) {
+  async function fixture(mode: string, manager?: string, environment?: Record<string, string>) {
     const root = await mkdtemp(join(tmpdir(), 'mobile-codex-lifecycle-'));
     const native = join(root, 'native.mjs');
     await writeFile(
@@ -86,6 +86,16 @@ const input = mode === 'blocked-read' ? createReadStream(null, {fd: 0}) : proces
 createInterface({input}).on('line', line => {
   const request = JSON.parse(line);
   if (request.method === 'hang') return;
+  if (mode === 'proxy-error') {
+    const url = new URL(process.env.https_proxy);
+    const user = decodeURIComponent(url.username);
+    const password = decodeURIComponent(url.password);
+    const basic = Buffer.from(user + ':' + password).toString('base64');
+    const message = 'Proxy ' + url.href + ' rejected ' + user + ' / ' + password + ' (' + basic + ')';
+    process.stderr.write(message);
+    process.stdout.write(JSON.stringify({id: request.id, error: {code: -1, message}}) + '\\n');
+    return;
+  }
   if (mode === 'noisy') process.stderr.write('diagnostic\\n'.repeat(100000));
   const result = mode === 'large-history' && request.method === 'thread/read'
     ? {thread: {id: 'history-thread', turns: [{id: 'history-turn', items: [{id: 'history-item', type: 'agentMessage', text: 'native-output-'.repeat(262144)}]}]}}
@@ -106,6 +116,7 @@ createInterface({input}).on('line', line => {
       environment: {
         CODEX_HOME: join(root, 'codex-home'),
         GESTALT_HOME: join(root, 'manager-home'),
+        ...environment,
       },
     });
     const exit = once(server.child, 'exit');
@@ -206,6 +217,21 @@ createInterface({input}).on('line', line => {
       await expect(server.rpc.request('initialize', {})).resolves.toEqual({ ready: true });
       server.close();
       await exit;
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('redacts known proxy credentials from provider errors before returning RPC failures', async () => {
+    const { server, cleanup } = await fixture('proxy-error', undefined, {
+      https_proxy: 'https://fixture%40user:fixture%2Fpass@proxy.invalid/',
+    });
+    try {
+      await expect(server.rpc.request('initialize', {})).rejects.toMatchObject({
+        code: -1,
+        message:
+          'Proxy https://[REDACTED]@proxy.invalid/ rejected [REDACTED] / [REDACTED] ([REDACTED])',
+      });
     } finally {
       await cleanup();
     }

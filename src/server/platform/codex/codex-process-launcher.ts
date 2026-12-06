@@ -9,6 +9,7 @@ import { JsonRpcClient } from './json-rpc-client.js';
 import { profileAppServerCommand } from '../catalog/profile-command.js';
 import { withoutSessionScratch } from '../scratch/child-environment.js';
 import { stopOwnedProcessGroup } from '../scratch/owned-process-group.js';
+import { proxyDiagnosticRedactor } from '../http/outbound-proxy.js';
 
 export type CodexProcess = {
   child: ChildProcessWithoutNullStreams;
@@ -18,20 +19,24 @@ export type CodexProcess = {
   onExit(listener: () => void): () => void;
 };
 
-export function launchCodexAppServer(input: {
-  profile: string;
-  cwd: string;
-  environment?: Readonly<Record<string, string>>;
-}): CodexProcess {
+export function launchCodexAppServer(
+  input: {
+    profile: string;
+    cwd: string;
+    environment?: Readonly<Record<string, string>>;
+  },
+  launchEnvironment: NodeJS.ProcessEnv = process.env,
+): CodexProcess {
   const launch = profileAppServerCommand();
+  const environment = codexChildEnvironment(input.environment, launchEnvironment);
   const child = spawn(launch.command, launch.args, {
     cwd: input.cwd,
-    env: codexChildEnvironment(input.environment),
+    env: environment,
     shell: false,
     stdio: 'pipe',
     detached: true,
   });
-  const rpc = new JsonRpcClient(child.stdout, child.stdin);
+  const rpc = new JsonRpcClient(child.stdout, child.stdin, proxyDiagnosticRedactor(environment));
   const exited = new Promise<void>((resolve) => {
     child.once('exit', () => resolve());
   });

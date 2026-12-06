@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process';
 import { readPlaywrightComponent } from './platform/codex/playwright-component.js';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -431,8 +432,10 @@ export async function runCli(dependencies: CliDependencies = {}): Promise<number
   if (invocation.command === 'list') return listSkillProfiles(skillProfiles, stdout, stderr);
 
   let config;
+  let saved;
   try {
-    config = parseConfig(args, cwd, await readOriginHostConfig(home));
+    saved = await readOriginHostConfig(home);
+    config = parseConfig(args, cwd, saved);
   } catch (error) {
     if (!(error instanceof CliUsageError)) throw error;
     stderr.write(`${error.message}\n\n${usage}\n`);
@@ -480,7 +483,12 @@ export async function runCli(dependencies: CliDependencies = {}): Promise<number
   };
   const app = await (dependencies.compose ?? composeRelayApp)({
     root: config.root,
-    startupConfig: { cwdOverride: config.cwdOverride, initialDefaults },
+    startupConfig: {
+      cwdOverride: config.cwdOverride,
+      initialDefaults,
+      ...(saved?.httpProxy ? { httpProxy: saved.httpProxy } : {}),
+    },
+    launchEnvironment: dependencies.environment,
     dataDir: config.dataDir,
     testRunnerEnabled: config.testRunnerEnabled,
     relyingParty: config.relyingParty,
@@ -502,7 +510,7 @@ export async function runCli(dependencies: CliDependencies = {}): Promise<number
     startAppServers: true,
     homeDirectory: dependencies.homeDirectory,
     explicitSkillProfile,
-    planMeasurementBaseUrl: `http://${config.host}:${config.port}`,
+    planMeasurementBaseUrl: `http://${isIP(config.host) === 6 ? `[${config.host}]` : config.host}:${config.port}`,
   }).catch((error: unknown) => {
     reportHostnameMismatch(error, config.relyingParty.publicOrigin, launcher, stderr);
     return null;

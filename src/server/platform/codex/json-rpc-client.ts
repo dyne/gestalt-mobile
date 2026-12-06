@@ -53,6 +53,7 @@ function classifyCodexJsonRpcError(
 
 function boundMessage(message: string): string {
   return message
+    .replace(/((?:https?|socks[45]h?):\/\/)[^\s/?#]+@/gi, '$1[REDACTED]@')
     .replace(/((?:authorization|token|api[_ -]?key|password)\s*[:=]\s*)\S+/gi, '$1[REDACTED]')
     .replace(/(authentication failed:\s*).*/i, '$1[REDACTED]')
     .slice(0, 256);
@@ -77,6 +78,7 @@ export class JsonRpcClient {
   constructor(
     input: Readable,
     private readonly output: Writable,
+    private readonly redactProxyCredentials?: (message: string) => string,
   ) {
     createInterface({ input, crlfDelay: Infinity }).on('line', (line) => this.receive(line));
   }
@@ -179,10 +181,13 @@ export class JsonRpcClient {
       this.pending.delete(message.id);
       if (message.error) {
         const error = message.error as { code?: unknown; message?: unknown };
+        const code = typeof error.code === 'number' ? error.code : undefined;
+        const detail = typeof error.message === 'string' ? error.message : 'JSON_RPC_ERROR';
         pending.reject(
           new CodexJsonRpcError(
-            typeof error.code === 'number' ? error.code : undefined,
-            typeof error.message === 'string' ? error.message : 'JSON_RPC_ERROR',
+            code,
+            this.redactProxyCredentials?.(detail) ?? detail,
+            classifyCodexJsonRpcError(code, detail),
           ),
         );
       } else pending.resolve(message.result);

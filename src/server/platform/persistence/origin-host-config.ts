@@ -6,6 +6,7 @@
 
 import { z } from 'zod';
 import { CliUsageError, type OriginSettings } from '../../config.js';
+import { normalizeHttpProxy } from '../../features/configuration/http-proxy/use-case.js';
 import {
   initializeHostConfigFile,
   readHostConfigFile,
@@ -18,16 +19,24 @@ const originSettings = z.strictObject({
   port: z.number().optional(),
   cwd: z.string().min(1).optional(),
   icon: z.string().min(1).optional(),
+  httpProxy: z
+    .string()
+    .transform((value, context) => {
+      const url = normalizeHttpProxy(value);
+      if (url !== null) return url;
+      context.addIssue({ code: 'custom', message: 'Invalid HTTP proxy setting' });
+      return z.NEVER;
+    })
+    .optional(),
 });
 
 export async function readOriginHostConfig(home: string): Promise<OriginSettings | undefined> {
   try {
     const settings = await readHostConfigFile(home, 'origin');
     if (settings !== undefined) return originSettings.parse(settings);
-  } catch (cause) {
-    throw new CliUsageError('Unable to read ~/.codex-gestalt/gestalt-mobile/origin.json', {
-      cause,
-    });
+  } catch {
+    // JSON/parser errors can quote text from the private configuration.
+    throw new CliUsageError('Unable to read ~/.codex-gestalt/gestalt-mobile/origin.json');
   }
 }
 
@@ -47,4 +56,19 @@ export async function saveOriginWorkspaceRoot(
     ...(settings === undefined ? initialDefaults : originSettings.parse(settings)),
     cwd,
   }));
+}
+
+export async function saveOriginHttpProxy(
+  home: string,
+  address: string | null,
+  initialDefaults?: OriginSettings,
+): Promise<void> {
+  await updateHostConfigFile(home, 'origin', (settings) => {
+    const updated = {
+      ...(settings === undefined ? initialDefaults : originSettings.parse(settings)),
+    };
+    if (address === null) delete updated.httpProxy;
+    else updated.httpProxy = address;
+    return updated;
+  });
 }

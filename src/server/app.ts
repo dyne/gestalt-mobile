@@ -81,6 +81,7 @@ export type AppDependencies = {
   sessionDefaults?: SessionDefaultsStore;
   hostStatus?: HostStatusReader;
   startupSettings?: StartupSettings;
+  httpProxySettings?: import('./features/configuration/http-proxy/use-case.js').HttpProxySettings;
   selfDebug?: SelfDebugDependencies;
   health: HealthReader;
   codexAllowance?: import('./features/catalog/get-codex-allowance/endpoint.js').CodexAllowanceReader;
@@ -335,7 +336,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     codexAllowance: deps.codexAllowance,
     codexAutoReset: deps.codexAutoReset,
   });
-  registerConfigurationRoutes(app, deps.hostStatus, deps.startupSettings);
+  registerConfigurationRoutes(app, deps.hostStatus, deps.startupSettings, deps.httpProxySettings);
   registerSessionRoutes(app, deps);
   if (deps.selfDebug) registerSelfDebug(app, deps.selfDebug);
   if (deps.autopilot)

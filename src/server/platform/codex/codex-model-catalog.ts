@@ -29,10 +29,13 @@ const resultSchema = z.union([
   z.object({ data: z.object({ models: z.array(modelSchema) }), ...page }),
 ]);
 
-async function readCliModels(cwd: string): Promise<string[]> {
+async function readCliModels(
+  cwd: string,
+  launchEnvironment?: NodeJS.ProcessEnv,
+): Promise<string[]> {
   const { stdout } = await promisify(execFile)('codex', ['debug', 'models'], {
     cwd,
-    env: codexChildEnvironment(),
+    env: codexChildEnvironment(undefined, launchEnvironment),
     timeout: 10_000,
     maxBuffer: 8 * 1024 * 1024,
   });
@@ -104,12 +107,17 @@ export function decodeCodexPolicyCatalog(value: unknown): RuntimeExecutorConfigu
 
 /** Short-lived adapter for the Codex app-server model catalog. */
 export class CodexModelCatalog {
+  private readonly cliModels: (cwd: string) => Promise<string[]>;
+
   public constructor(
     private readonly cwd: string,
     private readonly launch: Launch = launchCodexAppServer,
     private readonly timeoutMs = 5_000,
-    private readonly cliModels = readCliModels,
-  ) {}
+    cliModels?: (cwd: string) => Promise<string[]>,
+    launchEnvironment?: NodeJS.ProcessEnv,
+  ) {
+    this.cliModels = cliModels ?? ((path) => readCliModels(path, launchEnvironment));
+  }
 
   async list(): Promise<string[]> {
     const models = await this.appServerModels().catch(() =>

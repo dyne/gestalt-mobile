@@ -31,6 +31,7 @@ async function openConfiguration(page: Page) {
 
 test('retains the startup draft after host polling and a failed save', async ({ page }) => {
   await mockAuthenticatedStatus(page);
+  await mockStartupSettings(page);
   await new ChatRelayFixture(page).install([]);
   await page.clock.install();
   let requests = 0;
@@ -94,7 +95,7 @@ test('reports clipboard failure and leaves the full data path selectable', async
   await expect(copy).toBeFocused();
 });
 
-test('saves from the menu, copies the full data path and uses the default on the next CLI launch', async ({
+test('saves from the menu, retains a running turn and uses the workspace default on the next CLI launch', async ({
   page,
   request,
 }) => {
@@ -188,6 +189,30 @@ test('saves from the menu, copies the full data path and uses the default on the
     const startedThreads = writers.filter((writer) => writer.includes('thread/start'));
     expect(startedThreads).toHaveLength(1);
     expect(startedThreads[0]).toContain('turn/start');
+
+    const running = async () => (await request.get(`${url}/api/sessions/${session.id}`)).json();
+    const beforeProxyChanges = await running();
+    expect(beforeProxyChanges.activeTurnId).toBe('settings-browser-turn');
+    const proxyDialog = await openConfiguration(page);
+    const proxySettings = proxyDialog.getByRole('region', { name: 'HTTP proxy' });
+    await proxySettings
+      .getByRole('textbox', { name: 'Proxy URL' })
+      .fill('http://proxy.invalid:8080');
+    await proxySettings.getByRole('button', { name: 'Save proxy' }).click();
+    await expect(proxySettings.getByText('http://proxy.invalid:8080')).toBeVisible();
+    expect(await running()).toMatchObject({
+      threadId: beforeProxyChanges.threadId,
+      activeTurnId: beforeProxyChanges.activeTurnId,
+    });
+    const clearProxy = proxySettings.getByRole('button', { name: 'Clear saved proxy' });
+    await clearProxy.click();
+    await expect(proxySettings.getByText('http://proxy.invalid:8080')).toHaveCount(0);
+    await expect(clearProxy).toBeDisabled();
+    expect(await running()).toMatchObject({
+      threadId: beforeProxyChanges.threadId,
+      activeTurnId: beforeProxyChanges.activeTurnId,
+    });
+    expect(writers.filter((writer) => writer.includes('thread/start'))).toHaveLength(1);
 
     await page.goto('about:blank');
     await app?.close();
