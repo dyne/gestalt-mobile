@@ -389,7 +389,7 @@ machine hosting Mobile with the new public origin.
 gestalt-mobile reset-passkeys --public-origin https://new-relay.example.org --confirm
 ```
 
-With the Gestalt manager, use `npx gestalt mobile reset-passkeys` with the same
+With the Gestalt manager, use `gestalt mobile reset-passkeys` with the same
 arguments. The reset revokes all passkeys and browser sessions for the old
 hostname across the account's relays. Saved Codex sessions and workspaces
 remain available. Start Mobile with the same workspace and state options and

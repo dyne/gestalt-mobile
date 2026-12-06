@@ -152,7 +152,7 @@ describe('passkey hostname reset CLI', () => {
     await expect(runCli({ ...dependencies, args: publicOrigin })).resolves.toBe(1);
     expect(stderr.value()).toContain('WebAuthn RP ID hostname changed while credentials exist');
     expect(stderr.value()).toContain(
-      `npx gestalt mobile reset-passkeys --public-origin ${newOrigin} --confirm`,
+      `\n  gestalt mobile reset-passkeys --public-origin ${newOrigin} --confirm`,
     );
     expect(probeCodexVersion).not.toHaveBeenCalled();
     expect(compose).not.toHaveBeenCalled();
