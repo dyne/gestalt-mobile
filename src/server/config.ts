@@ -14,6 +14,8 @@ export type RelayConfig = {
   /** Stable, configuration-derived WebAuthn contract for every ceremony. */
   relyingParty: RelyingPartyConfig;
   root: string;
+  /** Resolved explicit --cwd, including when it matches the saved default. */
+  cwdOverride?: string;
   dataDir?: string;
   /** A validated global selection to use for every child session. */
   skillsProfile?: string;
@@ -103,13 +105,16 @@ export function parseConfig(
       : normalizePublicOrigin(origin);
   const icon = values.get('--icon') ?? defaults.icon;
   const preview = parsePreview(values, publicOrigin, port, passkeyAuthEnabled);
+  const cwdOption = values.get('--cwd');
+  const root = resolve(cwd, cwdOption ?? defaults.cwd ?? '.');
 
   return {
     host,
     port,
     passkeyAuthEnabled,
     relyingParty: createRelyingPartyConfig(publicOrigin),
-    root: resolve(cwd, values.get('--cwd') ?? defaults.cwd ?? '.'),
+    root,
+    ...(cwdOption === undefined ? {} : { cwdOverride: root }),
     dataDir: values.get('--data-dir'),
     skillsProfile: values.get('--skills'),
     iconPath: icon === undefined ? undefined : resolveIconPath(cwd, icon),

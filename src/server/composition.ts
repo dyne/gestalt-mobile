@@ -16,6 +16,12 @@ import { debuglog } from 'node:util';
 import { SqliteTransportDiagnostics } from './platform/persistence/sqlite-transport-diagnostics.js';
 import { buildApp } from './app.js';
 import { createHostStatusReader } from './features/configuration/get-host-status/use-case.js';
+import { createStartupSettings } from './features/configuration/startup-settings/use-case.js';
+import {
+  readOriginHostConfig,
+  saveOriginWorkspaceRoot,
+} from './platform/persistence/origin-host-config.js';
+import { validateWorkspaceRoot } from './platform/filesystem/workspace-root.js';
 import { nodeHostMetrics } from './platform/host-status/node-host-metrics.js';
 import { ManagedUpgrade } from './platform/maintenance/managed-upgrade.js';
 import { PreviewService } from './features/previews/application/service.js';
@@ -220,6 +226,10 @@ const attentionDiagnostic = debuglog('gestalt-mobile:attention');
 export type ComposeRelayAppOptions = {
   root: string;
   dataDir?: string;
+  startupConfig?: {
+    cwdOverride?: string;
+    initialDefaults: import('./config.js').OriginSettings;
+  };
   /** Canonical, configuration-derived WebAuthn contract; never request-derived. */
   relyingParty: RelyingPartyConfig;
   passkeyAuthEnabled?: boolean;
@@ -306,6 +316,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         root,
         process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'),
       );
+  const effectiveDataDir = resolve(dirname(databasePath));
   const database = openRelayDatabase(databasePath);
   try {
     migrate(database);
@@ -2860,8 +2871,25 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     app = await buildApp({
       transportDiagnostic: (id, event) => transportDiagnostics.record(id, event),
       hostStatus: createHostStatusReader(
-        { data: resolve(dirname(databasePath)), workspace: root },
+        { data: effectiveDataDir, workspace: root },
         nodeHostMetrics,
+      ),
+      startupSettings: createStartupSettings(
+        {
+          effectiveRoot: root,
+          cwdOverride: options.startupConfig?.cwdOverride ?? null,
+          effectiveDataDir,
+        },
+        {
+          readSavedRoot: async () => (await readOriginHostConfig(homeDirectory))?.cwd ?? null,
+          validateRoot: validateWorkspaceRoot,
+          saveRoot: (candidate) =>
+            saveOriginWorkspaceRoot(
+              homeDirectory,
+              candidate,
+              options.startupConfig?.initialDefaults,
+            ),
+        },
       ),
       upgrade: new ManagedUpgrade(options.root),
       preview: preview?.routes,

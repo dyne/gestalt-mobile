@@ -8,6 +8,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { mockAuthenticatedStatus } from './auth-fixture.js';
 import { chatSnapshot } from './chat-snapshot-fixture.js';
 import { mockHostStatus } from './host-status-fixture.js';
+import { mockStartupSettings } from './startup-settings-fixture.js';
 import { screenshotPath } from './screenshot-path.js';
 import { writeFile } from 'node:fs/promises';
 
@@ -2156,6 +2157,7 @@ test('shows Gestalt branding and persists every named appearance from configurat
   page,
 }) => {
   await mockHostStatus(page);
+  await mockStartupSettings(page);
   await page.route('**/api/bootstrap', (route) =>
     route.fulfill({
       contentType: 'application/json',
@@ -2188,6 +2190,7 @@ test('captures the header menu across the named theme accessibility matrix', asy
   page,
 }, testInfo: TestInfo) => {
   await mockHostStatus(page);
+  await mockStartupSettings(page);
   await page.route('**/api/bootstrap', (route) =>
     route.fulfill({
       contentType: 'application/json',

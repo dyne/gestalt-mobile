@@ -12,6 +12,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import type { ToastQueue } from '../feedback/toast-queue.js';
   import { themes, type ThemeId } from '../theme/theme-registry.js';
   import HostStatus from './HostStatus.svelte';
+  import StartupSettings from './StartupSettings.svelte';
   import { startHostStatusPolling } from './host-status-polling.js';
 
   let {
@@ -112,11 +113,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       }}>Close</button
     >
   </header>
+  {#if opened && toastQueue}
+    <div class="configuration-notifications">
+      <ToastViewport queue={toastQueue} inline />
+    </div>
+  {/if}
   <div class="configuration-content">
     <div class="configuration-sections">
-      {#if opened && toastQueue}
-        <ToastViewport queue={toastQueue} inline />
-      {/if}
       <HostStatus {snapshot} {stale} {failed} />
       <section class="settings" aria-labelledby="configuration-settings-title">
         <h3 id="configuration-settings-title">Settings</h3>
@@ -131,6 +134,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             {/each}
           </select>
         </label>
+        <StartupSettings active={opened} {toastQueue} />
       </section>
     </div>
   </div>
@@ -162,6 +166,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .configuration-heading,
   .configuration-sections {
     padding-block: var(--configuration-padding);
+  }
+
+  .configuration-heading,
+  .configuration-sections,
+  .configuration-notifications {
     padding-inline: max(var(--configuration-padding), env(safe-area-inset-left))
       max(var(--configuration-padding), env(safe-area-inset-right));
   }
@@ -187,6 +196,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     flex: none;
     margin-inline-start: auto;
     padding-inline: 0.875rem;
+  }
+
+  .configuration-notifications {
+    flex: none;
+    max-block-size: min(12rem, 28dvh);
+    overflow-y: auto;
   }
 
   .configuration-content {

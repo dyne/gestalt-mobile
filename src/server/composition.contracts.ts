@@ -9918,6 +9918,24 @@ describe('production composition', () => {
         ['HEAD', '/api/bootstrap', '/api/bootstrap', 'protected'],
         ['GET', '/api/configuration/host-status', '/api/configuration/host-status', 'protected'],
         ['HEAD', '/api/configuration/host-status', '/api/configuration/host-status', 'protected'],
+        [
+          'GET',
+          '/api/configuration/startup-settings',
+          '/api/configuration/startup-settings',
+          'protected',
+        ],
+        [
+          'HEAD',
+          '/api/configuration/startup-settings',
+          '/api/configuration/startup-settings',
+          'protected',
+        ],
+        [
+          'PUT',
+          '/api/configuration/startup-settings',
+          '/api/configuration/startup-settings',
+          'protected',
+        ],
         ['GET', '/api/codex/allowance', '/api/codex/allowance', 'protected'],
         ['HEAD', '/api/codex/allowance', '/api/codex/allowance', 'protected'],
         ['GET', '/api/codex/allowance/auto-reset', '/api/codex/allowance/auto-reset', 'protected'],
@@ -10202,11 +10220,80 @@ describe('production composition', () => {
           expect(response.json()).toMatchObject({
             storage: { data: { path: dirname(databasePath) } },
           });
+          const settings = await app.inject('/api/configuration/startup-settings');
+          expect(settings.statusCode).toBe(200);
+          expect(settings.json()).toEqual({
+            effectiveRoot: root,
+            savedRoot: null,
+            cwdOverride: null,
+            effectiveDataDir: dirname(databasePath),
+          });
         } finally {
           await app.close();
         }
       },
     );
+
+    it('saves the next workspace while the current session retains its live writer', async () => {
+      const fixture = await mkdtemp(join(tmpdir(), 'gestalt-startup-settings-'));
+      ownTemporaryPaths(fixture);
+      const root = join(fixture, 'current');
+      const workspace = join(root, 'workspace');
+      const next = join(fixture, 'future');
+      const dataDir = join(fixture, 'data');
+      await mkdir(workspace, { recursive: true });
+      await mkdir(next);
+      const handles: LiveServerHandle[] = [];
+      const app = await composeAuthorizedApp({
+        root,
+        dataDir,
+        homeDirectory: join(fixture, 'home'),
+        startupConfig: { cwdOverride: root, initialDefaults: { cwd: root } },
+        relyingParty,
+        installedCodexVersion: 'codex-cli 0.144.3',
+        startAppServers: true,
+        launchAppServer: liveAppServer(handles),
+        profiles: {
+          list: async () => [],
+          require: async () => ({ name: 'default', state: 'ok', status: 'ready' }),
+        },
+      });
+      try {
+        const sessionId = await createComposedSession(app);
+        const sessionUrl = `/api/sessions/${sessionId}`;
+        const before = (await app.inject(sessionUrl)).json();
+        const saved = await app.inject({
+          method: 'PUT',
+          url: '/api/configuration/startup-settings',
+          payload: { workspaceRoot: next },
+        });
+        expect(saved.statusCode).toBe(200);
+        expect(saved.json()).toEqual({
+          effectiveRoot: root,
+          savedRoot: next,
+          cwdOverride: root,
+          effectiveDataDir: dataDir,
+        });
+        expect((await app.inject(sessionUrl)).json()).toMatchObject({
+          id: sessionId,
+          workspacePath: workspace,
+          threadId: before.threadId,
+        });
+        const turn = await app.inject({
+          method: 'POST',
+          url: `${sessionUrl}/turns`,
+          payload: { text: 'Synthetic turn after saving startup settings' },
+        });
+        expect(turn.statusCode).toBe(202);
+        const writer = handles.find((candidate) => candidate.calls.includes('thread/start'));
+        expect(writer?.calls).toContain('turn/start');
+        expect(
+          handles.filter((candidate) => candidate.calls.includes('thread/start')),
+        ).toHaveLength(1);
+      } finally {
+        await app.close();
+      }
+    });
 
     it('shares one authorization owner across independently composed relay databases and closes handles independently', async () => {
       const rootOne = await mkdtemp(join(tmpdir(), 'gestalt-mobile-root-'));

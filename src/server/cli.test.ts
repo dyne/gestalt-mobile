@@ -23,6 +23,7 @@ import {
 } from './cli.js';
 import { composeRelayApp } from './composition.js';
 import { createRelyingPartyConfig } from './config.js';
+import { saveOriginWorkspaceRoot } from './platform/persistence/origin-host-config.js';
 import { deviceNickname } from './features/auth/domain/device-nickname.js';
 import {
   authorizationSessionId,
@@ -460,6 +461,30 @@ describe('runCli', () => {
       expect.objectContaining({ root: join(home, 'other'), relayPort: 4051 }),
     );
     expect(await readFile(path, 'utf8')).toBe(saved);
+
+    const nextRoot = join(home, 'next projects');
+    await mkdir(nextRoot);
+    await saveOriginWorkspaceRoot(home, nextRoot);
+    await expect(runCli({ ...dependencies, args: [] })).resolves.toBe(0);
+    expect(compose).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        root: nextRoot,
+        startupConfig: expect.objectContaining({ cwdOverride: undefined }),
+        relyingParty: createRelyingPartyConfig(publicOrigin),
+        pwaIcon: expect.objectContaining({ contentType: 'image/svg+xml' }),
+      }),
+    );
+    await expect(runCli({ ...dependencies, args: ['--cwd', 'projects'] })).resolves.toBe(0);
+    expect(compose).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        root: workspace,
+        startupConfig: expect.objectContaining({ cwdOverride: workspace }),
+      }),
+    );
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({
+      ...JSON.parse(saved),
+      cwd: nextRoot,
+    });
   });
 
   it('closes the composed app when listening fails', async () => {

@@ -5,8 +5,12 @@
  */
 
 import { z } from 'zod';
-import { CliUsageError, type OriginSettings, type RelayConfig } from '../../config.js';
-import { initializeHostConfigFile, readHostConfigFile } from './host-config-file.js';
+import { CliUsageError, type OriginSettings } from '../../config.js';
+import {
+  initializeHostConfigFile,
+  readHostConfigFile,
+  updateHostConfigFile,
+} from './host-config-file.js';
 
 const originSettings = z.strictObject({
   origin: z.string().min(1).optional(),
@@ -27,12 +31,20 @@ export async function readOriginHostConfig(home: string): Promise<OriginSettings
   }
 }
 
-export async function initializeOriginHostConfig(home: string, config: RelayConfig): Promise<void> {
-  await initializeHostConfigFile(home, 'origin', {
-    origin: config.relyingParty.publicOrigin,
-    host: config.host,
-    port: config.port,
-    cwd: config.root,
-    icon: config.iconPath,
-  } satisfies OriginSettings);
+export async function initializeOriginHostConfig(
+  home: string,
+  settings: OriginSettings,
+): Promise<void> {
+  await initializeHostConfigFile(home, 'origin', settings);
+}
+
+export async function saveOriginWorkspaceRoot(
+  home: string,
+  cwd: string,
+  initialDefaults?: OriginSettings,
+): Promise<void> {
+  await updateHostConfigFile(home, 'origin', (settings) => ({
+    ...(settings === undefined ? initialDefaults : originSettings.parse(settings)),
+    cwd,
+  }));
 }

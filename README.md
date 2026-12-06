@@ -38,6 +38,25 @@ checked (for example, with an older manager). The check does not acquire a
 session browser lease or use its saved profile. This is a startup observation,
 not a continuous browser health monitor.
 
+### Configuration
+
+Open **Menu → Configuration** in the header after signing in. **Host status**
+reports the relay host's storage and load. Storage shows the GiB available to
+the Mobile account, total filesystem GiB, and the percentage free. When relay
+data and the active workspace are on the same filesystem, Mobile shows one
+storage reading. It refreshes every 15 seconds while Configuration and the
+browser tab are visible. Load averages are the operating system's 1-, 5-, and
+15-minute readings. The logical CPU count gives context for those readings.
+
+In **Settings**, **Appearance** applies immediately in this browser. The
+workspace **Current** value is the root used by the running relay. To change
+the default for a future launch, enter an absolute directory path on the
+relay host and choose **Save**. Mobile shows **Saved for next start** when the
+saved root differs from **Current**. Saving keeps this relay and its sessions
+running. An explicit `--cwd` takes precedence for that launch. Start without
+`--cwd` to use the saved default. **Copy** beside **Data directory** copies
+the full path in use by the running relay.
+
 Use `--icon <path>` to replace the installed PWA application icon with a local
 SVG or PNG. Relative paths resolve from the directory where Mobile is started:
 
@@ -318,22 +337,22 @@ checks with `npm run format:check`, `npm run license:check`, `npm run check`,
 
 ## Command-line options
 
-| Option                            | Default              | Purpose                                                            |
-| --------------------------------- | -------------------- | ------------------------------------------------------------------ |
-| `--cwd <path>`                    | Current directory    | Root containing selectable workspaces                              |
-| `--host <address>`                | `127.0.0.1`          | HTTP listen address                                                |
-| `--port <number>`                 | `3000`               | HTTP listen port, from 1 through 65535                             |
-| `--public-origin <origin>`        | Loopback Vite origin | Exact browser origin for passkeys, required for non-loopback hosts |
-| `--preview-origin <origin>`       | Disabled             | Separate HTTPS hostname for passkey-protected web previews         |
-| `--preview-gateway-port <number>` | `8080`               | Loopback listener for the preview site's reverse proxy             |
-| `--preview-target-port <number>`  | `5173`               | Port of the loopback app server used by web previews               |
-| `--disable-passkey-auth`          | Off                  | Disable passkey access control and serve every client directly     |
-| `--data-dir <path>`               | XDG state directory  | Directory containing `relay.sqlite`                                |
-| `--icon <path>`                   | Gestalt icons        | SVG or PNG used when installing the PWA                            |
-| `--skills <profile>`              |                      | Apply a saved global profile to every session                      |
-| `--skills list`                   |                      | List global profiles without starting the server                   |
-| `--help`                          |                      | Print usage without starting the application                       |
-| `--version`                       |                      | Print the installed package version                                |
+| Option                            | Default                         | Purpose                                                            |
+| --------------------------------- | ------------------------------- | ------------------------------------------------------------------ |
+| `--cwd <path>`                    | Saved root or current directory | Root containing selectable workspaces                              |
+| `--host <address>`                | `127.0.0.1`                     | HTTP listen address                                                |
+| `--port <number>`                 | `3000`                          | HTTP listen port, from 1 through 65535                             |
+| `--public-origin <origin>`        | Loopback Vite origin            | Exact browser origin for passkeys, required for non-loopback hosts |
+| `--preview-origin <origin>`       | Disabled                        | Separate HTTPS hostname for passkey-protected web previews         |
+| `--preview-gateway-port <number>` | `8080`                          | Loopback listener for the preview site's reverse proxy             |
+| `--preview-target-port <number>`  | `5173`                          | Port of the loopback app server used by web previews               |
+| `--disable-passkey-auth`          | Off                             | Disable passkey access control and serve every client directly     |
+| `--data-dir <path>`               | XDG state directory             | Directory containing `relay.sqlite`                                |
+| `--icon <path>`                   | Gestalt icons                   | SVG or PNG used when installing the PWA                            |
+| `--skills <profile>`              |                                 | Apply a saved global profile to every session                      |
+| `--skills list`                   |                                 | List global profiles without starting the server                   |
+| `--help`                          |                                 | Print usage without starting the application                       |
+| `--version`                       |                                 | Print the installed package version                                |
 
 After the first successful startup, Mobile creates
 `~/.codex-gestalt/gestalt-mobile/origin.json` with its public origin, listen host
@@ -342,9 +361,9 @@ are `origin`, `host`, `port`, `cwd`, and `icon`. Mobile saves workspace and icon
 paths as absolute paths.
 
 Later starts use the file as defaults. Explicit command-line options take
-precedence for that launch. Mobile keeps an existing file in place, so edit it
-to change the saved defaults for future starts. Keep the file owned and writable
-only by the Mobile account.
+precedence for that launch. Use **Configuration** to save the workspace root
+for future starts. The other keys can be edited directly in the file. Keep the
+file owned and writable only by the Mobile account.
 
 `--cwd` may be relative to the directory where the command is invoked. The
 resolved directory is the selectable root of the workspace tree. The Sessions

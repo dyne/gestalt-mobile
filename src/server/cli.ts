@@ -44,7 +44,7 @@ export const usage = `Usage: gestalt-mobile [options]
        gestalt-mobile reset-passkeys --public-origin <origin> --confirm
 
 Options:
-  --cwd <path>       Workspace root (default: current directory)
+  --cwd <path>       Workspace root (default: saved root or current directory)
   --host <address>   Listen address (default: 127.0.0.1)
   --port <number>    Listen port (default: 3000)
   --public-origin <origin> Exact HTTPS browser origin for passkeys (localhost may use HTTP)
@@ -471,8 +471,16 @@ export async function runCli(dependencies: CliDependencies = {}): Promise<number
   }
   const installedCodexVersion = await (dependencies.probeCodexVersion ?? probeCodexVersion)();
   const mobileVersion = await packageVersion(moduleUrl);
+  const initialDefaults = {
+    origin: config.relyingParty.publicOrigin,
+    host: config.host,
+    port: config.port,
+    cwd: config.root,
+    icon: config.iconPath,
+  };
   const app = await (dependencies.compose ?? composeRelayApp)({
     root: config.root,
+    startupConfig: { cwdOverride: config.cwdOverride, initialDefaults },
     dataDir: config.dataDir,
     testRunnerEnabled: config.testRunnerEnabled,
     relyingParty: config.relyingParty,
@@ -506,7 +514,7 @@ export async function runCli(dependencies: CliDependencies = {}): Promise<number
     address = await app.listen({ host: config.host, port: config.port });
     if (config.preview)
       await initializePreviewHostConfig(home, config.relyingParty.publicOrigin, config.preview);
-    await initializeOriginHostConfig(home, config);
+    await initializeOriginHostConfig(home, initialDefaults);
   } catch (error) {
     await app.close();
     throw error;
