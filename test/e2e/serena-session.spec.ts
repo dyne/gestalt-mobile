@@ -52,6 +52,7 @@ for (const viewport of [
               { id: 'xerj', label: 'xerj', version: '1.0.0-rc.87' },
               { id: 'codex', label: 'Codex CLI', version: '0.160.0' },
               { id: 'serena', label: 'Serena', version: '1.7.0' },
+              { id: 'playwright', label: 'Playwright MCP', version: null },
               { id: 'uv', label: 'uv', version: '0.11.12' },
               { id: 'serena-python', label: 'Serena Python', version: null },
             ],
@@ -69,9 +70,10 @@ for (const viewport of [
       await expect(versions).toContainText('Serena');
       await expect(versions).not.toContainText(/xerj/i);
       await expect(versions).toContainText('1.7.0');
-      await expect(versions).toContainText('0.11.12');
-      const unavailable = versions.locator('dd[title="Version unavailable"]');
-      await expect(unavailable).toHaveText('Unavailable');
+      await expect(versions).not.toContainText(/Serena Python|Context Mode|0\.11\.12/);
+      await expect(versions.getByText('Playwright MCP').locator('..').locator('dd')).toHaveText(
+        'Not found',
+      );
       expect(
         await page
           .locator('#configuration-panel')

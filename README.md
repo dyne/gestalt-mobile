@@ -617,7 +617,7 @@ dismissed with its keyboard-accessible close button.
 
 When started with `gestalt mobile`, choose **Upgrade** in the header configuration
 menu and confirm **Upgrade and restart**. Mobile schedules the manager's detached
-`gestalt update-restart` worker, which runs the normal `gestalt update` flow and
+`gestalt update-restart mobile` worker, which updates the Mobile package and
 restarts Mobile with its saved launch options after a successful update. Running
 session processes are interrupted during the restart; saved sessions remain.
 The page waits for the new server instance and reloads automatically.

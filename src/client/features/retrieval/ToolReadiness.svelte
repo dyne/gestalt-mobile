@@ -40,10 +40,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   const summary = $derived(state === 'ready' ? 'Ready on observed source' : readinessLabel(state));
 </script>
 
-<section aria-labelledby="retrieval-readiness-title" aria-busy={loading} class="tool-readiness">
-  <h2 id="retrieval-readiness-title">Repository tools</h2>
+<section aria-label="Repository tools" aria-busy={loading} class="tool-readiness">
   <details>
-    <summary aria-label={`Repository tool readiness: ${summary}`}>{summary}</summary>
+    <summary>{state === 'unknown' ? 'Repository tools' : `Repository tools · ${summary}`}</summary>
     <div class="readiness-details">
       {#if connections.length}
         <dl>
@@ -120,20 +119,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <style>
   .tool-readiness {
-    margin-block-start: 0.75rem;
-    padding-block-start: 0.75rem;
+    margin-block-start: 0.375rem;
+    padding-block-start: 0.375rem;
     border-block-start: 1px solid var(--theme-border);
     font-size: 0.75rem;
   }
-  h2 {
-    margin: 0 0 0.4rem;
-    color: var(--theme-text-muted);
-    font-size: inherit;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
   summary {
+    color: var(--theme-text-muted);
+    font: 600 0.8125rem / 1.35 var(--theme-font-body);
     cursor: pointer;
     overflow-wrap: anywhere;
   }

@@ -177,7 +177,7 @@ main {
     calc(100vw - 1.5rem - env(safe-area-inset-right) - env(safe-area-inset-left))
   );
   max-block-size: calc(100dvh - 4.625rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  padding: 1rem;
+  padding: 0.75rem;
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
