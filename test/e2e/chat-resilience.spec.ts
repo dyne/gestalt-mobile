@@ -62,6 +62,74 @@ async function waitForSettledScroll(page: Page): Promise<void> {
   );
 }
 
+test('the first prompt remains at the bottom after refreshing a turn with queued input', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await mockAuthenticatedStatus(page);
+  const fixture = new ChatRelayFixture(page);
+  await fixture.install([
+    {
+      id: 'new-session',
+      state: 'ready',
+      threadId: 'new-thread',
+      workspaceId: 'workspace',
+      workspacePath: '/workspace',
+      profile: 'default',
+      activeTurnId: null,
+    },
+  ]);
+  fixture.snapshot('new-session', chatSnapshot());
+  fixture.deferTurn('new-session').resolve({
+    kind: 'fulfill',
+    status: 201,
+    body: { activeTurnId: 'first-turn' },
+  });
+  await page.route('**/api/sessions/new-session/turns/first-turn/queue', (route) =>
+    route.fulfill({ json: { activeTurnId: 'first-turn' } }),
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  const prompt = page.getByRole('textbox', { name: 'Prompt' });
+  await prompt.fill('Review the workspace');
+  await page.getByRole('button', { name: 'Send prompt' }).click();
+  await expect(prompt).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Choose prompt action' })).toBeVisible();
+  await prompt.fill('Focus on the tests');
+  await page.getByRole('button', { name: 'Choose prompt action' }).click();
+  await page.getByRole('button', { name: 'Queue message' }).click();
+  await expect(prompt).toHaveValue('');
+
+  fixture.snapshot(
+    'new-session',
+    chatSnapshot({
+      items: [
+        { id: 'first', kind: 'user', text: 'Review the workspace', turnId: 'first-turn' },
+        { id: 'next', kind: 'user', text: 'Focus on the tests', turnId: 'first-turn' },
+        {
+          id: 'answer',
+          kind: 'agent',
+          text: Array.from({ length: 50 }, (_, i) => `Workspace review paragraph ${i + 1}.`).join(
+            '\n\n',
+          ),
+          phase: 'final_answer',
+          turnId: 'first-turn',
+        },
+      ],
+    }),
+  );
+  await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await expect(page.getByText(/Workspace review paragraph 1\./)).toBeAttached();
+  const transcript = page.getByRole('list', { name: 'Chat messages' });
+  await expect(transcript.getByText('Focus on the tests', { exact: true })).toHaveCount(1);
+  const oldest = transcript.locator(':scope > li').last();
+  await expect(oldest).toContainText('Review the workspace');
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect(oldest).toBeInViewport();
+});
+
 async function centerEvidence(page: Page, target: Locator): Promise<void> {
   await target.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'auto' }));
   await waitForSettledScroll(page);

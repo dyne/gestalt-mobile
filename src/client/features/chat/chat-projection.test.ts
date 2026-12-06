@@ -317,6 +317,64 @@ describe('chat projection', () => {
     expect(next.messages.map((item) => item.id)).toEqual(['item:u1', 'item:a1', 'prompt:op']);
     expect(next.prompts[0]?.state).toBe('submitting');
   });
+  it.each([true, false])(
+    'keeps the first prompt and a queued follow-up in the same turn (operation IDs: %s)',
+    (withOperationIds) => {
+      const first = promotePrompt(
+        queuePrompt(createChatProjection('new'), 'first', 'First prompt', 1_000),
+        'first',
+        'shared-turn',
+      );
+      const queued = promotePrompt(
+        queuePrompt(first, 'follow-up', 'Follow-up prompt', 2_000),
+        'follow-up',
+        'shared-turn',
+      );
+      const userItem = (id: string, text: string, operationId: string, occurredAt: number) => ({
+        id,
+        kind: 'user',
+        text,
+        turnId: 'shared-turn',
+        occurredAt,
+        ...(withOperationIds ? { operationId } : {}),
+      });
+      const reconciled = acceptSnapshot(queued, {
+        ...snapshot(),
+        activeTurnId: 'shared-turn',
+        items: [
+          userItem('user-1', 'First prompt', 'first', 1_000),
+          userItem('user-2', 'Follow-up prompt', 'follow-up', 2_000),
+        ],
+      });
+      expect(reconciled.messages.map(({ id, text }) => [id, text])).toEqual([
+        ['prompt:first', 'First prompt'],
+        ['prompt:follow-up', 'Follow-up prompt'],
+      ]);
+      expect(reconciled.prompts.map(({ state }) => state)).toEqual(['canonical', 'canonical']);
+    },
+  );
+  it('keeps an accepted prompt when history only contains a different operation on its turn', () => {
+    const first = promotePrompt(
+      queuePrompt(createChatProjection('new'), 'first', 'First prompt', 1_000),
+      'first',
+      'shared-turn',
+    );
+    const reconciled = acceptSnapshot(first, {
+      ...snapshot(),
+      items: [
+        {
+          id: 'later',
+          kind: 'user',
+          text: 'Prompt from another client',
+          turnId: 'shared-turn',
+          operationId: 'other-client',
+          occurredAt: 2_000,
+        },
+      ],
+    });
+    expect(reconciled.messages.map(({ id }) => id)).toEqual(['prompt:first', 'item:later']);
+    expect(reconciled.prompts[0]?.state).toBe('accepted');
+  });
   it('places an unmatched prior message before the first canonical anchor', () => {
     const cached = hydrateCache('s', {
       cursor: 0,

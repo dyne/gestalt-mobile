@@ -92,7 +92,10 @@ function toChatItem(
   return [item].flatMap<ChatItem>((item) => {
     const id = typeof item.id === 'string' ? item.id : null;
     if (!id) return [];
-    switch (item.type) {
+    // Codex provides thread items, while the Kimi reader already normalizes
+    // transcript roles and tool names.
+    switch (item.type ?? item.kind) {
+      case 'user':
       case 'userMessage': {
         if (
           typeof item.clientId === 'string' &&
@@ -114,7 +117,9 @@ function toChatItem(
               .filter((part) => part.type === 'text' && typeof part.text === 'string')
               .map((part) => part.text)
               .join('\n')
-          : '';
+          : item.type === undefined && typeof item.text === 'string'
+            ? item.text
+            : '';
         return text
           ? [
               {
@@ -128,6 +133,7 @@ function toChatItem(
             ]
           : [];
       }
+      case 'agent':
       case 'agentMessage':
         return typeof item.text === 'string'
           ? [
@@ -220,20 +226,23 @@ function toChatItem(
             ]
           : [];
       }
+      case 'tool':
       case 'mcpToolCall':
-      case 'dynamicToolCall':
-        return typeof item.tool === 'string' && typeof item.status === 'string'
+      case 'dynamicToolCall': {
+        const name = item.type === undefined ? item.name : item.tool;
+        return typeof name === 'string' && typeof item.status === 'string'
           ? [
               {
                 id,
                 kind: 'tool',
-                name: item.tool,
+                name,
                 status: item.status,
                 ...owner,
                 ...(timestamp !== undefined ? { occurredAt: timestamp } : {}),
               },
             ]
           : [];
+      }
       default:
         return [];
     }
@@ -242,7 +251,8 @@ function toChatItem(
 
 function occurredAt(item: Record<string, unknown>, turn: HistoryTurn): number | undefined {
   const seconds =
-    item.type === 'agentMessage' && item.phase === 'final_answer'
+    (item.type === 'agentMessage' || (!item.type && item.kind === 'agent')) &&
+    item.phase === 'final_answer'
       ? (turn.completedAt ?? turn.startedAt)
       : turn.startedAt;
   return typeof seconds === 'number' ? seconds * 1_000 : undefined;
