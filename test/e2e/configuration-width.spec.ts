@@ -9,6 +9,7 @@ import { mockAuthenticatedStatus } from './auth-fixture.js';
 import { ChatRelayFixture } from './chat-relay-fixture.js';
 import { chatSnapshot } from './chat-snapshot-fixture.js';
 import { hostStatusRoute, hostStatusSample, mockHostStatus } from './host-status-fixture.js';
+import { mockStartupSettings, startupSettingsSample } from './startup-settings-fixture.js';
 
 test('opens Configuration only from Menu and restores focus after Escape or Close', async ({
   page,
@@ -16,6 +17,7 @@ test('opens Configuration only from Menu and restores focus after Escape or Clos
   await page.setViewportSize({ width: 390, height: 844 });
   await mockAuthenticatedStatus(page);
   await mockHostStatus(page);
+  await mockStartupSettings(page);
   await page.route('**/api/bootstrap', (route) =>
     route.fulfill({ json: { workspaces: [], profiles: [], sessions: [] } }),
   );
@@ -75,6 +77,7 @@ for (const { width, height, fontScale } of [
     await page.setViewportSize({ width, height });
     await mockAuthenticatedStatus(page);
     await mockHostStatus(page);
+    await mockStartupSettings(page);
     await new ChatRelayFixture(page).install([]);
     await page.goto('/');
     await page.locator('html').evaluate((element, scale) => {
@@ -135,6 +138,49 @@ for (const { width, height, fontScale } of [
     );
     await settings.getByLabel('Appearance').scrollIntoViewIfNeeded();
     await expect(settings.getByLabel('Appearance')).toBeInViewport();
+    const current = settings.getByText(startupSettingsSample.effectiveRoot, { exact: true });
+    const pending = settings.getByText(startupSettingsSample.savedRoot, { exact: true });
+    const override = settings.getByText(/This launch uses/);
+    const data = settings.getByText(startupSettingsSample.effectiveDataDir, { exact: true });
+    await expect(current).toBeVisible();
+    const settingsStart =
+      fontScale === 200
+        ? settings.getByText('Current', { exact: true })
+        : settings.getByRole('heading', { name: 'Workspace root' });
+    await settingsStart.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    for (const reading of [current, pending]) await expect(reading).toBeInViewport({ ratio: 1 });
+    if (fontScale === 100) await expect(override).toBeInViewport({ ratio: 1 });
+    await page.screenshot({
+      path: testInfo.outputPath(`startup-settings-${width}x${height}-font${fontScale}.png`),
+    });
+    if (fontScale === 200) {
+      await override.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      await expect(override).toBeInViewport({ ratio: 1 });
+      await page.screenshot({
+        path: testInfo.outputPath('startup-settings-390x844-font200-override.png'),
+      });
+    }
+    await data.scrollIntoViewIfNeeded();
+    await expect(data).toBeInViewport();
+    await expect(settings.getByRole('button', { name: 'Copy data directory' })).toBeInViewport();
+    for (const path of [current, pending, data]) {
+      expect(
+        await path.evaluate((element) => {
+          const container = element.closest('dd, p')!;
+          return container.scrollWidth <= container.clientWidth;
+        }),
+      ).toBe(true);
+    }
+    const textarea = settings.getByRole('textbox', { name: 'Startup default' });
+    await expect(textarea).toHaveValue(startupSettingsSample.savedRoot);
+    expect(await textarea.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+      true,
+    );
+    if (fontScale === 200) {
+      await page.screenshot({
+        path: testInfo.outputPath('startup-settings-390x844-font200-scrolled.png'),
+      });
+    }
     await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
   });
 }
@@ -145,6 +191,7 @@ test('Configuration contains keyboard focus and preserves active chat, scroll an
   await page.setViewportSize({ width: 390, height: 844 });
   await mockAuthenticatedStatus(page);
   await mockHostStatus(page);
+  await mockStartupSettings(page);
   const fixture = new ChatRelayFixture(page);
   await fixture.install([
     {
@@ -181,13 +228,19 @@ test('Configuration contains keyboard focus and preserves active chat, scroll an
   const dialog = page.getByRole('dialog', { name: 'Configuration' });
   const close = dialog.getByRole('button', { name: 'Close', exact: true });
   const appearance = dialog.getByRole('combobox', { name: 'Appearance' });
+  const copy = dialog.getByRole('button', { name: 'Copy data directory' });
+  await expect(copy).toBeVisible();
   await expect(close).toBeFocused();
   await page.keyboard.press('Shift+Tab');
-  await expect(appearance).toBeFocused();
+  await expect(copy).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(close).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(appearance).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('textbox', { name: 'Startup default' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(copy).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(close).toBeFocused();
   const primary = page.getByRole('navigation', { name: 'Primary' });
@@ -231,6 +284,7 @@ test('Configuration scrolls Settings within a short viewport and keeps Close vis
   await page.setViewportSize({ width: 390, height: 300 });
   await mockAuthenticatedStatus(page);
   await mockHostStatus(page);
+  await mockStartupSettings(page);
   await new ChatRelayFixture(page).install([]);
   await page.goto('/');
   await page.locator('html').evaluate((element) => {
@@ -255,6 +309,7 @@ test('Configuration keeps the past sample and one shared notification during an 
   page,
 }) => {
   await mockAuthenticatedStatus(page);
+  await mockStartupSettings(page);
   await new ChatRelayFixture(page).install([]);
   await page.clock.install();
   let requests = 0;

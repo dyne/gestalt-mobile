@@ -28,13 +28,18 @@ function safelyCopy(text: string, legacyCopy: (value: string) => boolean): boole
 
 function copyWithSelection(text: string): boolean {
   if (typeof document === 'undefined' || !document.body) return false;
+  const active = document.activeElement;
+  const container = active?.closest('dialog[open]') ?? document.body;
   const field = document.createElement('textarea');
   field.value = text;
   field.setAttribute('readonly', '');
   field.style.cssText = 'position:fixed;opacity:0';
-  document.body.append(field);
-  field.select();
-  const copied = document.execCommand('copy');
-  field.remove();
-  return copied;
+  container.append(field);
+  try {
+    field.select();
+    return document.execCommand('copy');
+  } finally {
+    field.remove();
+    if (active instanceof HTMLElement) active.focus({ preventScroll: true });
+  }
 }

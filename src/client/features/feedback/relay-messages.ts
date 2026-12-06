@@ -35,6 +35,12 @@ const relayMessages = {
   RELAY_UNAVAILABLE: 'The relay is unavailable. Check the connection and try again.',
   HOST_STATUS_READ_FAILED:
     'Host readings could not be refreshed. Retrying while Configuration is open.',
+  STARTUP_SETTINGS_UNAVAILABLE: 'Startup settings could not be loaded. Try reloading them.',
+  INVALID_WORKSPACE_ROOT:
+    'Enter an absolute directory path the relay can read, then try saving again.',
+  STARTUP_SETTINGS_SAVE_FAILED: 'The workspace default could not be saved. Try again.',
+  DATA_DIRECTORY_COPY_FAILED:
+    'The data directory could not be copied. Check clipboard access or select the path to copy it.',
   SESSION_HISTORY_UNAVAILABLE:
     'Session history is unavailable. Check the relay connection and try opening the session again.',
   SESSION_HISTORY_READ_FAILED:

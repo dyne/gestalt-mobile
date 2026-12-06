@@ -132,6 +132,7 @@ describe('parseConfig', () => {
         rpName: 'Gestalt Mobile',
       },
       root: resolve('/caller/work'),
+      cwdOverride: resolve('/caller/work'),
       dataDir: './state',
       iconPath: resolve('/caller/subdirectory/brand.png'),
     });
