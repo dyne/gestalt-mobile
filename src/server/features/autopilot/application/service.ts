@@ -1987,7 +1987,10 @@ export class AutopilotCoordinator {
       this.evaluate(sessionId);
       return;
     }
-    if (disposition === 'reconcile') {
+    if (
+      disposition === 'reconcile' ||
+      (prior.supervision?.wakeCause?.condition === 'deadline' && activity.root.state === 'idle')
+    ) {
       this.evaluate(sessionId);
       return;
     }
@@ -2153,6 +2156,7 @@ export class AutopilotCoordinator {
           wakeCause:
             !next.requestedEnabled ||
             !prior.requestedEnabled ||
+            next.planIdentity !== prior.planIdentity ||
             (next.supervision.waitLease &&
               next.supervision.waitLease.id !== prior.supervision.waitLease?.id)
               ? null
@@ -2719,9 +2723,10 @@ export class AutopilotCoordinator {
   }
 
   private requiresRootBoundary(state: AutopilotSession, plan: SupervisedPlan): boolean {
-    // Host tests are root-owned. Preserve that ownership across wake, backoff
-    // and restart until the next root turn is accepted and consumes wakeCause.
-    if (state.supervision?.wakeCause?.runId) return true;
+    // Host-test wakes and proactive deadlines belong to the supervisor. Keep
+    // that ownership until the next root turn is accepted and consumes wakeCause.
+    const wake = state.supervision?.wakeCause;
+    if (wake?.runId || wake?.condition === 'deadline') return true;
     if (state.providerRetry?.resumeRoot) return true;
     // Completed milestone reports do not complete terminal review or its fixes.
     // Keep their continuation at root; a settled last executor cannot own it.
