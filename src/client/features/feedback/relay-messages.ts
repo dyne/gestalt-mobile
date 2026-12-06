@@ -33,6 +33,8 @@ const relayMessages = {
   INVALID_FILE_PREVIEW: 'This file reference is invalid. Check its path and try again.',
 
   RELAY_UNAVAILABLE: 'The relay is unavailable. Check the connection and try again.',
+  HOST_STATUS_READ_FAILED:
+    'Host readings could not be refreshed. Retrying while Configuration is open.',
   SESSION_HISTORY_UNAVAILABLE:
     'Session history is unavailable. Check the relay connection and try opening the session again.',
   SESSION_HISTORY_READ_FAILED:

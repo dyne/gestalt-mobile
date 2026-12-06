@@ -5,19 +5,73 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  import type { HostStatusSnapshot } from '../../../shared/contracts/host-status.js';
+  import ToastViewport from '../feedback/ToastViewport.svelte';
+  import { relayFeedback } from '../feedback/relay-messages.js';
+  import type { ToastQueue } from '../feedback/toast-queue.js';
   import { themes, type ThemeId } from '../theme/theme-registry.js';
+  import HostStatus from './HostStatus.svelte';
+  import { startHostStatusPolling } from './host-status-polling.js';
 
   let {
     theme,
     onthemechange,
     onclose,
-  }: { theme: ThemeId; onthemechange: (theme: ThemeId) => void; onclose: () => void } = $props();
+    toastQueue,
+  }: {
+    theme: ThemeId;
+    onthemechange: (theme: ThemeId) => void;
+    onclose: () => void;
+    toastQueue?: ToastQueue;
+  } = $props();
 
   let dialog: HTMLDialogElement;
+  let polling: (() => void) | undefined;
+  let opened = $state(false);
+  let snapshot = $state.raw<HostStatusSnapshot | null>(null);
+  let stale = $state(false);
+  let failed = $state(false);
 
   export function open(): void {
+    if (dialog.open) return;
     dialog.showModal();
+    opened = true;
+    polling = startHostStatusPolling({
+      document,
+      onsnapshot(reading) {
+        snapshot = reading;
+        stale = false;
+        failed = false;
+      },
+      onerror(error) {
+        if (!failed)
+          toastQueue?.enqueue({
+            kind: 'error',
+            ...relayFeedback(error, 'HOST_STATUS_READ_FAILED'),
+          });
+        failed = true;
+        stale = true;
+      },
+      onpause() {
+        stale = true;
+      },
+    });
   }
+
+  function stopReading(): void {
+    polling?.();
+    polling = undefined;
+  }
+
+  function closed(): void {
+    if (dialog.open) return;
+    stopReading();
+    opened = false;
+    onclose();
+  }
+
+  onDestroy(stopReading);
 
   function containTab(event: KeyboardEvent): void {
     if (event.key !== 'Tab') return;
@@ -45,14 +99,25 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   class="configuration-dialog"
   aria-labelledby="configuration-title"
   onkeydown={containTab}
-  {onclose}
+  oncancel={stopReading}
+  onclose={closed}
 >
   <header class="configuration-heading">
     <h2 id="configuration-title">Configuration</h2>
-    <button type="button" onclick={() => dialog.close()}>Close</button>
+    <button
+      type="button"
+      onclick={() => {
+        stopReading();
+        dialog.close();
+      }}>Close</button
+    >
   </header>
   <div class="configuration-content">
     <div class="configuration-sections">
+      {#if opened && toastQueue}
+        <ToastViewport queue={toastQueue} inline />
+      {/if}
+      <HostStatus {snapshot} {stale} {failed} />
       <section class="settings" aria-labelledby="configuration-settings-title">
         <h3 id="configuration-settings-title">Settings</h3>
         <label class="appearance-control">
@@ -73,7 +138,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <style>
   .configuration-dialog {
-    --configuration-padding: 1.25rem;
+    --configuration-padding: min(1.25rem, 5vw);
     box-sizing: border-box;
     inline-size: min(38rem, calc(100% - 2rem));
     max-block-size: calc(100dvh - 2rem);
@@ -133,6 +198,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .settings h3 {
     margin: 0 0 0.75rem;
     font: 600 1.125rem / 1.3 var(--theme-font-display);
+  }
+
+  .settings {
+    margin-block-start: 1.25rem;
+    padding-block-start: 1rem;
+    border-block-start: 1px solid var(--theme-divider);
   }
 
   .appearance-control {

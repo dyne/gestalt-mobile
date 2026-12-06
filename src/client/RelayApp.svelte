@@ -196,6 +196,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   });
   let componentVersions = $state.raw<ComponentVersion[]>([]);
   let headerMenuOpen = $state(false);
+  let configurationOpen = $state(false);
   let retrievalStatus = $state.raw<SessionRetrievalReadiness | null>(null);
   let readinessLoading = $state(false);
   let readinessAbort: AbortController | undefined;
@@ -2506,6 +2507,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         {readinessLoading}
         onreadinessrefresh={() => void refreshToolReadiness()}
         onmenuchange={(open) => (headerMenuOpen = open)}
+        onconfigurationchange={(open) => (configurationOpen = open)}
+        configurationToastQueue={toastQueue}
         contextualActions={headerActions}
         {passkeyAuthEnabled}
         {onlock}
@@ -2549,7 +2552,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     {/if}
     <!-- At phone widths the viewport becomes part of the document flow, so a
          readable notification never covers the header or an active control. -->
-    {#if !planOverlayOpen}<ToastViewport queue={toastQueue} />{/if}
+    {#if !planOverlayOpen && !configurationOpen}<ToastViewport queue={toastQueue} />{/if}
     {#if devicesOpen && passkeyAuthEnabled}
       <AuthorizedDevicesView
         client={deviceClient}

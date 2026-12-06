@@ -15,6 +15,8 @@ import { debuglog } from 'node:util';
 
 import { SqliteTransportDiagnostics } from './platform/persistence/sqlite-transport-diagnostics.js';
 import { buildApp } from './app.js';
+import { createHostStatusReader } from './features/configuration/get-host-status/use-case.js';
+import { nodeHostMetrics } from './platform/host-status/node-host-metrics.js';
 import { ManagedUpgrade } from './platform/maintenance/managed-upgrade.js';
 import { PreviewService } from './features/previews/application/service.js';
 import { readPreviewHostConfig } from './platform/previews/host-config.js';
@@ -2857,6 +2859,10 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     const transportDiagnostics = new SqliteTransportDiagnostics(database);
     app = await buildApp({
       transportDiagnostic: (id, event) => transportDiagnostics.record(id, event),
+      hostStatus: createHostStatusReader(
+        { data: resolve(dirname(databasePath)), workspace: root },
+        nodeHostMetrics,
+      ),
       upgrade: new ManagedUpgrade(options.root),
       preview: preview?.routes,
       ...(authorization

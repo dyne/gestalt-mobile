@@ -11,6 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import type { ComponentVersion } from '../../shared/contracts/component-version.js';
   import type { HeaderAction } from '../features/sessions/header-actions.js';
   import ConfigurationDialog from '../features/configuration/ConfigurationDialog.svelte';
+  import type { ToastQueue } from '../features/feedback/toast-queue.js';
   import type { ThemeId } from '../features/theme/theme-registry.js';
 
   let {
@@ -25,6 +26,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     readinessLoading = false,
     onreadinessrefresh = () => {},
     onmenuchange = () => {},
+    onconfigurationchange = () => {},
+    configurationToastQueue,
     contextualActions = [],
     onthemechange,
     onlock = () => {},
@@ -50,6 +53,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     readinessLoading?: boolean;
     onreadinessrefresh?: () => void;
     onmenuchange?: (open: boolean) => void;
+    onconfigurationchange?: (open: boolean) => void;
+    configurationToastQueue?: ToastQueue;
     contextualActions?: readonly HeaderAction[];
     onthemechange: (theme: ThemeId) => void;
     onlock?: () => void;
@@ -85,6 +90,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   function openConfiguration(): void {
     headerMenu?.hidePopover?.();
     configurationDialog.open();
+    onconfigurationchange(true);
   }
 
   function openClosedTmp(): void {
@@ -323,7 +329,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   bind:this={configurationDialog}
   {theme}
   {onthemechange}
-  onclose={() => menuTrigger?.focus({ preventScroll: true })}
+  toastQueue={configurationToastQueue}
+  onclose={() => {
+    onconfigurationchange(false);
+    menuTrigger?.focus({ preventScroll: true });
+  }}
 />
 
 <dialog
