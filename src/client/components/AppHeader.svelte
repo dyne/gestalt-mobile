@@ -55,7 +55,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     ondevices?: (trigger: HTMLButtonElement) => void;
     onnotifications?: () => void;
     onscratchpad?: () => void;
-    oncleantmp?: () => Promise<void>;
+    oncleantmp?: (includeClosedSessions?: boolean) => Promise<void>;
     cleanTmpPending?: boolean;
     onquit?: () => Promise<void>;
     onupgrade?: () => Promise<void>;
@@ -77,8 +77,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let upgradeCancel = $state<HTMLButtonElement | null>(null);
   let upgradePending = $state(false);
 
-  async function cleanTmp(): Promise<void> {
-    await oncleantmp();
+  let closedTmpDialog = $state<HTMLDialogElement | null>(null);
+  let closedTmpCancel = $state<HTMLButtonElement | null>(null);
+
+  function openClosedTmp(): void {
+    closedTmpDialog?.showModal();
+    queueMicrotask(() => closedTmpCancel?.focus());
+  }
+
+  async function cleanTmp(includeClosedSessions = false): Promise<void> {
+    if (closedTmpDialog?.open) closedTmpDialog.close();
+    await oncleantmp(includeClosedSessions);
     // A completed notification must be visible outside the native top layer.
     // Preserve the user's focus if they already left the menu while cleaning.
     if (configurationPanel?.hidePopover && configurationPanel.matches(':popover-open')) {
@@ -283,6 +292,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       aria-describedby={cleanTmpPending ? 'clean-tmp-status' : undefined}
       onclick={() => void cleanTmp()}><Icon name="clean" />Clean TMP</button
     >
+    <button
+      type="button"
+      popovertarget="configuration-panel"
+      popovertargetaction="hide"
+      disabled={cleanTmpPending || upgradePending || quitPending}
+      onclick={openClosedTmp}><Icon name="clean" />Clear Closed Session Files</button
+    >
     {#if cleanTmpPending}<p id="clean-tmp-status" role="status">Cleaning temporary files…</p>{/if}
     <button
       type="button"
@@ -301,6 +317,26 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     >
   </div>
 </div>
+
+<dialog
+  bind:this={closedTmpDialog}
+  aria-labelledby="closed-tmp-title"
+  aria-describedby="closed-tmp-description"
+  onclose={restoreMenuFocus}
+>
+  <h2 id="closed-tmp-title">Clear temporary files from closed sessions?</h2>
+  <p id="closed-tmp-description">
+    This deletes temporary files from sessions whose runtimes have stopped, including temporary
+    checkouts and uncommitted changes stored there. Saved chats and files outside those temporary
+    folders are kept.
+  </p>
+  <div class="dialog-actions">
+    <button bind:this={closedTmpCancel} type="button" onclick={() => closedTmpDialog?.close()}>
+      Cancel
+    </button>
+    <button type="button" onclick={() => void cleanTmp(true)}>Delete Temporary Files</button>
+  </div>
+</dialog>
 
 <dialog
   bind:this={quitDialog}

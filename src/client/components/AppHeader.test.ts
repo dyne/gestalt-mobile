@@ -62,9 +62,10 @@ describe('AppHeader', () => {
     render(AppHeader, { theme: 'dyne-org', onthemechange: () => {}, oncleantmp });
     const menu = within(document.getElementById('configuration-panel')!);
     const action = menu.getByRole('button', { name: /^Clean TMP$/, hidden: true });
-    expect(action.nextElementSibling?.textContent).toBe('Upgrade');
+    const upgrade = menu.getByRole('button', { name: 'Upgrade', hidden: true });
+    expect(action.compareDocumentPosition(upgrade) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await fireEvent.click(action);
-    expect(oncleantmp).toHaveBeenCalledOnce();
+    expect(oncleantmp).toHaveBeenCalledExactlyOnceWith(false);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -84,7 +85,7 @@ describe('AppHeader', () => {
     );
     action.click();
     expect(oncleantmp).not.toHaveBeenCalled();
-    for (const name of ['Upgrade', 'Quit'])
+    for (const name of ['Clear Closed Session Files', 'Upgrade', 'Quit'])
       expect((menu.getByRole('button', { name, hidden: true }) as HTMLButtonElement).disabled).toBe(
         true,
       );

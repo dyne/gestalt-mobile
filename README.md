@@ -416,7 +416,20 @@ path is resolved from the command's working directory. Without it, state is
 stored below `$XDG_STATE_HOME/gestalt-mobile/<workspace-hash>/relay.sqlite`, or
 `~/.local/state/gestalt-mobile/<workspace-hash>/relay.sqlite` when
 `XDG_STATE_HOME` is unset. A matching legacy `codex-relay` database is reused
-when present.
+when present. Each workspace reuses its database across restarts.
+
+**Clean TMP** compacts unused SQLite pages after cleaning temporary directories.
+Closing or forgetting a session schedules compaction when at least 64 MiB and
+25% of the relay database can be reclaimed. Mobile defers compaction during
+active turns. The command-line equivalent is
+`gestalt-mobile state compact --cwd <path>` to preview and
+`gestalt-mobile state compact --cwd <path> --apply` to compact. Use `--data-dir`
+for a custom state directory.
+
+**Clear Closed Session Files** in the maintenance menu can delete scratch owned
+by sessions with confirmed runtime release. Save any needed files from temporary
+checkouts first. Saved sessions can be reopened and will allocate new scratch
+as needed.
 
 Authorization is separate shared state at
 `~/.codex-gestalt/gestalt-mobile/auth.sqlite` (under the selected home). Its

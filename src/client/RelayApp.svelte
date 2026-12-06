@@ -842,11 +842,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
 
   let cleanTmpPending = $state(false);
-  async function cleanTmp(): Promise<void> {
+  async function cleanTmp(includeClosedSessions = false): Promise<void> {
     if (cleanTmpPending) return;
     cleanTmpPending = true;
     try {
-      toastQueue.enqueue(cleanTmpFeedback(await relay.cleanTmp()));
+      toastQueue.enqueue(
+        cleanTmpFeedback(
+          await relay.cleanTmp(includeClosedSessions ? { includeClosedSessions } : {}),
+        ),
+      );
     } catch (error) {
       reportRelayError(error, 'TMP_CLEANUP_UNAVAILABLE');
     } finally {

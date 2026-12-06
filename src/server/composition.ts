@@ -5,7 +5,6 @@
  */
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { FilesystemSessionDefaults } from './platform/persistence/filesystem-session-defaults.js';
@@ -83,7 +82,8 @@ import { FilesystemWorkspaceForget } from './platform/scratch/filesystem-workspa
 import { SqliteEventJournal } from './platform/persistence/sqlite-event-journal.js';
 import { SqlitePendingInteractionStore } from './platform/persistence/sqlite-pending-interaction-store.js';
 import { SqliteIdempotencyStore } from './platform/persistence/sqlite-idempotency-store.js';
-import { legacyRelayStatePath, relayStatePath } from './platform/persistence/state-path.js';
+import { resolveStateDatabasePath } from './platform/persistence/state-path.js';
+import { RelayDatabaseMaintenance } from './platform/persistence/relay-database-compaction.js';
 import { SessionEventBus } from './platform/events/session-event-bus.js';
 import {
   checkoutBranch,
@@ -312,6 +312,15 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     throw error;
   }
   const sessions = new SqliteSessionRepository(database, new SqliteWorkspaceLifecycle(database));
+  const relayMaintenance = new RelayDatabaseMaintenance(databasePath, () =>
+    sessions
+      .list()
+      .some(
+        ({ state, activeTurnId }) =>
+          Boolean(activeTurnId) || ['starting', 'recovering', 'turnActive'].includes(state),
+      ),
+  );
+  const runtimeReleases = new SqliteRuntimeReleaseStore(database);
   const forgetOperations = new SqliteForgetOperationStore(database);
   // Only sessions found while opening the relay database belong to a previous
   // process. A listen hook can run after a new session has already started in
@@ -1975,7 +1984,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           return { ...report.requested, model, assertCurrent };
         },
         sessionScratch,
-        new SqliteRuntimeReleaseStore(database),
+        runtimeReleases,
       )
     : null;
   runtime?.onServerResponseSettled((sessionId, requestId, outcome) => {
@@ -2045,6 +2054,16 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     knownWorkspacePaths: async () => [root, ...sessions.knownWorkspacePaths()],
     additionalWorkspacePaths: () => workspaces.knownWorkspacePaths(),
     storage: scratchCleanup,
+    canCleanClosedSession: ({ id, workspacePath }) => {
+      const session = sessions.find(id);
+      return Boolean(
+        session?.workspacePath === workspacePath &&
+        session.desiredState === 'stopped' &&
+        (session.state === 'stopped' || session.state === 'released') &&
+        !forgetOperations.find(id) &&
+        runtimeReleases.confirmed(session),
+      );
+    },
   });
   const forgetSessions = new ForgetSession({
     operations: forgetOperations,
@@ -2076,6 +2095,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         () => sessions.list(),
       ),
     changed: (operation) => {
+      if (operation.phase === 'completed') relayMaintenance.schedule();
       if (sessions.find(operation.sessionId))
         events.publish(
           journal.append(
@@ -2483,6 +2503,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     await playwright.waitForRelease(id);
     const current = sessions.find(id);
     if (current?.desiredState === 'stopped' && ['stopped', 'released'].includes(current.state)) {
+      relayMaintenance.schedule();
       orgPlanLaunches.releaseSession(id);
       takeoverStore.releaseSession(id);
       if (replacingWorkspaceSessions.size) {
@@ -3174,7 +3195,12 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           publishInteractionResolved(sessionId, requestId, occurredAt, outcome);
         },
       },
-      tmpCleanup: cleanTmp,
+      tmpCleanup: {
+        execute: async (options) => {
+          const result = await cleanTmp.execute(options);
+          return { ...result, compaction: await relayMaintenance.compact() };
+        },
+      },
       sessionEvents: {
         exists: (id) => sessions.find(id) !== null,
         replay: (id, after) => {
@@ -3409,6 +3435,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     await preview?.publication.close();
   });
   app.addHook('onClose', async () => {
+    await relayMaintenance.close();
     await hostTests?.close();
     await forgetSessions.drain();
     for (const [sessionId, timer] of capacityRecoveryTimers) {
@@ -3446,13 +3473,6 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     authorization?.close();
   });
   return app;
-}
-
-function resolveStateDatabasePath(root: string, stateHome: string): string {
-  const currentPath = relayStatePath(root, stateHome);
-  if (existsSync(currentPath)) return currentPath;
-  const legacyPath = legacyRelayStatePath(root, stateHome);
-  return existsSync(legacyPath) ? legacyPath : currentPath;
 }
 
 function checkpointFailureResponse(

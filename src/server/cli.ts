@@ -28,7 +28,8 @@ import {
   exportControlPlaneTrace,
   formatControlPlaneTrace,
 } from './features/control-plane-trace/export-trace.js';
-import { relayStatePath } from './platform/persistence/state-path.js';
+import { compactRelayDatabase } from './platform/persistence/relay-database-compaction.js';
+import { relayStatePath, resolveStateDatabasePath } from './platform/persistence/state-path.js';
 import {
   initializeOriginHostConfig,
   readOriginHostConfig,
@@ -39,6 +40,7 @@ const runFile = promisify(execFile);
 
 export const usage = `Usage: gestalt-mobile [options]
        gestalt-mobile trace <session-id> [--json] [--cwd <path>] [--data-dir <path>]
+       gestalt-mobile state compact [--cwd <path>] [--data-dir <path>] [--apply]
        gestalt-mobile reset-passkeys --public-origin <origin> --confirm
 
 Options:
@@ -199,6 +201,7 @@ function parseInvocation(
   | { command: 'help' }
   | { command: 'version' }
   | { command: 'list' }
+  | { command: 'compact'; root: string; dataDir?: string; apply: boolean }
   | { command: 'reset-passkeys'; rpId: string }
   | {
       command: 'trace';
@@ -220,6 +223,29 @@ function parseInvocation(
     )
       throw new CliUsageError('Passkey reset requires --public-origin <origin> and --confirm');
     return { command: 'reset-passkeys', rpId: createRelyingPartyConfig(origin).rpId };
+  }
+  if (args[0] === 'state') {
+    if (args[1] !== 'compact') throw new CliUsageError('Expected state compact');
+    let root = cwd;
+    let dataDir: string | undefined;
+    let apply = false;
+    const seen = new Set<string>();
+    for (let index = 2; index < args.length; index += 1) {
+      const option = args[index]!;
+      if (seen.has(option)) throw new CliUsageError(`Duplicate option: ${option}`);
+      seen.add(option);
+      if (option === '--apply') {
+        apply = true;
+        continue;
+      }
+      if (option !== '--cwd' && option !== '--data-dir')
+        throw new CliUsageError(`Unknown state compact option: ${option}`);
+      const value = args[++index];
+      if (!value || value.startsWith('--')) throw new CliUsageError(`Missing value for ${option}`);
+      if (option === '--cwd') root = resolve(cwd, value);
+      else dataDir = resolve(cwd, value);
+    }
+    return { command: 'compact', root, dataDir, apply };
   }
   if (args[0] === 'trace') {
     const sessionId = args[1];
@@ -355,6 +381,27 @@ export async function runCli(dependencies: CliDependencies = {}): Promise<number
       );
       return 1;
     }
+  }
+  if (invocation.command === 'compact') {
+    const stateHome =
+      (dependencies.environment ?? process.env).XDG_STATE_HOME ?? resolve(home, '.local/state');
+    const file = invocation.dataDir
+      ? resolve(invocation.dataDir, 'relay.sqlite')
+      : resolveStateDatabasePath(invocation.root, stateHome);
+    const result = await compactRelayDatabase(file, { apply: invocation.apply });
+    const mib = (result.bytes / 1048576).toFixed(2);
+    const message = {
+      preview: `Approximately ${mib} MiB reclaimable. Use --apply to compact.`,
+      compacted: `Reclaimed ${mib} MiB.`,
+      unchanged: 'No unused space to reclaim.',
+      missing: 'No relay database for this workspace.',
+      busy: 'Database busy. Retry when Mobile is idle.',
+      lowSpace: 'Insufficient free disk space for SQLite compaction.',
+      unavailable: 'Could not compact or inspect the relay database.',
+    }[result.status];
+    const failed = ['busy', 'lowSpace', 'unavailable'].includes(result.status);
+    (failed ? stderr : stdout).write(`Relay database: ${message}\n`);
+    return failed ? 1 : 0;
   }
   if (invocation.command === 'trace') {
     const stateHome =

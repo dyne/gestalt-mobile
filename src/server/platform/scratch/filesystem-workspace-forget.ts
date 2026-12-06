@@ -63,13 +63,10 @@ export class FilesystemWorkspaceForget {
         undefined,
         true,
       );
-      const counts = await cleanup.cleanWorkspace(
-        workspace,
-        knownSessions,
-        undefined,
+      const counts = await cleanup.cleanWorkspace(workspace, knownSessions, {
         authorized,
-        session.id,
-      );
+        authorizedSessionId: session.id,
+      });
       if (counts.skipped || counts.failed) {
         if (counts.failedFolders?.length)
           cleanupFolders = counts.failedFolders.map(({ relativePath }) => relativePath);

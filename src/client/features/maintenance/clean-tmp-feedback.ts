@@ -12,7 +12,7 @@ const count = (value: number, noun: string): string => `${value} ${noun}${value 
 
 /** Workspace categories overlap; protected folders are already part of skipped. */
 export function cleanTmpFeedback(result: CleanTmpResult): ToastInput {
-  const { folders, workspaces, reasons, failedFolders } = result;
+  const { folders, workspaces, reasons, failedFolders, compaction } = result;
   const partial = result.status === 'partial';
   const parts: string[] = [];
   if (partial) parts.push('Cleanup incomplete.');
@@ -38,6 +38,19 @@ export function cleanTmpFeedback(result: CleanTmpResult): ToastInput {
   if (reasons.unavailable > workspaces.unavailable) {
     // Discovery failures do not establish a workspace or folder count.
     parts.push('Some locations could not be checked.');
+  }
+  if (compaction?.status === 'compacted') {
+    const size =
+      compaction.bytes >= 1048576
+        ? `${(compaction.bytes / 1048576).toFixed(1)} MiB`
+        : `${Math.ceil(compaction.bytes / 1024)} KiB`;
+    parts.push(`Reclaimed ${size} from the session database.`);
+  } else if (compaction?.status === 'busy') {
+    parts.push('The session database is busy. Try Clean TMP again when sessions are idle.');
+  } else if (compaction?.status === 'lowSpace') {
+    parts.push('Free more disk space before compacting the session database.');
+  } else if (compaction?.status === 'unavailable') {
+    parts.push('Could not compact the session database.');
   }
   if (partial) parts.push('Try Clean TMP again.');
   // Do not deduplicate by a fixed code: a later run can have different counts.

@@ -110,12 +110,10 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
       }
     }
     const ownerId = mobileScratchOwnerId(session.id);
-    const counts = await this.cleanWorkspace(
-      session.workspacePath,
-      protectedSessions,
-      ownerId,
+    const counts = await this.cleanWorkspace(session.workspacePath, protectedSessions, {
+      onlyOwnerId: ownerId,
       authorized,
-    );
+    });
     const borrowed = counts.leasedMobileSessions;
     if (
       counts.failed ||
@@ -141,10 +139,19 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
   async cleanWorkspace(
     workspacePath: string,
     protectedSessions: () => readonly ScratchSessionOwner[],
-    onlyOwnerId?: string,
-    authorized?: () => boolean,
-    authorizedSessionId?: string,
-    inherited?: InheritedContainment,
+    {
+      onlyOwnerId,
+      authorized,
+      authorizedSessionId,
+      inherited,
+      canCleanClosedSession,
+    }: {
+      onlyOwnerId?: string;
+      authorized?: () => boolean;
+      authorizedSessionId?: string;
+      inherited?: InheritedContainment;
+      canCleanClosedSession?: (owner: ScratchSessionOwner) => boolean;
+    } = {},
   ) {
     await this.canonicalWorkspace(workspacePath);
     const counts = {
@@ -201,15 +208,26 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
         containment = await claimScratchContainment(directory, ownerId, inherited);
         release = await claimOwnerFence(directory);
         const marker = await readManagedScratchOwner(directory, workspacePath, ownerId);
-        await this.assertProtection(
-          directory,
-          join(container, ownerId),
-          marker,
-          protectedSessions,
-          authorized,
-          onlyOwnerId ??
-            (authorizedSessionId ? mobileScratchOwnerId(authorizedSessionId) : undefined),
-        );
+        const closedSession = { id: marker.sessionId, workspacePath };
+        const releaseAuthority =
+          marker.ownerKind === 'mobile-session' && canCleanClosedSession?.(closedSession)
+            ? () => canCleanClosedSession(closedSession)
+            : undefined;
+        const mayRemove = authorized ?? releaseAuthority;
+        const authorizedOwner = releaseAuthority
+          ? ownerId
+          : (onlyOwnerId ??
+            (authorizedSessionId ? mobileScratchOwnerId(authorizedSessionId) : undefined));
+        const assertProtection = () =>
+          this.assertProtection(
+            directory,
+            join(container, ownerId),
+            marker,
+            protectedSessions,
+            mayRemove,
+            authorizedOwner,
+          );
+        await assertProtection();
         if ((await readdir(directory)).includes('.association-lock')) reject('busy');
         const leases = await readManagedScratchLeases(directory, marker);
         if (leases.some((lease) => lease.state !== 'released' || lease.consumers.length !== 0)) {
@@ -248,15 +266,7 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
         if (marker.runtime) {
           const present = await validateRuntime(marker, marker.runtime, { allowRetiring: true });
           if (present) {
-            await this.assertProtection(
-              directory,
-              join(container, ownerId),
-              marker,
-              protectedSessions,
-              authorized,
-              onlyOwnerId ??
-                (authorizedSessionId ? mobileScratchOwnerId(authorizedSessionId) : undefined),
-            );
+            await assertProtection();
             readOnlyRuntimeDirectories = await this.validatePayload(marker.runtime.directory);
           }
         }
@@ -267,15 +277,7 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
           // Reserve the random destination exclusively; never replace a collision.
           await mkdir(retired, { mode: 0o700 });
           try {
-            await this.assertProtection(
-              directory,
-              join(container, ownerId),
-              marker,
-              protectedSessions,
-              authorized,
-              onlyOwnerId ??
-                (authorizedSessionId ? mobileScratchOwnerId(authorizedSessionId) : undefined),
-            );
+            await assertProtection();
           } catch (error) {
             await rmdir(retired);
             throw error;
@@ -289,15 +291,7 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
         }
         await privateDirectory(directory, false);
         await containment.revalidate();
-        await this.assertProtection(
-          directory,
-          join(container, ownerId),
-          marker,
-          protectedSessions,
-          authorized,
-          onlyOwnerId ??
-            (authorizedSessionId ? mobileScratchOwnerId(authorizedSessionId) : undefined),
-        );
+        await assertProtection();
         await prepareReadOnlyDirectories(directory, readOnlyDirectories);
         // Keep authority metadata until disposable payload has been removed. A failed
         // payload deletion is retryable; an interrupted metadata retirement is unknown.
@@ -411,14 +405,11 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
         const workspace = directory.toString();
         if (Buffer.isBuffer(directory) && !Buffer.from(workspace).equals(directory))
           reject('unrecognized');
-        const counts = await this.cleanWorkspace(
-          workspace,
-          protectedSessions,
-          undefined,
+        const counts = await this.cleanWorkspace(workspace, protectedSessions, {
           authorized,
           authorizedSessionId,
           inherited,
-        );
+        });
         if (counts.skipped || counts.failed) reject('unrecognized');
         const container = join(workspace, 'tmp', 'sessions');
         try {
@@ -499,7 +490,7 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
       );
     };
     for (const session of protectedSessions()) {
-      // Only this exact targeted owner's authorized Forget may exclude itself.
+      // Only explicit authority for this exact owner can exclude its saved session.
       if (
         authorized &&
         marker.ownerId === authorizedOwnerId &&
@@ -527,6 +518,7 @@ export class FilesystemScratchCleanup implements ScratchCleanupStorage {
           reject('protected');
       }
     }
+    if (authorized && !authorized()) reject('protected');
   }
 
   private async validatePayload(root: string) {

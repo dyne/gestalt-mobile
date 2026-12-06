@@ -5,6 +5,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 export function relayStatePath(root: string, stateHome: string): string {
   return statePath(root, stateHome, 'gestalt-mobile');
@@ -12,6 +13,13 @@ export function relayStatePath(root: string, stateHome: string): string {
 
 export function legacyRelayStatePath(root: string, stateHome: string): string {
   return statePath(root, stateHome, 'codex-relay');
+}
+
+export function resolveStateDatabasePath(root: string, stateHome: string): string {
+  const currentPath = relayStatePath(root, stateHome);
+  if (existsSync(currentPath)) return currentPath;
+  const legacyPath = legacyRelayStatePath(root, stateHome);
+  return existsSync(legacyPath) ? legacyPath : currentPath;
 }
 
 function statePath(root: string, stateHome: string, applicationName: string): string {

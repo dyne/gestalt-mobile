@@ -178,7 +178,11 @@ The launcher implements CLI allocation before cleanup may recognize CLI owners.
 
 Mobile's durable roster is its authority, covering running, open and saved/
 reopenable sessions even without a runtime, browser connection or active turn.
-Stop/release keeps scratch. Forget first stops and releases owned work before
+Stop/release keeps scratch. The explicit **Clear Closed Session Files** action
+can retire a closed session's scratch while preserving its roster and history,
+when the saved thread has a durable runtime-release receipt and the same
+ownership, containment and lease checks succeed. Reopening allocates fresh
+scratch if needed. Forget first stops and releases owned work before
 targeted cleanup and durable roster retirement. When other saved sessions share
 the workspace, Forget removes the forgotten session's verified owner directory
 and runtime payload. An outstanding borrower keeps that owner's scratch until
@@ -201,8 +205,10 @@ fails visibly and can be retried; it never repairs an unmarked collision.
 
 Cleanup takes an absent fence before validating the marker, every lease, and
 filesystem provenance. It then reads the durable roster again under that claim.
-Every roster state protects its owner, including old stopped/released entries;
-history outside that roster does not. Multiple instances sharing the durable
+Normal Clean TMP protects every roster state, including stopped/released
+entries. The explicit closed-session action rechecks the exact owner's release
+authority under the same fences. History outside the roster does not protect
+scratch. Multiple instances sharing the durable
 repository observe committed roster changes before lazy runtime restoration.
 Workspace locators are backfilled and retained after roster deletion, alongside
 the existing canonical workspace catalog. Locators grant no deletion authority.
