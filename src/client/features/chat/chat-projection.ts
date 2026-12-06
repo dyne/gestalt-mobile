@@ -216,35 +216,49 @@ function upsertActivity(
       )
     : [...activities, activity];
 }
+function matchSnapshotPrompts(items: readonly ChatItem[], prompts: readonly ProjectedPrompt[]) {
+  const matched = new Map<string, ProjectedPrompt>();
+  const outstanding = new Map(prompts.map((prompt) => [prompt.operationId, prompt]));
+  const users = items.filter((item) => item.kind === 'user' && typeof item.text === 'string');
+  for (const item of users) {
+    if (typeof item.operationId !== 'string') continue;
+    const prompt = outstanding.get(item.operationId);
+    if (!prompt) continue;
+    matched.set(item.id, prompt);
+    outstanding.delete(prompt.operationId);
+  }
+  // Steering input can share a turn with the initial prompt. Turn identity
+  // narrows text matches but cannot identify an individual prompt.
+  const withoutOperation = users.filter((item) => typeof item.operationId !== 'string');
+  const samePrompt = (prompt: ProjectedPrompt, item: ChatItem) =>
+    prompt.text === item.text && (!prompt.turnId || !item.turnId || prompt.turnId === item.turnId);
+  for (const item of withoutOperation) {
+    if (!outstanding.size) break;
+    const candidates = [...outstanding.values()].filter((prompt) => samePrompt(prompt, item));
+    if (candidates.length !== 1) continue;
+    const prompt = candidates[0]!;
+    if (withoutOperation.some((other) => other !== item && samePrompt(prompt, other))) continue;
+    matched.set(item.id, prompt);
+    outstanding.delete(prompt.operationId);
+  }
+  return matched;
+}
+
 function mergeMessages(
   items: readonly ChatItem[],
   prompts: readonly ProjectedPrompt[],
   previous: readonly ChatMessage[],
+  matchedPrompts: ReadonlyMap<string, ProjectedPrompt>,
 ): ChatMessage[] {
   const old = new Map(previous.map((message) => [message.id, message]));
   const previousIndex = new Map(previous.map((message, index) => [message.id, index]));
-  const unmatched = new Set(
-    prompts.filter((prompt) => prompt.state !== 'canonical').map((prompt) => prompt.operationId),
-  );
   const retained = new Set<string>();
   const canonical = items.flatMap((item) => {
     const message = messageFromItem(item);
     if (!message) return [];
     if (item.kind === 'user') {
-      const direct = prompts.find(
-        (prompt) =>
-          (typeof item.operationId === 'string' && item.operationId === prompt.operationId) ||
-          (typeof item.turnId === 'string' && item.turnId === prompt.turnId),
-      );
-      const fallback =
-        !direct &&
-        prompts.filter((prompt) => prompt.state !== 'canonical' && prompt.text === item.text)
-          .length === 1
-          ? prompts.find((prompt) => prompt.state !== 'canonical' && prompt.text === item.text)
-          : undefined;
-      const prompt = direct ?? fallback;
+      const prompt = matchedPrompts.get(item.id);
       if (prompt) {
-        unmatched.delete(prompt.operationId);
         const existing = old.get(prompt.key);
         const reconciled = {
           ...message,
@@ -300,7 +314,7 @@ function mergeMessages(
     return [message];
   });
   const optimistic = prompts
-    .filter((prompt) => unmatched.has(prompt.operationId))
+    .filter((prompt) => prompt.state !== 'canonical')
     .map(
       (prompt) =>
         old.get(prompt.key) ?? {
@@ -487,22 +501,11 @@ export function acceptSnapshot(current: ChatProjection, snapshot: ChatSnapshot):
   // current projection and only drain events buffered while the request was in flight.
   if (snapshot.baseSequence < current.cursor)
     return replayBuffered({ ...current, snapshotting: false });
-  const canonicalUsers = snapshot.items.filter((item) => item.kind === 'user');
-  const prompts = current.prompts.map((prompt) => {
-    const correlated = canonicalUsers.some(
-      (item) =>
-        (typeof item.turnId === 'string' && item.turnId === prompt.turnId) ||
-        (typeof item.operationId === 'string' && item.operationId === prompt.operationId),
-    );
-    const sameText = canonicalUsers.filter((item) => item.text === prompt.text);
-    // Text is only a safe fallback when it identifies a single outstanding prompt and item.
-    const unambiguousFallback =
-      !prompt.turnId &&
-      sameText.length === 1 &&
-      current.prompts.filter((item) => item.state !== 'canonical' && item.text === prompt.text)
-        .length === 1;
-    return correlated || unambiguousFallback ? { ...prompt, state: 'canonical' as const } : prompt;
-  });
+  const matchedPrompts = matchSnapshotPrompts(snapshot.items, current.prompts);
+  const confirmedPrompts = new Set(matchedPrompts.values());
+  const prompts = current.prompts.map((prompt) =>
+    confirmedPrompts.has(prompt) ? { ...prompt, state: 'canonical' as const } : prompt,
+  );
   const canonicalInteractions = snapshot.interactions.map(interaction);
   const priorById = new Map(current.interactions.map((item) => [item.requestId, item]));
   const interactions = unique(
@@ -579,7 +582,9 @@ export function acceptSnapshot(current: ChatProjection, snapshot: ChatSnapshot):
     ),
     prompts,
     messages: unique(
-      mergeMessages(items, prompts, current.messages).concat(auditItems.map(auditMessage)),
+      mergeMessages(items, prompts, current.messages, matchedPrompts).concat(
+        auditItems.map(auditMessage),
+      ),
     ).sort(
       (left, right) =>
         (left.occurredAt ?? Number.MAX_SAFE_INTEGER) -

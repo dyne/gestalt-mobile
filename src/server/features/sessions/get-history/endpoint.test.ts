@@ -116,6 +116,33 @@ describe('GET /api/sessions/:id/history', () => {
     });
     await app.close();
   });
+  it('returns the first prompt from a saved Kimi transcript', async () => {
+    const app = fastify();
+    const items = [
+      { id: 'first', kind: 'user', text: 'First prompt' },
+      { id: 'tool', kind: 'tool', name: 'read_file', status: 'unknown' },
+      { id: 'answer', kind: 'agent', text: 'First answer', phase: 'final_answer' },
+    ];
+    registerGetHistory(app, {
+      find: () => ({ id: 's', provider: 'kimi' }) as never,
+      read: async () => ({
+        turns: [{ items, startedAt: null, completedAt: null }],
+        activeTurnId: null,
+      }),
+      currentSequence: () => 1,
+    });
+    try {
+      const response = await app.inject('/api/sessions/s/history');
+      expect(response.statusCode).toBe(200);
+      const expected = items.map((item) => ({ ...item, turnId: 'history-turn-0' }));
+      expect(response.json()).toMatchObject({
+        items: expected,
+        turns: [{ id: 'history-turn-0', items: expected }],
+      });
+    } finally {
+      await app.close();
+    }
+  });
 
   it('restores only redacted durable autopilot audit records from the journal', async () => {
     const app = fastify();
