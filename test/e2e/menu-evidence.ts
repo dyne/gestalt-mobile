@@ -47,6 +47,7 @@ export async function captureMenuTarget(
     const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
     return {
       rect: box.toJSON(),
+      compactDesktop: matchMedia('(min-width: 48rem) and (pointer: fine)').matches,
       clip,
       containers,
       clipped: Math.max(
@@ -78,7 +79,7 @@ export async function captureMenuTarget(
   expect(geometry.panelFits, JSON.stringify(geometry)).toBe(true);
   if (options.control) {
     expect(geometry.rect.width).toBeGreaterThanOrEqual(44);
-    expect(geometry.rect.height).toBeGreaterThanOrEqual(44);
+    expect(geometry.rect.height).toBeGreaterThanOrEqual(geometry.compactDesktop ? 30 : 44);
   }
   if (options.focused) {
     expect(geometry.focus).toBe(true);

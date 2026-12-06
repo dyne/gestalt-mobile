@@ -37,7 +37,7 @@ afterEach(cleanup);
 
 describe('AppHeader', () => {
   it.each(['working', 'ready', 'unavailable', 'unverified'] as const)(
-    'shows Playwright version and %s readiness alongside components',
+    'shows just the Playwright version for %s readiness',
     (status) => {
       render(AppHeader, {
         theme: 'dyne-org',
@@ -54,9 +54,7 @@ describe('AppHeader', () => {
       });
       const versions = screen.getByRole('region', { name: 'Versions', hidden: true });
       const row = within(versions).getByText('Playwright MCP').nextElementSibling!;
-      expect(row.textContent).toContain('0.0.85');
-      expect(row.textContent).toContain(status[0].toUpperCase() + status.slice(1));
-      expect(row.textContent).toContain('Browser session has not been tested.');
+      expect(row.textContent).toBe('0.0.85');
     },
   );
   it('places Clean TMP before Upgrade without a confirmation dialog', async () => {
@@ -111,7 +109,7 @@ describe('AppHeader', () => {
     render(AppHeader, { theme: 'dyne-org', onthemechange: () => {}, onupgrade });
     const menu = document.getElementById('configuration-panel')!;
     await fireEvent.click(within(menu).getByRole('button', { name: 'Upgrade', hidden: true }));
-    const dialog = screen.getByRole('dialog', { name: 'Upgrade Gestalt?' });
+    const dialog = screen.getByRole('dialog', { name: 'Upgrade Gestalt Mobile?' });
     const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
     await Promise.resolve();
     expect(document.activeElement).toBe(cancel);
@@ -272,6 +270,7 @@ describe('AppHeader', () => {
         { id: 'context-mode', label: 'Context Mode', version: '2.9.0' },
         { id: 'codex', label: 'Codex CLI', version: 'codex-cli 0.144.3' },
         { id: 'serena', label: 'Serena', version: '1.7.0' },
+        { id: 'playwright', label: 'Playwright MCP', version: null },
         { id: 'uv', label: 'uv', version: '0.11.12' },
         { id: 'serena-python', label: 'Serena Python', version: null },
       ],
@@ -287,11 +286,9 @@ describe('AppHeader', () => {
       ['Gestalt manager', '0.1.0'],
       ['Gestalt Mobile', '0.33.0'],
       ['Gestalt Agents', '2.9.0'],
-      ['Context Mode', '2.9.0'],
-      ['Codex CLI', 'codex-cli 0.144.3'],
+      ['Codex CLI', '0.144.3'],
       ['Serena', '1.7.0'],
-      ['uv', '0.11.12'],
-      ['Serena Python', 'Unavailable'],
+      ['Playwright MCP', 'Not found'],
     ]);
   });
 

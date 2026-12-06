@@ -63,7 +63,7 @@ export class ManagedUpgrade implements UpgradePort {
     this.current = { instanceId: this.current.instanceId, phase: 'updating' };
     this.starting = this.run(
       this.environment.GESTALT_MANAGER_BIN || 'gestalt',
-      ['update-restart'],
+      ['update-restart', 'mobile'],
       {
         cwd: this.cwd,
         env: withoutSessionScratch(this.environment),

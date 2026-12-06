@@ -212,7 +212,7 @@ for (const settings of [
       const tools = page.getByRole('region', { name: 'Repository tools' });
       await tools.locator('summary').click();
       await expect(tools.locator('summary')).toHaveAccessibleName(
-        'Repository tool readiness: Ready on observed source',
+        'Repository tools · Ready on observed source',
       );
       await expect(tools).toContainText('Serena connection');
       await expect(tools).not.toContainText('XERJ');

@@ -41,8 +41,8 @@ for (const width of [390, 1280]) {
       }
     });
     await openRelay(page);
-    const dialog = page.getByRole('dialog', { name: 'Upgrade Gestalt?' });
-    await expect(dialog).toContainText('installed Serena components');
+    const dialog = page.getByRole('dialog', { name: 'Upgrade Gestalt Mobile?' });
+    await expect(dialog).toContainText('Update Gestalt Mobile and restart it');
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
     expect(starts).toBe(0);
     await page.screenshot({ path: info.outputPath('upgrade-confirmation.png') });
@@ -62,7 +62,7 @@ test('upgrade failures use the shared toast and restore the controls', async ({ 
     route.fulfill({ status: 503, json: { code: 'UPGRADE_FAILED' } }),
   );
   await openRelay(page);
-  const dialog = page.getByRole('dialog', { name: 'Upgrade Gestalt?' });
+  const dialog = page.getByRole('dialog', { name: 'Upgrade Gestalt Mobile?' });
   await dialog.getByRole('button', { name: 'Upgrade and restart' }).click();
   await expect(page.getByRole('alert')).toContainText('upgrade');
   await expect(dialog.getByRole('button', { name: 'Upgrade and restart' })).toBeEnabled();

@@ -7,7 +7,7 @@
 import { expect, test } from '@playwright/test';
 import { mockAuthenticatedStatus } from './auth-fixture.js';
 
-test('configuration stays compact and wraps long messages and paths at normal and enlarged text sizes', async ({
+test('configuration keeps version rows compact at normal and enlarged text sizes', async ({
   page,
 }, testInfo) => {
   await mockAuthenticatedStatus(page);
@@ -42,11 +42,8 @@ test('configuration stays compact and wraps long messages and paths at normal an
       const panel = page.locator('#configuration-panel');
       await expect(panel).toBeVisible();
       const playwright = panel.getByText('Playwright MCP', { exact: true });
-      await expect(playwright.locator('..')).toContainText('0.0.85');
-      await expect(playwright.locator('..')).toContainText('Working');
-      const longMessage = panel.getByText(message, { exact: true });
-      await longMessage.scrollIntoViewIfNeeded();
-      await expect(longMessage).toBeVisible();
+      await expect(playwright.locator('..').locator('dd')).toHaveText('0.0.85');
+      await expect(panel.getByText(message, { exact: true })).toHaveCount(0);
       const metrics = await panel.evaluate((element) => {
         const bounds = element.getBoundingClientRect();
         return {
@@ -55,7 +52,7 @@ test('configuration stays compact and wraps long messages and paths at normal an
           width: bounds.width,
           fits: element.scrollWidth <= element.clientWidth,
           documentFits: document.documentElement.scrollWidth <= innerWidth,
-          textFits: [...element.querySelectorAll('p, dt, dd.with-status')].every(
+          textFits: [...element.querySelectorAll('p, dt, dd')].every(
             (text) => text.scrollWidth <= text.clientWidth,
           ),
         };
@@ -72,6 +69,12 @@ test('configuration stays compact and wraps long messages and paths at normal an
         path: testInfo.outputPath(`configuration-${width}-font${fontScale}.png`),
       });
       const quit = panel.getByRole('button', { name: 'Quit', exact: true });
+      if (fontScale === 100) {
+        const height = (await quit.boundingBox())!.height;
+        if (width === 1440 && (await page.evaluate(() => matchMedia('(pointer: fine)').matches)))
+          expect(height).toBeLessThan(44);
+        else expect(height).toBeGreaterThanOrEqual(44);
+      }
       await quit.focus();
       await expect(quit).toBeInViewport();
       await page.keyboard.press('Escape');

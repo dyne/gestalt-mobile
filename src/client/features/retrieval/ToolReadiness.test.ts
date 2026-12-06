@@ -32,11 +32,11 @@ it('keeps old-server fields and connected-but-unverified states explicit', async
     'Read permissions may be unavailable',
   );
   await rerender({ status: {} as SessionRetrievalReadiness });
-  expect(document.querySelector('summary')?.textContent).toBe('Unverified');
+  expect(document.querySelector('summary')?.textContent).toBe('Repository tools');
   const next = status();
   next.connections[0].readiness!.connection.state = 'ready';
   await rerender({ status: next });
-  expect(document.querySelector('summary')?.textContent).toBe('Unverified');
+  expect(document.querySelector('summary')?.textContent).toBe('Repository tools');
   expect(screen.getByText('same-name-repository')).toBeTruthy();
   expect(document.body.textContent).not.toContain('/private/');
 });
@@ -54,7 +54,9 @@ it.each(['ready', 'unknown', 'stale', 'unavailable'] as const)(
           : state === 'unavailable'
             ? 'Degraded'
             : 'Unverified';
-    expect(summary.getAttribute('aria-label')).toBe(`Repository tool readiness: ${label}`);
+    expect(summary.textContent).toBe(
+      state === 'unknown' ? 'Repository tools' : `Repository tools · ${label}`,
+    );
     expect(document.body.textContent?.replace(/\s+/g, ' ')).toContain(
       'Compiler selection is unverified',
     );

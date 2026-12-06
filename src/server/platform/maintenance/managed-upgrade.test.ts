@@ -33,7 +33,7 @@ describe('managed upgrade', () => {
     expect(one.phase).toBe('updating');
     expect(run).toHaveBeenCalledWith(
       '/managed/bin/gestalt',
-      ['update-restart'],
+      ['update-restart', 'mobile'],
       expect.objectContaining({ cwd: '/workspace', env: environment }),
     );
     await upgrade.start();

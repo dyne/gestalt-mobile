@@ -64,6 +64,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     copyToCliAvailable?: boolean;
   } = $props();
 
+  const menuVersions = $derived(
+    componentVersions.filter(({ id }) => !['uv', 'serena-python', 'context-mode'].includes(id)),
+  );
+
   let menuTrigger = $state<HTMLButtonElement | null>(null);
   let configurationPanel = $state<HTMLDivElement | null>(null);
   let quitDialog = $state<HTMLDialogElement | null>(null);
@@ -253,29 +257,18 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       loading={readinessLoading}
       onrefresh={onreadinessrefresh}
     />{/if}
-  {#if componentVersions.length}
+  {#if menuVersions.length}
     <section class="component-versions" aria-labelledby="component-versions-title">
       <h2 id="component-versions-title">Versions</h2>
       <dl>
-        {#each componentVersions as component (component.id)}
-          <div class:with-status={component.status}>
+        {#each menuVersions as component (component.id)}
+          {@const version =
+            (component.id === 'codex'
+              ? component.version?.replace(/^codex-cli\s+/i, '')
+              : component.version) ?? (component.id === 'playwright' ? 'Not found' : 'Unavailable')}
+          <div>
             <dt>{component.label}</dt>
-            <dd
-              class:with-status={component.status}
-              title={component.detail ?? component.version ?? 'Version unavailable'}
-            >
-              {component.version ?? 'Unavailable'}
-              {#if component.status}
-                · {component.status === 'working'
-                  ? 'Working'
-                  : component.status === 'ready'
-                    ? 'Ready'
-                    : component.status === 'unavailable'
-                      ? 'Unavailable'
-                      : 'Unverified'}
-                {#if component.detail}<small>{component.detail}</small>{/if}
-              {/if}
-            </dd>
+            <dd title={version}>{version}</dd>
           </div>
         {/each}
       </dl>
@@ -343,11 +336,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   oncancel={(event) => (upgradePending ? event.preventDefault() : restoreMenuFocus())}
   onclose={restoreMenuFocus}
 >
-  <h2 id="upgrade-title">Upgrade Gestalt?</h2>
+  <h2 id="upgrade-title">Upgrade Gestalt Mobile?</h2>
   <p id="upgrade-description">
-    Update Gestalt, Agents, Mobile, context-mode, and installed Serena components, then restart
-    Mobile with its current settings. Running work will be interrupted when Mobile restarts. Saved
-    sessions are preserved, and this page will reconnect automatically.
+    Update Gestalt Mobile and restart it with its current settings. Restarting interrupts running
+    work. Saved sessions are preserved, and this page reconnects automatically.
   </p>
   {#if upgradePending}<p role="status">Updating and waiting for Mobile to reconnect…</p>{/if}
   <div class="dialog-actions">
@@ -369,7 +361,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
-    margin-block-end: 0.875rem;
+    margin-block-end: 0.375rem;
   }
   .configuration-brand h2 {
     margin: 0;
@@ -378,8 +370,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     min-inline-size: 0;
   }
   .menu-group {
-    margin-block-start: 0.75rem;
-    padding-block-start: 0.75rem;
+    margin-block-start: 0.375rem;
+    padding-block-start: 0.375rem;
     border-block-start: 1px solid var(--theme-divider);
   }
   .menu-group h3,
@@ -437,9 +429,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .maintenance-actions {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.375rem;
-    margin-block-start: 0.75rem;
-    padding-block-start: 0.75rem;
+    gap: 0.125rem;
+    margin-block-start: 0.375rem;
+    padding-block-start: 0.375rem;
     border-block-start: 1px solid var(--theme-divider);
   }
   .maintenance-actions h3,
@@ -448,14 +440,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
 
   .component-versions {
-    margin-block-start: 0.75rem;
-    padding-block-start: 0.75rem;
+    margin-block-start: 0.375rem;
+    padding-block-start: 0.375rem;
     border-block-start: 1px solid var(--theme-divider);
   }
 
   .component-versions dl {
     display: grid;
-    gap: 0.25rem;
+    gap: 0.125rem;
     margin: 0;
   }
 
@@ -486,26 +478,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     white-space: nowrap;
   }
 
-  .component-versions dd.with-status {
-    white-space: normal;
-  }
-
-  .component-versions dl > div.with-status {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .component-versions .with-status dt {
-    overflow-wrap: anywhere;
-  }
-
-  .component-versions dd small {
-    display: block;
-    max-width: 28ch;
-    font-family: var(--theme-font-body);
-    font-size: 0.75rem;
-    overflow-wrap: anywhere;
-  }
-
   .maintenance-actions button {
     display: flex;
     align-items: center;
@@ -516,6 +488,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     background: transparent;
     inline-size: 100%;
     font-size: 0.875rem;
+  }
+
+  @media (min-width: 48rem) and (pointer: fine) {
+    .menu-group button,
+    .maintenance-actions button {
+      min-block-size: 1.875rem;
+      padding-block: 0.125rem;
+    }
   }
 
   .quit-relay,

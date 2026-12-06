@@ -88,7 +88,7 @@ for (const viewport of [
       await page.getByRole('button', { name: 'Open configuration' }).click();
       const region = page.getByRole('region', { name: 'Repository tools' });
       const summary = region.locator('summary');
-      await expect(summary).toHaveAccessibleName('Repository tool readiness: Unverified');
+      await expect(summary).toHaveAccessibleName('Repository tools');
       await summary.focus();
       await page.keyboard.press('Enter');
       await expect(region.locator('details')).toHaveAttribute('open', '');
@@ -98,7 +98,7 @@ for (const viewport of [
       await expect(page.locator('#configuration-panel')).not.toContainText('/private/');
       response = observed('unavailable');
       await region.getByRole('button', { name: 'Refresh tool readiness' }).click();
-      await expect(summary).toHaveAccessibleName('Repository tool readiness: Degraded');
+      await expect(summary).toHaveAccessibleName('Repository tools · Degraded');
       await expect(region.getByText('References').locator('..')).toContainText('Degraded');
       const refresh = region.getByRole('button', { name: 'Refresh tool readiness' });
       await refresh.focus();
@@ -203,7 +203,7 @@ for (const viewport of [
           notification.payload,
           notification.occurredAt,
         );
-        await expect(summary).toHaveAccessibleName(`Repository tool readiness: ${expected}`);
+        await expect(summary).toHaveAccessibleName(`Repository tools · ${expected}`);
       }
       expect(requests).toBe(beforeEvents);
       await page.keyboard.press('Escape');
@@ -218,9 +218,7 @@ for (const viewport of [
       await page.getByRole('button', { name: 'Open configuration' }).click();
       response = observed('ready');
       await refresh.click();
-      await expect(summary).toHaveAccessibleName(
-        'Repository tool readiness: Ready on observed source',
-      );
+      await expect(summary).toHaveAccessibleName('Repository tools · Ready on observed source');
       response = {
         runtimeId: 'new-runtime',
         observedAt: '2026-10-26T12:00:00Z',
@@ -230,7 +228,7 @@ for (const viewport of [
       const beforeReconnect = requests;
       const socket = fixture.sockets.get(session.id);
       fixture.close(session.id);
-      await expect(summary).toHaveAccessibleName('Repository tool readiness: Unverified');
+      await expect(summary).toHaveAccessibleName('Repository tools');
       await expect.poll(() => fixture.sockets.get(session.id) !== socket).toBe(true);
       await expect.poll(() => requests).toBeGreaterThan(beforeReconnect);
       await expect(region).toHaveAttribute('aria-busy', 'false');
@@ -247,14 +245,14 @@ for (const viewport of [
         })!;
         fixture.event(session.id, sequence, event.type, event.payload, event.occurredAt);
         await expect(page.locator('body')).not.toContainText(label);
-        await expect(summary).toHaveAccessibleName('Repository tool readiness: Unverified');
+        await expect(summary).toHaveAccessibleName('Repository tools');
       }
       response = {};
       await refresh.click();
-      await expect(summary).toHaveAccessibleName('Repository tool readiness: Unverified');
+      await expect(summary).toHaveAccessibleName('Repository tools');
       responseCode = 404;
       await refresh.click();
-      await expect(summary).toHaveAccessibleName('Repository tool readiness: Unverified');
+      await expect(summary).toHaveAccessibleName('Repository tools');
       responseCode = 503;
       response = { error: 'private token-secret' };
       await refresh.click();
