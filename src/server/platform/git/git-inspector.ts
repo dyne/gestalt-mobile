@@ -98,24 +98,28 @@ export async function inspectGit(cwd: string): Promise<GitSummary> {
   }
 }
 
-export async function pushUpstream(cwd: string, upstream: string | null): Promise<void> {
+export async function pushUpstream(
+  cwd: string,
+  upstream: string | null,
+  transport = git,
+): Promise<void> {
   if (!upstream) {
     const branch = (await git(cwd, ['symbolic-ref', '--short', 'HEAD'])).trim();
     if (!branch) throw new Error('NO_BRANCH');
     await git(cwd, ['remote', 'get-url', 'origin']);
-    await git(cwd, ['push', '--set-upstream', 'origin', `HEAD:refs/heads/${branch}`]);
+    await transport(cwd, ['push', '--set-upstream', 'origin', `HEAD:refs/heads/${branch}`]);
     return;
   }
   const separator = upstream.indexOf('/');
   if (separator < 1 || separator === upstream.length - 1) throw new Error('NO_UPSTREAM');
-  await git(cwd, [
+  await transport(cwd, [
     'push',
     upstream.slice(0, separator),
     `HEAD:refs/heads/${upstream.slice(separator + 1)}`,
   ]);
 }
 
-export async function fetchUpstream(cwd: string): Promise<void> {
+export async function fetchUpstream(cwd: string, transport = git): Promise<void> {
   const upstream = await git(cwd, [
     'rev-parse',
     '--abbrev-ref',
@@ -124,11 +128,11 @@ export async function fetchUpstream(cwd: string): Promise<void> {
   ]);
   const remote = upstream.trim().split('/')[0];
   if (!remote) throw new Error('NO_UPSTREAM');
-  await git(cwd, ['fetch', '--prune', remote], GIT_FETCH_TIMEOUT_MS);
+  await transport(cwd, ['fetch', '--prune', remote], GIT_FETCH_TIMEOUT_MS);
 }
 
-export async function pullRebase(cwd: string): Promise<void> {
-  await git(cwd, ['pull', '--rebase'], GIT_FETCH_TIMEOUT_MS);
+export async function pullRebase(cwd: string, transport = git): Promise<void> {
+  await transport(cwd, ['pull', '--rebase'], GIT_FETCH_TIMEOUT_MS);
 }
 
 export async function checkoutBranch(cwd: string, branch: string): Promise<void> {
@@ -140,6 +144,10 @@ export async function checkoutBranch(cwd: string, branch: string): Promise<void>
   await git(cwd, ['switch', branch]);
 }
 
-export async function cloneRepository(workspaceRoot: string, address: string): Promise<void> {
-  await git(workspaceRoot, ['clone', '--', address], GIT_FETCH_TIMEOUT_MS);
+export async function cloneRepository(
+  workspaceRoot: string,
+  address: string,
+  transport = git,
+): Promise<void> {
+  await transport(workspaceRoot, ['clone', '--', address], GIT_FETCH_TIMEOUT_MS);
 }

@@ -39,6 +39,9 @@ const relayMessages = {
   INVALID_WORKSPACE_ROOT:
     'Enter an absolute directory path the relay can read, then try saving again.',
   STARTUP_SETTINGS_SAVE_FAILED: 'The workspace default could not be saved. Try again.',
+  HTTP_PROXY_UNAVAILABLE: 'HTTP proxy settings could not be loaded. Try reloading them.',
+  INVALID_HTTP_PROXY: 'Enter an absolute HTTP or HTTPS proxy URL, then try saving again.',
+  HTTP_PROXY_SAVE_FAILED: 'The HTTP proxy change could not be saved. Try again.',
   DATA_DIRECTORY_COPY_FAILED:
     'The data directory could not be copied. Check clipboard access or select the path to copy it.',
   SESSION_HISTORY_UNAVAILABLE:

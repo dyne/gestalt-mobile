@@ -89,6 +89,7 @@ for (const { width, height, fontScale } of [
     const dialog = page.getByRole('dialog', { name: 'Configuration' });
     const host = dialog.getByRole('region', { name: 'Host status' });
     const settings = dialog.getByRole('region', { name: 'Settings' });
+    const workspaceRoot = settings.getByRole('region', { name: 'Workspace root' });
     const dataMeter = host.getByRole('meter', { name: 'Free space on Relay data' });
     const workspaceMeter = host.getByRole('meter', { name: 'Free space on Workspace' });
     await expect(dataMeter).toHaveAttribute('value', '25');
@@ -145,7 +146,7 @@ for (const { width, height, fontScale } of [
     await expect(current).toBeVisible();
     const settingsStart =
       fontScale === 200
-        ? settings.getByText('Current', { exact: true })
+        ? workspaceRoot.getByText('Current', { exact: true })
         : settings.getByRole('heading', { name: 'Workspace root' });
     await settingsStart.evaluate((element) => element.scrollIntoView({ block: 'start' }));
     for (const reading of [current, pending]) await expect(reading).toBeInViewport({ ratio: 1 });
@@ -229,10 +230,12 @@ test('Configuration contains keyboard focus and preserves active chat, scroll an
   const close = dialog.getByRole('button', { name: 'Close', exact: true });
   const appearance = dialog.getByRole('combobox', { name: 'Appearance' });
   const copy = dialog.getByRole('button', { name: 'Copy data directory' });
+  const proxy = dialog.getByRole('textbox', { name: 'Proxy URL' });
   await expect(copy).toBeVisible();
+  await expect(proxy).toBeEnabled();
   await expect(close).toBeFocused();
   await page.keyboard.press('Shift+Tab');
-  await expect(copy).toBeFocused();
+  await expect(proxy).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(close).toBeFocused();
   await page.keyboard.press('Tab');
@@ -241,6 +244,8 @@ test('Configuration contains keyboard focus and preserves active chat, scroll an
   await expect(dialog.getByRole('textbox', { name: 'Startup default' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(copy).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(proxy).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(close).toBeFocused();
   const primary = page.getByRole('navigation', { name: 'Primary' });

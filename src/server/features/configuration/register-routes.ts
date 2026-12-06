@@ -7,6 +7,8 @@
 import type { FastifyInstance } from 'fastify';
 import { registerGetHostStatus } from './get-host-status/endpoint.js';
 import type { HostStatusReader } from './get-host-status/use-case.js';
+import { registerHttpProxySettings } from './http-proxy/endpoint.js';
+import type { HttpProxySettings } from './http-proxy/use-case.js';
 import { registerStartupSettings } from './startup-settings/endpoint.js';
 import type { StartupSettings } from './startup-settings/use-case.js';
 
@@ -14,7 +16,9 @@ export function registerConfigurationRoutes(
   app: FastifyInstance,
   hostStatus?: HostStatusReader,
   startupSettings?: StartupSettings,
+  httpProxySettings?: HttpProxySettings,
 ): void {
   if (hostStatus) registerGetHostStatus(app, hostStatus);
   if (startupSettings) registerStartupSettings(app, startupSettings);
+  if (httpProxySettings) registerHttpProxySettings(app, httpProxySettings);
 }

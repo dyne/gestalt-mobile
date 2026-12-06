@@ -357,13 +357,28 @@ checks with `npm run format:check`, `npm run license:check`, `npm run check`,
 After the first successful startup, Mobile creates
 `~/.codex-gestalt/gestalt-mobile/origin.json` with its public origin, listen host
 and port, workspace root, and custom icon path when configured. The JSON keys
-are `origin`, `host`, `port`, `cwd`, and `icon`. Mobile saves workspace and icon
-paths as absolute paths.
+are `origin`, `host`, `port`, `cwd`, `icon`, and `httpProxy` when a proxy is
+saved. Mobile saves workspace and icon paths as absolute paths.
 
 Later starts use the file as defaults. Explicit command-line options take
 precedence for that launch. Use **Configuration** to save the workspace root
-for future starts. The other keys can be edited directly in the file. Keep the
-file owned and writable only by the Mobile account.
+or HTTP proxy for future starts. The other keys can be edited directly in the
+file. Keep the file readable and writable only by the Mobile account.
+
+Under **Configuration → Settings → HTTP proxy**, enter an absolute `http://`
+or `https://` proxy URL with a host and optional port and credentials. Use
+**Save proxy** to add or replace the address, or **Clear saved proxy** to
+restore the launch environment's ordinary proxy behavior. The panel hides
+saved credentials. Changes take effect on the next relay start. Saving or
+clearing the value keeps the running relay and its sessions active.
+
+The saved URL takes precedence over the launch environment's HTTP and HTTPS
+proxy variables for managed Codex processes and relay-initiated Git HTTP(S)
+operations, including Self DEBUG clones. Git's own proxy settings retain their
+normal precedence. The relay preserves both `NO_PROXY` and `no_proxy` bypass
+lists, including the all-host bypass, and adds loopback addresses and the local
+relay control hostname. Inbound requests, local preview forwarding, and the
+manager's upgrade and restart use their existing paths.
 
 `--cwd` may be relative to the directory where the command is invoked. The
 resolved directory is the selectable root of the workspace tree. The Sessions

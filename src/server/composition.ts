@@ -17,8 +17,11 @@ import { SqliteTransportDiagnostics } from './platform/persistence/sqlite-transp
 import { buildApp } from './app.js';
 import { createHostStatusReader } from './features/configuration/get-host-status/use-case.js';
 import { createStartupSettings } from './features/configuration/startup-settings/use-case.js';
+import { createHttpProxySettings } from './features/configuration/http-proxy/use-case.js';
+import { httpProxyOverrides, inheritsHttpProxy } from './platform/http/outbound-proxy.js';
 import {
   readOriginHostConfig,
+  saveOriginHttpProxy,
   saveOriginWorkspaceRoot,
 } from './platform/persistence/origin-host-config.js';
 import { validateWorkspaceRoot } from './platform/filesystem/workspace-root.js';
@@ -101,6 +104,7 @@ import {
   pullRebase,
   pushUpstream,
 } from './platform/git/git-inspector.js';
+import { gitTransport } from './platform/git/command.js';
 import { GitFetchCoordinator } from './platform/git/git-fetch-coordinator.js';
 import { GitSummaryCache } from './platform/git/git-summary-cache.js';
 import { SessionSupervisor } from './platform/runtime/session-supervisor.js';
@@ -229,7 +233,9 @@ export type ComposeRelayAppOptions = {
   startupConfig?: {
     cwdOverride?: string;
     initialDefaults: import('./config.js').OriginSettings;
+    httpProxy?: string;
   };
+  launchEnvironment?: NodeJS.ProcessEnv;
   /** Canonical, configuration-derived WebAuthn contract; never request-derived. */
   relyingParty: RelyingPartyConfig;
   passkeyAuthEnabled?: boolean;
@@ -308,6 +314,23 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   if (ownerHandle && ownerHandle.length !== 32)
     throw new Error('Authorization randomness must return exactly 32 bytes');
   const root = resolve(options.root);
+  const launchEnvironment = options.launchEnvironment ?? process.env;
+  const activeHttpProxy = options.startupConfig?.httpProxy ?? null;
+  const proxyOverrides = activeHttpProxy
+    ? httpProxyOverrides(activeHttpProxy, launchEnvironment, options.planMeasurementBaseUrl)
+    : undefined;
+  const outboundEnvironment = proxyOverrides
+    ? { ...launchEnvironment, ...proxyOverrides }
+    : launchEnvironment;
+  const launchProvider: NonNullable<ComposeRelayAppOptions['launchAppServer']> =
+    options.launchAppServer ?? ((input) => launchCodexAppServer(input, outboundEnvironment));
+  const launchAppServer: typeof launchProvider = (input) =>
+    launchProvider(
+      proxyOverrides
+        ? { ...input, environment: { ...input.environment, ...proxyOverrides } }
+        : input,
+    );
+  const transportGit = gitTransport(outboundEnvironment, proxyOverrides !== undefined);
   let hostTests: LocalHostTestRunner | undefined;
   const supervisionSnapshots = new SupervisionSnapshots();
   const databasePath = options.dataDir
@@ -807,6 +830,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     join(debugHome, '.gestalt', 'self-debug'),
     join(process.env.CODEX_HOME ?? join(debugHome, '.codex'), 'agents', 'org-plan-executor.toml'),
     databasePath,
+    transportGit,
   );
   const homeDirectory = options.homeDirectory ?? homedir();
   const codexResetStore = new SqliteCodexResetStore(homeDirectory);
@@ -827,7 +851,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     codex:
       options.installedCodexVersion === null
         ? { list: async () => [] }
-        : new CodexModelCatalog(root, options.launchAppServer ?? launchCodexAppServer),
+        : new CodexModelCatalog(root, launchAppServer, undefined, undefined, outboundEnvironment),
   });
   const sessionModels = options.sessionModelCatalog ?? models;
   const skillProfiles = new FilesystemSkillProfileStore(options.homeDirectory ?? homedir());
@@ -859,19 +883,11 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     };
   };
   const skillCatalog = (_provider: LlmProvider, profile: string) =>
-    new VerifiedSkillCatalog(
-      new CodexSkillCatalog(profile, options.launchAppServer ?? launchCodexAppServer),
-      skillProvenance,
-    );
+    new VerifiedSkillCatalog(new CodexSkillCatalog(profile, launchAppServer), skillProvenance);
   const editorSkillCatalog = new CachedSkillCatalog(
     (_provider, profile, workspace) =>
       new VerifiedSkillCatalog(
-        new CodexSkillCatalog(
-          profile,
-          options.launchAppServer ?? launchCodexAppServer,
-          5_000,
-          capabilities,
-        ),
+        new CodexSkillCatalog(profile, launchAppServer, 5_000, capabilities),
         skillProvenance,
       ).list(workspace),
     async (provider, _profile, workspace, result) => {
@@ -929,7 +945,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   const recentThreads = createRecentThreadLister({
     root,
     profiles: options.profiles,
-    launch: options.launchAppServer ?? launchCodexAppServer,
+    launch: launchAppServer,
   });
   const recoverExecutionPolicy = async (
     session: RelaySessionSnapshot,
@@ -947,7 +963,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       ...(options.installedCodexVersion === null ? {} : { version: options.installedCodexVersion }),
     },
   };
-  const gitFetches = new GitFetchCoordinator(fetchUpstream);
+  const gitFetches = new GitFetchCoordinator((cwd) => fetchUpstream(cwd, transportGit));
   const gitSummaries = new GitSummaryCache(inspectGit);
   let recoverExitedSession: (sessionId: string) => void = () => {};
   let scheduleAgentCapacityRecovery: (
@@ -1376,7 +1392,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   };
   runtime = options.startAppServers
     ? new CodexSessionRuntime(
-        options.launchAppServer ?? launchCodexAppServer,
+        launchAppServer,
         undefined,
         (sessionId, notification, origin) => {
           const occurredAt = new Date().toISOString();
@@ -1903,7 +1919,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           prepare: async (session, rpc, config, deadline) => {
             const catalog = await new CodexSkillCatalog(
               session.profile,
-              options.launchAppServer ?? launchCodexAppServer,
+              launchAppServer,
               Math.max(1, deadline - Date.now()),
             ).list(session.workspacePath);
             const mandatorySkillsOnly = session.effectiveSkillSelection?.mandatorySkillsOnly;
@@ -2891,6 +2907,15 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             ),
         },
       ),
+      httpProxySettings: createHttpProxySettings(
+        activeHttpProxy,
+        inheritsHttpProxy(launchEnvironment),
+        {
+          read: async () => (await readOriginHostConfig(homeDirectory))?.httpProxy ?? null,
+          save: (address) =>
+            saveOriginHttpProxy(homeDirectory, address, options.startupConfig?.initialDefaults),
+        },
+      ),
       upgrade: new ManagedUpgrade(options.root),
       preview: preview?.routes,
       ...(authorization
@@ -2960,7 +2985,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                 resetsAvailable: null,
               }),
             }
-          : new CodexAllowanceReader(root, options.launchAppServer ?? launchCodexAppServer),
+          : new CodexAllowanceReader(root, launchAppServer),
       bootstrap: {
         sessionDefaults,
         workspaces,
@@ -3379,7 +3404,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         },
         inspectForPush: inspectGit,
         push: async (path, upstream) => {
-          await pushUpstream(path, upstream);
+          await pushUpstream(path, upstream, transportGit);
           gitSummaries.invalidate(path);
         },
         refresh: async (path) => {
@@ -3387,14 +3412,14 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           gitSummaries.invalidate(path);
         },
         pull: async (path) => {
-          await pullRebase(path);
+          await pullRebase(path, transportGit);
           gitSummaries.invalidate(path);
         },
         checkout: async (path, branch) => {
           await checkoutBranch(path, branch);
           gitSummaries.invalidate(path);
         },
-        clone: cloneRepository,
+        clone: (path, address) => cloneRepository(path, address, transportGit),
         idempotency,
       },
     });

@@ -9918,6 +9918,9 @@ describe('production composition', () => {
         ['HEAD', '/api/bootstrap', '/api/bootstrap', 'protected'],
         ['GET', '/api/configuration/host-status', '/api/configuration/host-status', 'protected'],
         ['HEAD', '/api/configuration/host-status', '/api/configuration/host-status', 'protected'],
+        ['GET', '/api/configuration/http-proxy', '/api/configuration/http-proxy', 'protected'],
+        ['HEAD', '/api/configuration/http-proxy', '/api/configuration/http-proxy', 'protected'],
+        ['PUT', '/api/configuration/http-proxy', '/api/configuration/http-proxy', 'protected'],
         [
           'GET',
           '/api/configuration/startup-settings',

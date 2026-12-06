@@ -12,6 +12,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import type { ToastQueue } from '../feedback/toast-queue.js';
   import { themes, type ThemeId } from '../theme/theme-registry.js';
   import HostStatus from './HostStatus.svelte';
+  import HttpProxySettings from './HttpProxySettings.svelte';
   import StartupSettings from './StartupSettings.svelte';
   import { startHostStatusPolling } from './host-status-polling.js';
 
@@ -135,6 +136,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           </select>
         </label>
         <StartupSettings active={opened} {toastQueue} />
+        <HttpProxySettings active={opened} {toastQueue} />
       </section>
     </div>
   </div>

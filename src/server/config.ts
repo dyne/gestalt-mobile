@@ -34,6 +34,7 @@ export type OriginSettings = {
   port?: number;
   cwd?: string;
   icon?: string;
+  httpProxy?: string;
 };
 
 export type RelyingPartyConfig = Readonly<{
