@@ -541,11 +541,11 @@ test('labels relay threads as sessions and shows recent sessions from Codex', as
     document.documentElement.style.fontSize = '';
   });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.getByRole('button', { name: 'Open configuration' }).click();
+  await page.getByRole('button', { name: 'Open menu' }).click();
   await expect(
-    page.locator('#configuration-panel').getByRole('button', { name: 'Copy session to CLI' }),
+    page.locator('#header-menu').getByRole('button', { name: 'Copy session to CLI' }),
   ).toHaveCount(0);
-  await page.getByRole('button', { name: 'Open configuration' }).click();
+  await page.getByRole('button', { name: 'Open menu' }).click();
 
   await expect(page.getByLabel('Open sessions').getByRole('button', { name: 'Open' })).toHaveCount(
     1,
@@ -560,11 +560,8 @@ test('labels relay threads as sessions and shows recent sessions from Codex', as
   await expect.poll(() => recentOpened).toBe(true);
   await expect(page.getByRole('button', { name: 'Chat', pressed: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Prompt' })).toBeVisible();
-  await page.getByRole('button', { name: 'Open configuration' }).click();
-  await page
-    .locator('#configuration-panel')
-    .getByRole('button', { name: 'Copy session to CLI' })
-    .click();
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  await page.locator('#header-menu').getByRole('button', { name: 'Copy session to CLI' }).click();
   await expect
     .poll(() =>
       page.evaluate(
@@ -572,11 +569,11 @@ test('labels relay threads as sessions and shows recent sessions from Codex', as
       ),
     )
     .toEqual(['codex resume recent-thread-id', 'codex resume recent-thread-id']);
-  await expect(page.locator('#configuration-panel')).toBeHidden();
+  await expect(page.locator('#header-menu')).toBeHidden();
   await page.getByRole('button', { name: 'Sessions' }).click();
-  await page.getByRole('button', { name: 'Open configuration' }).click();
+  await page.getByRole('button', { name: 'Open menu' }).click();
   await expect(
-    page.locator('#configuration-panel').getByRole('button', { name: 'Copy session to CLI' }),
+    page.locator('#header-menu').getByRole('button', { name: 'Copy session to CLI' }),
   ).toHaveCount(0);
   await expect(page.getByLabel('Open sessions').getByText('/projects/from-ssh')).toBeVisible();
 });
@@ -2169,9 +2166,13 @@ test('shows Gestalt branding and persists every named appearance from configurat
   await expect(page.getByRole('link', { name: 'Gestalt Mobile' })).toBeVisible();
 
   for (const theme of ['dyne-org', 'minimal-light', 'minimal-dark']) {
-    await page.getByRole('button', { name: 'Open configuration' }).click();
-    await expect(page.locator('.configuration-brand')).toBeVisible();
-    await page.getByLabel('Appearance').selectOption(theme);
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    await expect(page.locator('.menu-brand')).toBeVisible();
+    await page.getByRole('button', { name: 'Configuration', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Configuration' })
+      .getByLabel('Appearance')
+      .selectOption(theme);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await expect
       .poll(() => page.evaluate(() => localStorage.getItem('gestalt-mobile.theme')))
@@ -2181,7 +2182,7 @@ test('shows Gestalt branding and persists every named appearance from configurat
   }
 });
 
-test('captures the configuration popover across the named theme accessibility matrix', async ({
+test('captures the header menu across the named theme accessibility matrix', async ({
   page,
 }, testInfo: TestInfo) => {
   await page.route('**/api/bootstrap', (route) =>
@@ -2202,9 +2203,13 @@ test('captures the configuration popover across the named theme accessibility ma
         await page.locator('html').evaluate((root, scale) => {
           root.style.fontSize = `${scale}%`;
         }, fontScale);
-        await page.getByRole('button', { name: 'Open configuration' }).click();
-        await page.getByLabel('Appearance').selectOption(theme);
-        const panel = page.locator('.configuration-panel');
+        await page.getByRole('button', { name: 'Open menu' }).click();
+        await page.getByRole('button', { name: 'Configuration', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Configuration' });
+        await dialog.getByLabel('Appearance').selectOption(theme);
+        await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+        await page.getByRole('button', { name: 'Open menu' }).click();
+        const panel = page.locator('.header-menu');
         await expect(panel).toBeVisible();
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         const viewportContainment = await panel.evaluate((element) => {
@@ -2248,12 +2253,12 @@ test('captures the configuration popover across the named theme accessibility ma
         );
         expect(
           await page
-            .getByRole('button', { name: 'Open configuration' })
+            .getByRole('button', { name: 'Open menu' })
             .evaluate((button) => button.getBoundingClientRect().height >= 44),
         ).toBe(true);
         await page.screenshot({
           path: testInfo.outputPath(
-            `configuration-${viewport.width}x${viewport.height}-font${fontScale}-${theme}.png`,
+            `menu-${viewport.width}x${viewport.height}-font${fontScale}-${theme}.png`,
           ),
         });
       }
@@ -2292,10 +2297,10 @@ test('ignores retired progress payloads while configuration remains usable', asy
   await page.route('**/api/skill-profiles', (route) => route.fulfill({ json: { profiles: [] } }));
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Open configuration' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open menu' })).toBeVisible();
   expect(requests).toBe(0);
-  await page.getByRole('button', { name: 'Open configuration' }).click();
-  const panel = page.locator('#configuration-panel');
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  const panel = page.locator('#header-menu');
   await expect(page.getByRole('region', { name: 'Workspace discovery' })).toHaveCount(0);
   await expect(panel).not.toContainText(/xerj|bitcoin-forks|42%/i);
   const keyboardMetrics = [];
@@ -2311,21 +2316,22 @@ test('ignores retired progress payloads while configuration remains usable', asy
       focused: document.activeElement === button,
       top: button.getBoundingClientRect().top,
       bottom: button.getBoundingClientRect().bottom,
-      panelScrollTop: button.closest('#configuration-panel')!.scrollTop,
+      panelScrollTop: button.closest('#header-menu')!.scrollTop,
     }));
     if (scale === 200) await expect(quit).toBeFocused();
     // Reflow can move an already focused button out of view; focusing that same
     // element again is not keyboard navigation. Verify fresh native focus moves.
-    const appearance = panel.getByRole('combobox', { name: 'Appearance' });
-    await appearance.focus();
-    await expect(appearance).toBeFocused();
-    await expect(appearance).toBeInViewport();
+    const configuration = panel.getByRole('button', { name: 'Configuration', exact: true });
+    await configuration.focus();
+    await expect(configuration).toBeFocused();
+    await expect(configuration).toBeInViewport();
     for (const name of [
       'Notifications',
       'Scratchpad',
       'Authorized devices',
       'Lock Gestalt Mobile',
       'Clean TMP',
+      'Clear Closed Session Files',
       'Upgrade',
       'Quit',
     ]) {
@@ -2339,7 +2345,7 @@ test('ignores retired progress payloads while configuration remains usable', asy
       focused: document.activeElement === button,
       top: button.getBoundingClientRect().top,
       bottom: button.getBoundingClientRect().bottom,
-      panelScrollTop: button.closest('#configuration-panel')!.scrollTop,
+      panelScrollTop: button.closest('#header-menu')!.scrollTop,
     }));
     keyboardMetrics.push({ scale, before, after });
     expect(after.focused).toBe(true);
@@ -2354,7 +2360,7 @@ test('ignores retired progress payloads while configuration remains usable', asy
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   Object.assign(status, { state: 'error', message: 'XERJ needs an index rebuild.' });
-  await page.getByRole('button', { name: 'Open configuration' }).click();
+  await page.getByRole('button', { name: 'Open menu' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'XERJ' })).toHaveCount(0);
   expect(requests).toBe(0);
 });
@@ -2372,7 +2378,7 @@ test('hides workspace discovery and installation advice when Xerj is absent', as
   await page.route('**/api/xerj', (route) => route.fulfill({ json: xerj }));
   await page.route('**/api/skill-profiles', (route) => route.fulfill({ json: { profiles: [] } }));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open configuration' }).click();
+  await page.getByRole('button', { name: 'Open menu' }).click();
   await expect(
     page.getByRole('region', { name: /Workspace discovery|Source discovery/ }),
   ).toHaveCount(0);

@@ -85,7 +85,7 @@ for (const viewport of [
         element.style.fontSize = `${scale}%`;
       }, fontScale);
       expect(requests).toBe(0);
-      await page.getByRole('button', { name: 'Open configuration' }).click();
+      await page.getByRole('button', { name: 'Open menu' }).click();
       const region = page.getByRole('region', { name: 'Repository tools' });
       const summary = region.locator('summary');
       await expect(summary).toHaveAccessibleName('Repository tools');
@@ -95,7 +95,7 @@ for (const viewport of [
       await expect(region).toContainText('Compiler selection is unverified');
       await expect(region.getByText('Repository index')).toBeVisible();
       await expect(page.getByRole('region', { name: 'Workspace discovery' })).toHaveCount(0);
-      await expect(page.locator('#configuration-panel')).not.toContainText('/private/');
+      await expect(page.locator('#header-menu')).not.toContainText('/private/');
       response = observed('unavailable');
       await region.getByRole('button', { name: 'Refresh tool readiness' }).click();
       await expect(summary).toHaveAccessibleName('Repository tools · Degraded');
@@ -105,7 +105,7 @@ for (const viewport of [
       await expect(refresh).toBeFocused();
       expect(
         await page
-          .locator('#configuration-panel')
+          .locator('#header-menu')
           .evaluate((element) => element.scrollWidth <= element.clientWidth),
       ).toBe(true);
       expect(
@@ -152,7 +152,7 @@ for (const viewport of [
             b = luminance(background);
           return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
         });
-        const panel = element.closest('#configuration-panel')!;
+        const panel = element.closest('#header-menu')!;
         return {
           minimumContrast: Math.min(...ratios),
           rootFontSize: getComputedStyle(document.documentElement).fontSize,
@@ -215,7 +215,7 @@ for (const viewport of [
       await page.screenshot({
         path: `${evidence}/activity-${viewport.width}-font${fontScale}.png`,
       });
-      await page.getByRole('button', { name: 'Open configuration' }).click();
+      await page.getByRole('button', { name: 'Open menu' }).click();
       response = observed('ready');
       await refresh.click();
       await expect(summary).toHaveAccessibleName('Repository tools · Ready on observed source');

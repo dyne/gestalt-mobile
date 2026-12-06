@@ -17,7 +17,7 @@ export async function captureMenuTarget(
   const geometry = await target.evaluate((element) => {
     const box = element.getBoundingClientRect();
     const style = getComputedStyle(element);
-    const panel = document.getElementById('configuration-panel')!;
+    const panel = document.getElementById('header-menu')!;
     const panelBox = panel.getBoundingClientRect();
     const clip = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
     const containers = [];

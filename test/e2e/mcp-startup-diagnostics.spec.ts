@@ -139,7 +139,7 @@ for (const width of [390, 1440]) {
       send('ready');
       await expect(requiredWarning).toHaveCount(0);
       await expect(timeline.locator(':scope > li')).toHaveCount(1);
-      await page.getByRole('button', { name: 'Open configuration' }).click();
+      await page.getByRole('button', { name: 'Open menu' }).click();
       await page.getByRole('button', { name: 'Notifications', exact: true }).click();
       const history = page.getByRole('list', { name: 'Recent notifications' });
       await expect(history.locator(':scope > li')).toHaveCount(2);

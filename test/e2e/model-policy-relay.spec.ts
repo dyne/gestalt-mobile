@@ -72,10 +72,12 @@ async function verifyRelayPolicy(assurance: 'configured' | 'runtime-attested') {
   const directory = await mkdtemp(join(tmpdir(), 'gestalt-model-policy-relay-'));
   const root = join(directory, 'root');
   const workspace = join(root, 'workspace');
+  const isolatedWorkspace = join(root, 'isolated-workspace');
   const dataDir = join(directory, 'state');
   const homeDirectory = join(directory, 'auth');
   const planPath = join(workspace, 'policy.org');
   await mkdir(workspace, { recursive: true });
+  await mkdir(isolatedWorkspace);
   await mkdir(homeDirectory);
   const relyingParty = {
     publicOrigin: 'http://localhost:3000',
@@ -214,10 +216,11 @@ async function verifyRelayPolicy(assurance: 'configured' | 'runtime-attested') {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     const bootstrap = await (await request('/api/bootstrap')).json();
-    const workspaceId = bootstrap.workspaces[0].children.find(
-      (item: { name: string }) => item.name === 'workspace',
-    ).id;
-    const createSession = async () => {
+    const createSession = async (workspaceName: string) => {
+      const workspaceId = bootstrap.workspaces[0].children.find(
+        (item: { name: string }) => item.name === workspaceName,
+      )?.id;
+      expect(workspaceId).toBeTruthy();
       const result = await request('/api/sessions', 'POST', {
         workspaceId,
         profile: 'default',
@@ -231,7 +234,7 @@ async function verifyRelayPolicy(assurance: 'configured' | 'runtime-attested') {
         .toBe('ready');
       return id as string;
     };
-    const sessionId = await createSession();
+    const sessionId = await createSession('workspace');
     const handle = handles.find((candidate) => candidate.statusDirectory)!;
     const base = `/api/sessions/${sessionId}`;
     database = new DatabaseSync(join(dataDir, 'relay.sqlite'), { readOnly: true });
@@ -420,7 +423,7 @@ async function verifyRelayPolicy(assurance: 'configured' | 'runtime-attested') {
     expect((await health()).modelPolicy.configuration).toBe('match');
     expect((await session()).autopilot.enabled).toBe(false);
 
-    const isolatedId = await createSession();
+    const isolatedId = await createSession('isolated-workspace');
     expect(
       (await (await request(`/api/sessions/${isolatedId}`)).json()).autopilot.executionAdmission,
     ).toBeUndefined();

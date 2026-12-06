@@ -10,7 +10,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import ToolReadiness from '../features/retrieval/ToolReadiness.svelte';
   import type { ComponentVersion } from '../../shared/contracts/component-version.js';
   import type { HeaderAction } from '../features/sessions/header-actions.js';
-  import { themes, type ThemeId } from '../features/theme/theme-registry.js';
+  import ConfigurationDialog from '../features/configuration/ConfigurationDialog.svelte';
+  import type { ThemeId } from '../features/theme/theme-registry.js';
 
   let {
     theme,
@@ -23,7 +24,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     retrieval,
     readinessLoading = false,
     onreadinessrefresh = () => {},
-    onconfigurationchange = () => {},
+    onmenuchange = () => {},
     contextualActions = [],
     onthemechange,
     onlock = () => {},
@@ -48,7 +49,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     retrieval?: SessionRetrievalReadiness | null;
     readinessLoading?: boolean;
     onreadinessrefresh?: () => void;
-    onconfigurationchange?: (open: boolean) => void;
+    onmenuchange?: (open: boolean) => void;
     contextualActions?: readonly HeaderAction[];
     onthemechange: (theme: ThemeId) => void;
     onlock?: () => void;
@@ -69,7 +70,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   );
 
   let menuTrigger = $state<HTMLButtonElement | null>(null);
-  let configurationPanel = $state<HTMLDivElement | null>(null);
+  let headerMenu = $state<HTMLElement | null>(null);
+  let configurationDialog: ReturnType<typeof ConfigurationDialog>;
   let quitDialog = $state<HTMLDialogElement | null>(null);
   let quitCancel = $state<HTMLButtonElement | null>(null);
   let quitPending = $state(false);
@@ -79,6 +81,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
   let closedTmpDialog = $state<HTMLDialogElement | null>(null);
   let closedTmpCancel = $state<HTMLButtonElement | null>(null);
+
+  function openConfiguration(): void {
+    headerMenu?.hidePopover?.();
+    configurationDialog.open();
+  }
 
   function openClosedTmp(): void {
     closedTmpDialog?.showModal();
@@ -90,8 +97,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     await oncleantmp(includeClosedSessions);
     // A completed notification must be visible outside the native top layer.
     // Preserve the user's focus if they already left the menu while cleaning.
-    if (configurationPanel?.hidePopover && configurationPanel.matches(':popover-open')) {
-      configurationPanel.hidePopover();
+    if (headerMenu?.hidePopover && headerMenu.matches(':popover-open')) {
+      headerMenu.hidePopover();
       menuTrigger?.focus();
     }
   }
@@ -175,46 +182,40 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       bind:this={menuTrigger}
       class="menu-trigger"
       type="button"
-      popovertarget="configuration-panel"
-      aria-label="Open configuration"
-      title="Open configuration"
+      popovertarget="header-menu"
+      aria-label="Open menu"
+      title="Open menu"
     >
       <Icon name="menu" />
     </button>
   </div>
 </header>
 
-<div
-  bind:this={configurationPanel}
-  id="configuration-panel"
-  class="configuration-panel"
+<section
+  bind:this={headerMenu}
+  id="header-menu"
+  class="header-menu"
   popover="auto"
-  ontoggle={(event) => onconfigurationchange(event.newState === 'open')}
+  aria-labelledby="header-menu-title"
+  ontoggle={(event) => onmenuchange(event.newState === 'open')}
 >
-  <div class="configuration-brand">
-    <h2>Configuration</h2>
-    <img class="configuration-logo light-asset" src="/branding/dyne-logotype-black.svg" alt="" />
-    <img class="configuration-logo dark-asset" src="/branding/dyne-logotype-white.svg" alt="" />
+  <div class="menu-brand">
+    <h2 id="header-menu-title">Menu</h2>
+    <img class="menu-logo light-asset" src="/branding/dyne-logotype-black.svg" alt="" />
+    <img class="menu-logo dark-asset" src="/branding/dyne-logotype-white.svg" alt="" />
   </div>
-  <label class="appearance-control" for="appearance">
-    <span>Appearance</span>
-    <select
-      id="appearance"
-      aria-label="Appearance"
-      value={theme}
-      onchange={(event) => onthemechange(event.currentTarget.value as ThemeId)}
-    >
-      {#each themes as option (option.id)}
-        <option value={option.id}>{option.label}</option>
-      {/each}
-    </select>
-  </label>
+  <button
+    type="button"
+    class="configuration-entry"
+    aria-haspopup="dialog"
+    onclick={openConfiguration}>Configuration</button
+  >
   <section class="menu-group">
     <h3>Workspace</h3>
     {#each contextualActions as action (action.id)}
       <button
         type="button"
-        popovertarget="configuration-panel"
+        popovertarget="header-menu"
         popovertargetaction="hide"
         onclick={action.run}
         >{#if action.icon}<Icon name={action.icon} />{/if}{action.label}</button
@@ -222,20 +223,20 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     {/each}
     <button
       type="button"
-      popovertarget="configuration-panel"
+      popovertarget="header-menu"
       popovertargetaction="hide"
       onclick={onnotifications}><Icon name="bell" />Notifications</button
     >
     <button
       type="button"
-      popovertarget="configuration-panel"
+      popovertarget="header-menu"
       popovertargetaction="hide"
       onclick={onscratchpad}><Icon name="note" />Scratchpad</button
     >
     {#if oncopytocli}
       <button
         type="button"
-        popovertarget="configuration-panel"
+        popovertarget="header-menu"
         popovertargetaction="hide"
         disabled={!copyToCliAvailable}
         onclick={oncopytocli}><Icon name="cli" />Copy session to CLI</button
@@ -247,7 +248,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <h3>Access</h3>
       <button
         type="button"
-        popovertarget="configuration-panel"
+        popovertarget="header-menu"
         popovertargetaction="hide"
         onclick={(event) => ondevices(event.currentTarget)}
         ><Icon name="devices" />Authorized devices</button
@@ -255,7 +256,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <button
         type="button"
         class="lock-relay"
-        popovertarget="configuration-panel"
+        popovertarget="header-menu"
         popovertargetaction="hide"
         onclick={onlock}><Icon name="lock" />Lock Gestalt Mobile</button
       >
@@ -294,7 +295,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     >
     <button
       type="button"
-      popovertarget="configuration-panel"
+      popovertarget="header-menu"
       popovertargetaction="hide"
       disabled={cleanTmpPending || upgradePending || quitPending}
       onclick={openClosedTmp}><Icon name="clean" />Clear Closed Session Files</button
@@ -302,21 +303,28 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     {#if cleanTmpPending}<p id="clean-tmp-status" role="status">Cleaning temporary files…</p>{/if}
     <button
       type="button"
-      popovertarget="configuration-panel"
+      popovertarget="header-menu"
       popovertargetaction="hide"
       disabled={cleanTmpPending || upgradePending || quitPending}
       onclick={openUpgrade}><Icon name="upgrade" />Upgrade</button
     >
     <button
       type="button"
-      popovertarget="configuration-panel"
+      popovertarget="header-menu"
       popovertargetaction="hide"
       class="quit-relay"
       disabled={cleanTmpPending || upgradePending}
       onclick={openQuit}><Icon name="power" />Quit</button
     >
   </div>
-</div>
+</section>
+
+<ConfigurationDialog
+  bind:this={configurationDialog}
+  {theme}
+  {onthemechange}
+  onclose={() => menuTrigger?.focus({ preventScroll: true })}
+/>
 
 <dialog
   bind:this={closedTmpDialog}
@@ -392,14 +400,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </dialog>
 
 <style>
-  .configuration-brand {
+  .menu-brand {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
     margin-block-end: 0.375rem;
   }
-  .configuration-brand h2 {
+  .menu-brand h2 {
     margin: 0;
     font: 600 1.25rem / 1.15 var(--theme-font-display);
     letter-spacing: -0.025em;
@@ -418,6 +426,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     font: 600 0.8125rem / 1.35 var(--theme-font-body);
     letter-spacing: 0;
   }
+  .configuration-entry,
   .menu-group button {
     display: flex;
     align-items: center;
@@ -429,9 +438,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     border: 0;
   }
   .maintenance-actions button:hover,
+  .configuration-entry:hover,
   .menu-group button:hover {
     background: var(--theme-control-hover);
   }
+  .configuration-entry:active,
   .menu-group button:active {
     background: var(--theme-control-pressed);
   }
@@ -527,6 +538,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
 
   @media (min-width: 48rem) and (pointer: fine) {
+    .configuration-entry,
     .menu-group button,
     .maintenance-actions button {
       min-block-size: 1.875rem;

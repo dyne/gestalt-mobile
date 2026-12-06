@@ -52,7 +52,7 @@ async function openRelay(page: Page): Promise<void> {
 }
 
 async function openScratchpad(page: Page) {
-  const menu = page.getByRole('button', { name: 'Open configuration' });
+  const menu = page.getByRole('button', { name: 'Open menu' });
   await menu.click();
   await page.getByRole('button', { name: 'Scratchpad', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Scratchpad' });

@@ -20,7 +20,7 @@ async function openRelay(page: Page): Promise<void> {
   await page.route('**/api/skill-profiles', (route) => route.fulfill({ json: { profiles: [] } }));
   await page.goto('/');
   await expect(page.getByLabel('Primary')).toBeVisible();
-  await page.getByRole('button', { name: 'Open configuration' }).click();
+  await page.getByRole('button', { name: 'Open menu' }).click();
   await page.getByRole('button', { name: 'Upgrade', exact: true }).click();
 }
 
@@ -67,5 +67,5 @@ test('upgrade failures use the shared toast and restore the controls', async ({ 
   await expect(page.getByRole('alert')).toContainText('upgrade');
   await expect(dialog.getByRole('button', { name: 'Upgrade and restart' })).toBeEnabled();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.getByRole('button', { name: 'Open configuration' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused();
 });

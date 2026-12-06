@@ -185,7 +185,7 @@ fs.writeFileSync(path.join(root,'ready'),'yes');setInterval(()=>{},1000);`;
     expect(await readFile(join(secondRuntime, 'payload'), 'utf8')).toBe('second');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(url);
-    await page.getByRole('button', { name: 'Open configuration', exact: true }).click();
+    await page.getByRole('button', { name: 'Open menu', exact: true }).click();
     const cleanupReply = page.waitForResponse(
       (response) =>
         response.url() === `${url}/api/maintenance/clean-tmp` &&

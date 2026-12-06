@@ -15,6 +15,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  realpath,
   rename,
   rm,
   symlink,
@@ -74,8 +75,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
 
-async function fixture() {
-  const base = join(process.cwd(), 'tmp', 'mobile-scratch-tests');
+async function fixture(base = join(process.cwd(), 'tmp', 'mobile-scratch-tests')) {
   await mkdir(base, { recursive: true, mode: 0o700 });
   const root = await mkdtemp(join(base, 'cleanup-fixture-'));
   roots.push(root);
@@ -845,7 +845,8 @@ describe('managed scratch cleanup', () => {
   }, 120_000);
 
   it('rechecks another server roster under the fence and prevents allocation during cleanup', async () => {
-    const f = await fixture();
+    // Exercise the session owner fence without a shared enclosing managed owner.
+    const f = await fixture(await realpath('/tmp'));
     const session = f.session();
     const context = await f.scratch.allocate(session);
     const entered = latch();
@@ -918,7 +919,8 @@ describe('managed scratch cleanup', () => {
   });
 
   it('keeps new allocation separate while old payload removal is held', async () => {
-    const f = await fixture();
+    // Two generations of this owner must be able to overlap during payload removal.
+    const f = await fixture(await realpath('/tmp'));
     const session = f.session();
     const context = await f.scratch.allocate(session);
     await writeFile(join(context.directory, 'payload'), 'old');

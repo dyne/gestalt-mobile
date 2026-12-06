@@ -456,7 +456,7 @@ describe('RelayApp chat controller composition', () => {
     async (status) => {
       const f = cleanupFixture();
       await vi.waitFor(() => expect(fakeController?.selected).toBe('a'));
-      const menu = within(document.getElementById('configuration-panel')!);
+      const menu = within(document.getElementById('header-menu')!);
       const action = menu.getByRole('button', {
         name: /^Clean TMP$/,
         hidden: true,
@@ -512,7 +512,7 @@ describe('RelayApp chat controller composition', () => {
   it('restores cleanup controls after a shared request error and permits a truthful empty retry', async () => {
     const f = cleanupFixture();
     await vi.waitFor(() => expect(fakeController?.selected).toBe('a'));
-    const action = within(document.getElementById('configuration-panel')!).getByRole('button', {
+    const action = within(document.getElementById('header-menu')!).getByRole('button', {
       name: /^Clean TMP$/,
       hidden: true,
     }) as HTMLButtonElement;
@@ -768,7 +768,7 @@ describe('RelayApp chat controller composition', () => {
         { id: 'a', state: 'ready', workspacePath: '/a', resumeCommand: 'codex resume thread-a' },
         { id: 'b', state: 'ready', workspacePath: '/b', resumeCommand: 'codex resume thread-b' },
       ]);
-      const menu = within(document.querySelector('#configuration-panel') as HTMLElement);
+      const menu = within(document.querySelector('#header-menu') as HTMLElement);
       await fireEvent.click(
         menu.getByRole('button', { name: 'Copy session to CLI', hidden: true }),
       );
@@ -921,7 +921,7 @@ describe('RelayApp chat controller composition', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Dismiss warning notification' }));
     expect(screen.queryByText(message)).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: 'Open configuration' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
     await fireEvent.click(screen.getByRole('button', { name: 'Notifications', hidden: true }));
     expect(screen.getByRole('heading', { name: 'Recent notifications' })).toBeTruthy();
     expect(screen.getByText(message)).toBeTruthy();
@@ -1003,7 +1003,7 @@ describe('RelayApp chat controller composition', () => {
     expect(screen.getByText('/work/b')).toBeTruthy();
     expect(screen.getByText('gpt-5.6-sol')).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Primary' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Open configuration' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open menu' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Open Chat in a separate window' })).toBeNull();
   });
 

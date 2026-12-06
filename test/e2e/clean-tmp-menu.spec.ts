@@ -40,7 +40,7 @@ const partial: CleanTmpResult = {
 };
 
 async function keyboardAction(page: Page, menu: Locator, label: string) {
-  const trigger = page.getByRole('button', { name: 'Open configuration', exact: true });
+  const trigger = page.getByRole('button', { name: 'Open menu', exact: true });
   await trigger.focus();
   await page.keyboard.press('Enter');
   await expect(menu).toBeVisible();
@@ -196,7 +196,7 @@ for (const viewport of [
         expect(
           await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches),
         ).toBe(true);
-        const menu = page.locator('#configuration-panel');
+        const menu = page.locator('#header-menu');
         const action = await keyboardAction(page, menu, 'Clean TMP');
         await captureMenuTarget(page, action, testInfo, 'clean-ready-keyboard', {
           control: true,
@@ -275,9 +275,7 @@ for (const viewport of [
           await expect.poll(() => requests.length).toBe(expected);
           requests.at(-1)!.resolve({ status: outcome.status, body: outcome.body });
           await expect(menu).not.toBeVisible();
-          await expect(
-            page.getByRole('button', { name: 'Open configuration', exact: true }),
-          ).toBeFocused();
+          await expect(page.getByRole('button', { name: 'Open menu', exact: true })).toBeFocused();
           await expect(toast).toHaveCount(1);
           await toast.hover();
           await captureOutcome(page, toast, testInfo, `clean-${outcome.name}`);
@@ -303,7 +301,7 @@ for (const viewport of [
           diagnostics.consoleErrors.filter((value) => value === expectedError).length,
         ).toBeLessThanOrEqual(1);
         expectCleanThemeDiagnostics(diagnostics, { expectedConsoleErrors: [expectedError] });
-        await page.getByRole('button', { name: 'Open configuration', exact: true }).click();
+        await page.getByRole('button', { name: 'Open menu', exact: true }).click();
         await page.getByRole('button', { name: 'Notifications', exact: true }).click();
         const folders = page.getByRole('list', { name: 'Affected folders' });
         await expect(folders.getByRole('listitem')).toHaveCount(4);
@@ -340,7 +338,7 @@ test('clearing closed-session scratch requires a separate confirmation', async (
     });
   });
   await page.goto('/');
-  const menu = page.getByRole('button', { name: 'Open configuration' });
+  const menu = page.getByRole('button', { name: 'Open menu' });
   const action = page.getByRole('button', { name: 'Clear Closed Session Files' });
   const dialog = page.getByRole('dialog', { name: 'Clear temporary files from closed sessions?' });
   await menu.click();
