@@ -35,6 +35,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   const id = $props.id();
   let preparation = $state<OrgPlanPreparation | null>(null);
   let loading = $state(true);
+  let availabilityAttempt = $state(0);
   let checkingSession = $state(false);
   let validating = $state(false);
   let submitting = $state(false);
@@ -100,13 +101,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     api: ExecutePlanTransport,
   ): Promise<RelaySession | null> {
     if (result.kind !== 'eligible' || !result.workspaceSession || !api.getSession) return null;
-    const session = await api.getSession(result.workspaceSession.sessionId);
+    const session = await api.getSession(
+      result.workspaceSession.sessionId,
+      AbortSignal.timeout(15_000),
+    );
     return session.id === result.workspaceSession.sessionId ? session : null;
   }
   $effect(() => {
     const ref = reference;
     const api = transport;
     void sourceVersion;
+    void availabilityAttempt;
     return untrack(() => {
       const current = ++generation;
       const request = new AbortController();
@@ -159,6 +164,24 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     launcher.dispose();
   });
 
+  $effect(() => {
+    if (
+      !confirmed?.workspaceSession ||
+      !transport?.getSession ||
+      canReplace ||
+      checkingSession ||
+      busy ||
+      blocked ||
+      problem ||
+      !validSelection
+    )
+      return;
+    const timer = setInterval(() => {
+      if (!document.hidden) void refreshAvailability(true);
+    }, 5_000);
+    return () => clearInterval(timer);
+  });
+
   async function open(event: MouseEvent & { currentTarget: HTMLButtonElement }): Promise<void> {
     if (preparation?.kind !== 'eligible' || busy) return;
     trigger = event.currentTarget;
@@ -182,26 +205,32 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       profileSelect?.focus();
     if (openedDialog === dialogGeneration) initialFocusPending = false;
   }
-  async function refreshAvailability(): Promise<void> {
+  async function refreshAvailability(automatic = false): Promise<void> {
     if (!dialog?.open || !confirmed || !transport || busy) return;
     const current = generation;
     const snapshot = confirmed;
     const validation = ++validationGeneration;
+    const isCurrent = () =>
+      current === generation && validation === validationGeneration && !disposed && dialog?.open;
     validating = true;
     try {
+      // Check an active occupant cheaply until it settles. If it disappears or
+      // becomes idle, revalidate ownership and revision before enabling launch.
+      if (automatic && existingStatus?.state === 'working') {
+        const occupant = await readWorkspaceSession(snapshot, transport).catch(() => null);
+        if (!isCurrent()) return;
+        if (occupant?.sessionStatus?.state === 'working') {
+          existingSession = occupant;
+          return;
+        }
+      }
       const fresh = await transport.prepareOrgPlanSupervision(
         snapshot.reference,
         snapshot.revision,
         selected,
       );
       const occupant = await readWorkspaceSession(fresh, transport);
-      if (
-        current !== generation ||
-        validation !== validationGeneration ||
-        disposed ||
-        !dialog?.open
-      )
-        return;
+      if (!isCurrent()) return;
       if (fresh.kind === 'blocked') reportBlocked(fresh);
       else {
         preparation = fresh;
@@ -211,12 +240,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         blocked = false;
       }
     } catch (error) {
-      if (
-        current === generation &&
-        validation === validationGeneration &&
-        !disposed &&
-        dialog?.open
-      )
+      if (isCurrent())
         report(error instanceof Error ? error.message : 'Could not refresh plan execution.', true);
     } finally {
       if (!disposed && current === generation && validation === validationGeneration)
@@ -233,6 +257,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     if (dialog?.open) dialog.close();
   }
   async function restoreFocus(): Promise<void> {
+    if (dialog?.open) return;
+    confirmed = null;
     await tick();
     if (trigger?.isConnected) trigger.focus();
   }
@@ -288,7 +314,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     onclick={open}>Execute</AppControl
   >
   {#if reason}<span id={`${id}-reason`} class="reason" class:checking={loading} role="status"
-      >{reason}</span
+      >{reason}
+      {#if !loading && reference && transport}
+        <AppControl
+          compact
+          icon="refresh"
+          label="Retry execution check"
+          onclick={() => availabilityAttempt++}
+        />
+      {/if}</span
     >{/if}
 </div>
 <dialog
@@ -355,7 +389,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           history stay saved.
         </p>
       {:else if !checkingSession && !validating}
-        <p>Replacement requires a confirmed idle session. Refresh to check again.</p>
+        <p>Replacement requires a confirmed idle session.</p>
       {/if}
     </section>
   {/if}

@@ -40,6 +40,7 @@ test('one preparation enables Execute and survives skill profile changes through
 test('Execute shows the existing session and requires confirmation once it is idle', async ({
   page,
 }) => {
+  await page.clock.install();
   const { state, source } = await installExecuteFixture(page);
   state.workspaceSession = { sessionId: source.id, replaceAllowed: false };
   source.sessionStatus = {
@@ -76,7 +77,7 @@ test('Execute shows the existing session and requires confirmation once it is id
     reason: 'complete',
     nextExpectedAction: 'Ready for the next request.',
   };
-  await confirmation.getByRole('button', { name: 'Refresh' }).click();
+  await page.clock.fastForward(5_000);
   await expect(status.getByText('Idle', { exact: true })).toBeVisible();
   await expect(status.getByText(/history stay saved/)).toBeVisible();
   await expect(replace).toBeEnabled();

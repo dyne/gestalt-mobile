@@ -43,13 +43,12 @@ async function fixture() {
   >();
   const context = new FilesystemOrgPlanContext(workspaces, (id) => sessions.get(id) ?? null);
   const prepare = (reference: OrgPlanReference, expectedRevision?: string) => {
-    const admission = expectedRevision ? context : context.forPreview();
     return prepareOrgPlanSupervision(
       reference,
       {
-        resolveReference: (ref) => admission.resolveReference(ref),
+        resolveReference: (ref) => context.resolveReference(ref),
         read: (path, name) => plans.readExecution(path, name),
-        workspace: (path, revision) => admission.workspace(path, revision),
+        workspace: (path, revision) => context.workspace(path, revision),
         runtimeAvailable: async () => ({ available: true }),
         owner: async () => null,
         policy: assessModelPolicyAdmission,
@@ -74,7 +73,7 @@ async function fixture() {
 }
 
 describe('FilesystemOrgPlanContext', () => {
-  it('uses one authorized snapshot without resolving every unrelated catalog node', async () => {
+  it('checks only the plan ancestry for preview, confirmation and retained plans', async () => {
     const f = await fixture();
     await Promise.all(
       Array.from({ length: 150 }, (_, index) =>
@@ -83,22 +82,24 @@ describe('FilesystemOrgPlanContext', () => {
     );
     await mkdir(join(f.root, 'project', '.gestalt'), { recursive: true });
     await writeFile(join(f.root, 'project', '.gestalt', 'plan.org'), source);
-    const snapshot = vi.spyOn(f.workspaces, 'snapshot');
-    const resolve = vi.spyOn(f.workspaces, 'resolve');
-    const list = vi.spyOn(f.workspaces, 'list');
-    const result = await f.prepare({
-      kind: 'workspace',
+    const ancestors = vi.spyOn(f.workspaces, 'ancestors');
+    const reference = {
+      kind: 'workspace' as const,
       workspaceId: f.rootId,
       planName: 'project/.gestalt/plan.org',
-    });
+    };
+    const result = await f.prepare(reference);
     expect(result).toMatchObject({
       kind: 'eligible',
       workspace: { path: join(f.root, 'project') },
     });
-    expect(snapshot).toHaveBeenCalledTimes(1);
-    expect((await snapshot.mock.results[0]!.value).length).toBeGreaterThan(300);
-    expect(resolve).not.toHaveBeenCalled();
-    expect(list).not.toHaveBeenCalled();
+    if (result.kind !== 'eligible') throw new Error('fixture');
+    expect(await f.prepare(reference, result.revision)).toEqual(result);
+    expect(ancestors.mock.calls).toEqual([
+      [join(f.root, 'project', '.gestalt')],
+      [join(f.root, 'project', '.gestalt')],
+    ]);
+    expect(await ancestors.mock.results[0]!.value).toHaveLength(2);
     f.sessions.set('retained', {
       workspaceId: f.rootId,
       workspacePath: f.root,
@@ -108,8 +109,7 @@ describe('FilesystemOrgPlanContext', () => {
       ...result,
       reference: { kind: 'retained-session', sessionId: 'retained' },
     });
-    expect(snapshot).toHaveBeenCalledTimes(2);
-    expect(resolve).not.toHaveBeenCalled();
+    expect(ancestors.mock.calls.slice(2)).toEqual([[], [join(f.root, 'project', '.gestalt')]]);
   });
   it.each(['directory', 'worktree file'])(
     'chooses the plan project (%s), independently of root catalog and another session/base',

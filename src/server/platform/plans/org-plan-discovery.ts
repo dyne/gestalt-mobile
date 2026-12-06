@@ -37,23 +37,17 @@ export class OrgPlanDiscovery {
   constructor(private readonly execute: Run = run) {}
 
   async list(workspace: string): Promise<string[]> {
-    // Mark checkout roots without walking their Git metadata. A repository under
-    // a .gestalt directory is an internal checkout, not another project to list.
+    // Discover immediate Org files in each project's .gestalt directory. Internal
+    // checkouts, evidence and other directories beneath it are outside the catalog.
+    const skipped = ['.git', '.cache', 'tmp', 'node_modules', '__pycache__', '.venv'];
     const args = [
       '.',
-      '-name',
-      '.git',
-      '-print0',
-      '-prune',
-      '-o',
       '-type',
       'd',
       '(',
+      ...skipped.flatMap((name) => ['-name', name, '-o']),
       '-path',
-      '*/tmp/sessions',
-      '-o',
-      '-path',
-      '*/.gestalt/evidence',
+      '*/.gestalt/*',
       ')',
       '-prune',
       '-o',
@@ -73,7 +67,7 @@ export class OrgPlanDiscovery {
       this.command = 'find';
       output = await this.execute('find', args, workspace);
     }
-    const paths = [
+    return [
       ...new Set(
         output
           .split('\0')
@@ -81,19 +75,5 @@ export class OrgPlanDiscovery {
           .map((path) => path.replace(/^\.\//, '')),
       ),
     ];
-    const internalCheckouts = new Set(
-      paths
-        .filter(
-          (path) => path.endsWith('/.git') && path.split('/').slice(0, -2).includes('.gestalt'),
-        )
-        .map((path) => path.slice(0, -'/.git'.length)),
-    );
-    return paths.filter((path) => {
-      if (!path.endsWith('.org')) return false;
-      for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) {
-        if (internalCheckouts.has(path.slice(0, end))) return false;
-      }
-      return true;
-    });
   }
 }

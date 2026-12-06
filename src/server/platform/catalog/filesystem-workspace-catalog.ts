@@ -16,7 +16,7 @@ import type { GitWorkspace, GitWorkspaceResolver } from '../../features/git/appl
 import { isManagedScratchOwnerDirectory } from '../scratch/managed-scratch-owner.js';
 import { workspaceId } from './workspace-id.js';
 
-type Discovery = 'explorer' | 'snapshot' | 'cleanup';
+type Discovery = 'explorer' | 'cleanup';
 const explorerDepth = 2;
 const omittedExplorerDirectories = new Set(['node_modules', '__pycache__', 'cache', 'tmp', 'temp']);
 
@@ -31,14 +31,20 @@ export class FilesystemWorkspaceCatalog implements WorkspaceCatalog, GitWorkspac
   async list(): Promise<WorkspaceOption[]> {
     return [(await this.tree()).option];
   }
-  /** One authorized traversal with canonical identity/path pairs for internal consumers. */
-  async snapshot(): Promise<readonly { id: string; name: string; realPath: string }[]> {
-    const entries: { id: string; name: string; realPath: string }[] = [];
-    const collect = (entry: CatalogEntry) => {
-      entries.push({ id: entry.option.id, name: entry.option.name, realPath: entry.realPath });
-      for (const child of entry.children) collect(child);
-    };
-    collect(await this.tree('snapshot'));
+  /** Follow only the canonical ancestry of a known directory, stopping at catalog boundaries. */
+  async ancestors(directory?: string): Promise<{ id: string; name: string; realPath: string }[]> {
+    const root = await this.root;
+    const entries = [{ id: workspaceId(root), name: '/', realPath: root }];
+    if (!directory || directory === root) return entries;
+    if (!this.isWithin(root, directory) || (await realpath(directory)) !== directory) return [];
+    await access(root, constants.R_OK | constants.X_OK);
+    let parent = root;
+    for (const name of relative(root, directory).split(sep)) {
+      if (name.startsWith('.') || (await this.isGitRepository(parent))) break;
+      parent = join(parent, name);
+      await access(parent, constants.R_OK | constants.X_OK);
+      entries.push({ id: workspaceId(parent), name, realPath: parent });
+    }
     return entries;
   }
   /** Keep canonical catalog identities without treating owned scratch as workspaces. */

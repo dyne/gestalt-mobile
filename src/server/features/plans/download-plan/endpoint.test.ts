@@ -29,7 +29,7 @@ async function fixture() {
         if (id !== workspace.id) throw new Error('WORKSPACE_NOT_FOUND');
         return workspace;
       },
-      snapshot: async () => [workspace],
+      ancestors: async () => [workspace],
     },
     (id) =>
       id === 'session'

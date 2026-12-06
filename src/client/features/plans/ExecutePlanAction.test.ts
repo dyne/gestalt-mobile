@@ -125,7 +125,9 @@ describe('Execute plan confirmation', () => {
     };
     try {
       render(ExecutePlanAction, { reference, transport });
-      await waitFor(() => expect(transport.getSession).toHaveBeenCalledWith('other'));
+      await waitFor(() =>
+        expect(transport.getSession).toHaveBeenCalledWith('other', expect.any(AbortSignal)),
+      );
       const execute = screen.getByRole('button', { name: 'Execute' }) as HTMLButtonElement;
       expect(execute.disabled).toBe(false);
       await fireEvent.click(execute);
@@ -173,7 +175,10 @@ describe('Execute plan confirmation', () => {
   });
   it('keeps unknown availability disabled and reports read failure through the shared caller', async () => {
     const transport = {
-      prepareOrgPlanSupervision: vi.fn().mockRejectedValue(new Error('Profile read failed')),
+      prepareOrgPlanSupervision: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('Profile read failed'))
+        .mockResolvedValue(eligible),
       startOrgPlanSupervision: vi.fn(),
     };
     const onerror = vi.fn();
@@ -185,6 +190,9 @@ describe('Execute plan confirmation', () => {
     expect((screen.getByRole('button', { name: 'Execute' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
+    await fireEvent.click(screen.getByRole('button', { name: 'Retry execution check' }));
+    await open();
+    expect(transport.prepareOrgPlanSupervision).toHaveBeenCalledTimes(2);
   });
   it.each(['Cancel', 'Escape'])(
     'creates nothing before confirmation and restores focus on %s',
