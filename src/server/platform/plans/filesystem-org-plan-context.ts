@@ -14,8 +14,9 @@ import type {
 import type { WorkspaceCatalog } from '../../features/catalog/application/ports.js';
 
 type WorkspaceIdentity = Awaited<ReturnType<WorkspaceCatalog['resolve']>>;
-type WorkspaceSnapshotReader = Pick<WorkspaceCatalog, 'resolve'> & {
-  snapshot(): Promise<readonly WorkspaceIdentity[]>;
+type PlanWorkspaces = {
+  resolve(id: string, retainedPath?: string): Promise<WorkspaceIdentity>;
+  ancestors(directory?: string): Promise<readonly WorkspaceIdentity[]>;
 };
 
 type SessionContext = {
@@ -27,26 +28,9 @@ type SessionContext = {
 /** Resolves only identities already permitted by the normal workspace catalog. */
 export class FilesystemOrgPlanContext {
   constructor(
-    private readonly workspaces: WorkspaceSnapshotReader,
+    private readonly workspaces: PlanWorkspaces,
     private readonly session: (id: string) => SessionContext | null,
   ) {}
-
-  /** Resolve the reference and its project against one catalog read for this preview. */
-  forPreview(): FilesystemOrgPlanContext {
-    let pending: ReturnType<WorkspaceSnapshotReader['snapshot']> | undefined;
-    const snapshot = () => (pending ??= this.workspaces.snapshot());
-    return new FilesystemOrgPlanContext(
-      {
-        snapshot,
-        resolve: async (id) => {
-          const entry = (await snapshot()).find((workspace) => workspace.id === id);
-          if (!entry) throw new Error('WORKSPACE_NOT_FOUND');
-          return entry;
-        },
-      },
-      this.session,
-    );
-  }
 
   async resolveReference(
     reference: OrgPlanReference,
@@ -57,13 +41,13 @@ export class FilesystemOrgPlanContext {
     }
     const session = this.session(reference.sessionId);
     if (!session) return null;
-    const workspace = await this.workspaces.resolve(session.workspaceId);
+    const workspace = await this.workspaces.resolve(session.workspaceId, session.workspacePath);
     if (workspace.realPath !== session.workspacePath) return null;
     if (reference.kind === 'session')
       return { workspacePath: workspace.realPath, planName: reference.planName };
     // Absolute file identity comes from durable server state, never a client path.
     const retained = session.lastOrgPlan?.path;
-    const root = await this.root();
+    const [root] = await this.workspaces.ancestors();
     if (!retained || !root || !isAbsolute(retained) || !within(root.realPath, retained))
       return null;
     return {
@@ -76,11 +60,9 @@ export class FilesystemOrgPlanContext {
     canonicalPath: string,
     fileRevision: string,
   ): Promise<{ workspace: OrgPlanWorkspace; revision: string } | null> {
-    const permitted = await this.workspaces.snapshot();
-    const containing = permitted.filter((workspace) => within(workspace.realPath, canonicalPath));
-    if (!containing.length) return null;
-    containing.sort((a, b) => b.realPath.length - a.realPath.length);
-    const root = containing.reduce((a, b) => (a.realPath.length < b.realPath.length ? a : b));
+    const containing = await this.workspaces.ancestors(dirname(canonicalPath));
+    const root = containing[0];
+    if (!root) return null;
     if ((await realpath(canonicalPath)) !== canonicalPath) return null;
     let selected: typeof root | undefined;
     let owner: string | undefined;
@@ -104,7 +86,7 @@ export class FilesystemOrgPlanContext {
       }
       if (directory === root.realPath) break;
     }
-    selected ??= containing.find((workspace) => workspace.realPath === owner) ?? containing[0];
+    selected ??= containing.find((workspace) => workspace.realPath === owner) ?? containing.at(-1);
     if (!selected || basename(selected.realPath) === '.gestalt') return null;
     const canonical = await realpath(selected.realPath);
     const metadata = await stat(canonical);
@@ -122,10 +104,6 @@ export class FilesystemOrgPlanContext {
       )
       .digest('hex');
     return { workspace: { id: selected.id, name: selected.name, path: canonical }, revision };
-  }
-
-  private async root() {
-    return (await this.workspaces.snapshot())[0] ?? null;
   }
 }
 

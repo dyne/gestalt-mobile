@@ -145,7 +145,7 @@ describe('FilesystemWorkspacePlanCatalog', () => {
     expect(readFile).toHaveBeenCalledTimes(4);
   });
 
-  it('finds only Org files in .gestalt folders across repositories, including nested folders', async () => {
+  it('finds direct .gestalt Org files across projects and skips nested and generated directories', async () => {
     const root = await workspace();
     await Promise.all([
       mkdir(join(root, '.gestalt')),
@@ -156,6 +156,11 @@ describe('FilesystemWorkspacePlanCatalog', () => {
       mkdir(join(root, 'first', '.gestalt', 'evidence'), { recursive: true }),
       mkdir(join(root, 'first', 'tmp', 'sessions', 'copy', '.gestalt'), { recursive: true }),
     ]);
+    for (const dir of ['.git', '.cache', 'tmp', 'node_modules', '__pycache__', '.venv']) {
+      const cached = join(root, 'first', dir, 'copy', '.gestalt');
+      await mkdir(cached, { recursive: true });
+      await writeFile(join(cached, 'ignored.org'), plan('Cached'));
+    }
     await Promise.all([
       writeFile(join(root, 'ignored.org'), plan('Ignored')),
       writeFile(join(root, '.gestalt', 'legacy.org'), plan('Legacy')),
@@ -188,12 +193,11 @@ describe('FilesystemWorkspacePlanCatalog', () => {
         title: 'Legacy',
         previewAvailable: true,
       }),
-      expect.objectContaining({ planName: 'first/.gestalt/nested/deep.org', title: 'Deep' }),
       expect.objectContaining({ planName: 'second/.gestalt/same.org', title: 'Second' }),
     ]);
   });
 
-  it('collapses same-name copies within an owner while keeping independent plans', async () => {
+  it('keeps independent projects and permits direct reads of unlisted nested plans', async () => {
     const root = await workspace();
     for (const dir of ['.gestalt/copy', '.gestalt/version', 'other/.gestalt'])
       await mkdir(join(root, dir), { recursive: true });
@@ -209,13 +213,12 @@ describe('FilesystemWorkspacePlanCatalog', () => {
     expect((await catalog.list(root)).map((entry) => entry.planName)).toEqual([
       '.gestalt/renamed.org',
       '.gestalt/roadmap.org',
-      '.gestalt/version/roadmap.org',
       'other/.gestalt/roadmap.org',
     ]);
 
     await writeFile(join(root, '.gestalt/roadmap.org'), archiveOrgPlan(original));
     const entries = await catalog.list(root, true);
-    expect(entries).toHaveLength(4);
+    expect(entries).toHaveLength(3);
     expect(entries.at(-1)).toMatchObject({ planName: '.gestalt/roadmap.org', archived: true });
     expect(await catalog.read(root, '.gestalt/copy/roadmap.org')).toMatchObject({
       kind: 'available',

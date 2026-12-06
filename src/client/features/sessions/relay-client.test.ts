@@ -62,7 +62,8 @@ describe('relay client', () => {
       requests.push({ url: String(url), init });
       return new Response(JSON.stringify(blocked), { status: 409 });
     });
-    const signal = new AbortController().signal;
+    const controller = new AbortController();
+    const signal = controller.signal;
     const reference = {
       kind: 'workspace' as const,
       workspaceId: 'opaque/id',
@@ -72,7 +73,9 @@ describe('relay client', () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]!.url).toBe('/api/plans/prepare');
     expect(requests[0]!.init?.method).toBe('POST');
-    expect(requests[0]!.init?.signal).toBe(signal);
+    expect(requests[0]!.init?.signal?.aborted).toBe(false);
+    controller.abort();
+    expect(requests[0]!.init?.signal?.aborted).toBe(true);
     expect(JSON.parse(String(requests[0]!.init?.body))).toEqual({
       ...reference,
       expectedRevision: 'seen',

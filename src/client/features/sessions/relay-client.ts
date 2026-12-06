@@ -448,8 +448,8 @@ export function createRelayClient(fetcher: typeof fetch = fetch) {
         { path, recursive: true },
         key,
       ),
-    getSession: (sessionId: string) =>
-      get<RelaySession>(`/api/sessions/${encodeURIComponent(sessionId)}`),
+    getSession: (sessionId: string, signal?: AbortSignal) =>
+      get<RelaySession>(`/api/sessions/${encodeURIComponent(sessionId)}`, signal),
     refreshActivity: (sessionId: string) =>
       request<void>(`/api/sessions/${encodeURIComponent(sessionId)}/activity/refresh`, {}),
     setAutopilot: (sessionId: string, enabled: boolean, key?: string) =>
@@ -489,7 +489,9 @@ export function createRelayClient(fetcher: typeof fetch = fetch) {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ ...reference, expectedRevision, skillProfile }),
-        signal,
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(20_000)])
+          : AbortSignal.timeout(20_000),
       });
       if (response.ok || response.status === 409)
         return response.json() as Promise<OrgPlanPreparation>;

@@ -2768,11 +2768,10 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     skillProfile?: string,
     ownUnpublishedLaunchId?: string,
   ) => {
-    const context = expectedRevision ? orgPlanContext : orgPlanContext.forPreview();
     return prepareOrgPlanSupervision(
       reference,
       {
-        resolveReference: (ref) => context.resolveReference(ref),
+        resolveReference: (ref) => orgPlanContext.resolveReference(ref),
         workspaceSession: async (workspacePath) => {
           const occupant = workspaceSession(workspacePath);
           if (
@@ -2786,7 +2785,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           }
           return occupant;
         },
-        workspace: (path, revision) => context.workspace(path, revision),
+        workspace: (path, revision) => orgPlanContext.workspace(path, revision),
         read: (workspacePath, planName) =>
           workspacePlanCatalog.readExecution(workspacePath, planName),
         runtimeAvailable: async () =>
