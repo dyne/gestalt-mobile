@@ -177,8 +177,6 @@ try {
   report.settings = {
     model: prepared.settings.model,
     reasoningEffort: prepared.settings.reasoningEffort,
-    executorModel: prepared.settings.executorModel,
-    executorReasoningEffort: prepared.settings.executorReasoningEffort,
     sandbox: prepared.settings.sandbox,
     approvalPolicy: prepared.settings.approvalPolicy,
     skillProfile: prepared.settings.skillProfile,

@@ -25,12 +25,13 @@ describe('session defaults', () => {
         approvalPolicy: 'never',
       };
       await mkdir(join(home, '.gestalt'));
-      await writeFile(join(home, '.gestalt/session-defaults.json'), JSON.stringify(defaults));
+      await writeFile(
+        join(home, '.gestalt/session-defaults.json'),
+        JSON.stringify({ ...defaults, executorModel: 'retired', executorReasoningEffort: 'high' }),
+      );
       await expect(new FilesystemSessionDefaults(home).read()).resolves.toEqual({
         ...defaults,
         reasoningEffort: 'medium',
-        executorModel: 'gpt-5.6-terra',
-        executorReasoningEffort: 'high',
       });
     } finally {
       await rm(home, { recursive: true, force: true });
@@ -47,8 +48,7 @@ describe('session defaults', () => {
       provider: 'codex',
       model: 'gpt-6.1-sol',
       reasoningEffort: 'medium',
-      executorModel: 'gpt-5.6-terra',
-      executorReasoningEffort: 'high',
+
       sandbox: 'workspace-git',
       approvalPolicy: 'never',
     };

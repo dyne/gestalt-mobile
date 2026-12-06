@@ -64,12 +64,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     models?: string[];
     selectedModel?: string;
     reasoningEffort?: ThinkingLevel;
-    executorModels?: string[];
-    executorModel?: string;
-    executorReasoningEffort?: ThinkingLevel;
     onreasoningchange?: (value: ThinkingLevel) => void;
-    onexecutormodelchange?: (value: string) => void;
-    onexecutorreasoningchange?: (value: ThinkingLevel) => void;
     /** Provider chosen for the new session; defaults to codex. */
     provider?: LlmProvider;
     /** Whether the kimi CLI is installed; enables the Kimi provider option when true. */
@@ -142,12 +137,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     models = [],
     selectedModel = '',
     reasoningEffort = 'medium',
-    executorModels = [],
-    executorModel = 'gpt-5.6-terra',
-    executorReasoningEffort = 'high',
     onreasoningchange = () => {},
-    onexecutormodelchange = () => {},
-    onexecutorreasoningchange = () => {},
     provider = 'codex',
     kimiAvailable = false,
     modelsLoading = false,
@@ -622,35 +612,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <div class="advanced-content">
           <section class="session-settings" aria-label="New session settings">
             <div class="advanced-model-settings">
-              {#if provider === 'codex'}
-                <fieldset class="executor-settings">
-                  <legend>Org-plan executor</legend>
-                  <label for="executor-model"
-                    >Executor model
-                    <select
-                      id="executor-model"
-                      value={executorModel}
-                      onchange={(event) => onexecutormodelchange(event.currentTarget.value)}
-                    >
-                      {#each [...new Set( [executorModel, ...executorModels] )] as model (model)}<option
-                          value={model}>{model}</option
-                        >{/each}
-                    </select>
-                  </label>
-                  <label for="executor-thinking"
-                    >Executor thinking
-                    <select
-                      id="executor-thinking"
-                      value={executorReasoningEffort}
-                      onchange={(event) =>
-                        onexecutorreasoningchange(event.currentTarget.value as ThinkingLevel)}
-                    >
-                      {#each thinkingLevels as level (level)}<option value={level}>{level}</option
-                        >{/each}
-                    </select>
-                  </label>
-                </fieldset>
-              {/if}
               <fieldset class="supervisor-settings">
                 <legend>Main supervisor</legend>
                 {#if provider === 'codex'}
@@ -1124,15 +1085,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
   .advanced-model-settings {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 1rem;
     margin-block-end: 0.75rem;
     min-inline-size: 0;
-  }
-
-  .supervisor-settings {
-    grid-column: 2;
   }
 
   .provider-control {
@@ -1141,7 +1098,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     min-inline-size: 0;
   }
 
-  .executor-settings,
   .supervisor-settings {
     display: grid;
     gap: 0.65rem;
@@ -1223,9 +1179,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       gap: 0.75rem;
     }
     .create-session-actions :global(.new-session-button) {
-      grid-column: auto;
-    }
-    .supervisor-settings {
       grid-column: auto;
     }
   }

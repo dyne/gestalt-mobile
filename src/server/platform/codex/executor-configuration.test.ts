@@ -6,7 +6,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { readExecutorConfiguration } from './executor-configuration.js';
-import { decodeCodexPolicyCatalog } from './codex-model-catalog.js';
+import { decodeCodexPolicyCatalog, readCodexPolicyCatalog } from './codex-model-catalog.js';
 
 const input = { rootThreadId: 'astra-root', threadId: 'luna-child', taskPath: '/root/l1_g2' };
 const thread = () => ({
@@ -168,6 +168,21 @@ describe('runtime catalog policy projection', () => {
     { data: [...catalog().data, ...catalog().data] },
   ])('keeps incomplete or malformed catalog unknown: %j', (raw) => {
     expect(decodeCodexPolicyCatalog(raw)).toBeNull();
+  });
+  it('reads releases from every catalog page and rejects repeated cursors', async () => {
+    const row = (id: string) => ({
+      id,
+      supportedReasoningEfforts: [{ reasoningEffort: 'medium' }],
+    });
+    const first = { data: [row('gpt-8.2-sol')], nextCursor: 'second' };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce({ data: [row('gpt-8.10-sol')] });
+    const catalog = await readCodexPolicyCatalog(request);
+    expect(request).toHaveBeenNthCalledWith(2, 'model/list', { cursor: 'second' });
+    expect(catalog?.models).toHaveLength(2);
+    expect(await readCodexPolicyCatalog(vi.fn().mockResolvedValue(first))).toBeNull();
   });
   it('uses a deterministic content digest and preserves exact runtime effort support', () => {
     const raw = {

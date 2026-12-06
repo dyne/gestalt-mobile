@@ -71,7 +71,7 @@ describe('prelaunch model selection evidence', () => {
             ...base.plan!.steps[0]!,
             modelPolicy: {
               ...policy,
-              model: 'gpt-6.1-terra',
+              model: 'terra',
               reasoningEffort: 'high',
             },
           },
@@ -79,12 +79,19 @@ describe('prelaunch model selection evidence', () => {
       },
     };
     const reader = new ExecutorLaunchValidationReader(() => ctx, {
-      read: async () => observed([{ id: 'gpt-6.1-terra', reasoningEfforts: ['high'] }]),
+      read: async () =>
+        observed(
+          ['gpt-8.2-terra', 'gpt-8.10-terra', 'gpt-9-astra'].map((id) => ({
+            id,
+            reasoningEfforts: ['high'],
+          })),
+        ),
     });
     expect(await reader.read('s')).toMatchObject({
       validated: true,
       code: 'CATALOG_MATCH',
-      requested: { model: 'gpt-6.1-terra', reasoningEffort: 'high' },
+      requested: { model: 'terra', reasoningEffort: 'high' },
+      resolvedModel: 'gpt-8.10-terra',
     });
   });
   it('validates an existing TODO policy before any child exists without fabricating settings or a server revision', async () => {

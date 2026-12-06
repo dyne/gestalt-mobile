@@ -235,34 +235,19 @@ describe('SessionsView session base tree', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(screen.getByLabelText('Model thinking').closest('.advanced-settings')).toBeTruthy();
-    expect(screen.getByLabelText('Executor model').closest('.advanced-settings')).toBeTruthy();
+    expect(screen.queryByLabelText('Executor model')).toBeNull();
     expandAdvanced();
     expect(screen.getByRole('tree', { name: 'Session base' })).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Save as defaults' }));
     expect(onsavedefaults).toHaveBeenCalledOnce();
   });
 
-  it('changes supervisor and executor thinking independently', async () => {
+  it('changes supervisor thinking', async () => {
     const onreasoningchange = vi.fn();
-    const onexecutormodelchange = vi.fn();
-    const onexecutorreasoningchange = vi.fn();
-    renderView({
-      executorModels: ['gpt-6.1-sol'],
-      onreasoningchange,
-      onexecutormodelchange,
-      onexecutorreasoningchange,
-    });
+    renderView({ onreasoningchange });
     expandAdvanced();
     await fireEvent.change(screen.getByLabelText('Model thinking'), { target: { value: 'high' } });
-    await fireEvent.change(screen.getByLabelText('Executor model'), {
-      target: { value: 'gpt-6.1-sol' },
-    });
-    await fireEvent.change(screen.getByLabelText('Executor thinking'), {
-      target: { value: 'xhigh' },
-    });
     expect(onreasoningchange).toHaveBeenCalledWith('high');
-    expect(onexecutormodelchange).toHaveBeenCalledWith('gpt-6.1-sol');
-    expect(onexecutorreasoningchange).toHaveBeenCalledWith('xhigh');
   });
 
   it('requires confirmation to close and permits cancelling', async () => {

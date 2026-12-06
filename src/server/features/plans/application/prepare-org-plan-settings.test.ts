@@ -18,12 +18,7 @@ import { startSession } from '../../sessions/start-session/use-case.js';
 import type { SkillProfile } from '../../skills/model/skill-profile.js';
 import type { RelaySessionSnapshot } from '../../sessions/model/relay-session.js';
 
-const catalog = [
-  newSessionFallback.model,
-  newSessionFallback.executorModel,
-  'supervisor-custom',
-  'executor-custom',
-];
+const catalog = [newSessionFallback.model, 'supervisor-custom', 'executor-custom'];
 const saved: SessionDefaults = {
   ...newSessionFallback,
   workspaceId: 'unrelated-session-base',
@@ -31,8 +26,7 @@ const saved: SessionDefaults = {
   provider: 'codex',
   model: 'supervisor-custom',
   reasoningEffort: 'high',
-  executorModel: 'executor-custom',
-  executorReasoningEffort: 'medium',
+
   sandbox: 'read-only',
   approvalPolicy: 'on-request',
 };
@@ -76,7 +70,7 @@ function fixture(defaults: SessionDefaults | null = null) {
 describe('prepareOrgPlanSettings', () => {
   it('shares the unset model catalog fallback with ordinary session creation', async () => {
     const f = fixture();
-    f.deps.models.list = async () => ['catalog-first', newSessionFallback.executorModel];
+    f.deps.models.list = async () => ['catalog-first'];
     const prepared = await prepareOrgPlanSettings('/plan-project', f.deps);
     const manual = await startSession(
       { workspaceId: 'plan-project', profile: 'default', provider: 'codex' },
@@ -157,8 +151,7 @@ describe('prepareOrgPlanSettings', () => {
         provider: 'codex',
         model: manual.model,
         reasoningEffort: manual.modelSettings?.reasoningEffort,
-        executorModel: manual.modelSettings?.executorModel,
-        executorReasoningEffort: manual.modelSettings?.executorReasoningEffort,
+
         sandbox: manual.executionPolicy?.sandbox,
         approvalPolicy: manual.executionPolicy?.approvalPolicy,
       });
@@ -180,7 +173,7 @@ describe('prepareOrgPlanSettings', () => {
       settings: {
         provider: 'codex',
         model: newSessionFallback.model,
-        executorModel: saved.executorModel,
+
         sandbox: saved.sandbox,
         approvalPolicy: saved.approvalPolicy,
       },
@@ -188,20 +181,17 @@ describe('prepareOrgPlanSettings', () => {
     expect(f.deps.models.list).toHaveBeenCalledExactlyOnceWith('codex');
   });
 
-  it.each(['supervisor', 'executor'])(
-    'rejects an unavailable saved %s model without substitution',
-    async (field) => {
-      const f = fixture({
-        ...saved,
-        ...(field === 'supervisor' ? { model: 'removed' } : { executorModel: 'removed' }),
-      });
-      expect(await prepareOrgPlanSettings('/plan-project', f.deps)).toMatchObject({
-        kind: 'unavailable',
-        code: 'MODEL_UNAVAILABLE',
-      });
-      expect(f.deps.profiles.require).not.toHaveBeenCalled();
-    },
-  );
+  it('rejects an unavailable saved supervisor model', async () => {
+    const f = fixture({
+      ...saved,
+      model: 'removed',
+    });
+    expect(await prepareOrgPlanSettings('/plan-project', f.deps)).toMatchObject({
+      kind: 'unavailable',
+      code: 'MODEL_UNAVAILABLE',
+    });
+    expect(f.deps.profiles.require).not.toHaveBeenCalled();
+  });
 
   it('reports failed/invalid defaults and missing model catalogs explicitly', async () => {
     const f = fixture();
@@ -256,7 +246,7 @@ describe('prepareOrgPlanSettings', () => {
     const result = await prepareOrgPlanSettings('/plan-project', f.deps, 'chosen');
     expect(result).toMatchObject({
       kind: 'available',
-      settings: { model: saved.model, executorModel: saved.executorModel, skillProfile: 'chosen' },
+      settings: { model: saved.model, skillProfile: 'chosen' },
       effectiveSkillSelection: {
         selectedProfileName: 'chosen',
         capabilities: { playwright: { enabled: true } },

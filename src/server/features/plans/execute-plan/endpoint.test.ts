@@ -83,7 +83,7 @@ function lifecycle() {
           selectedProfileName: 'supervisor',
           skills: [{ name: 'gestalt:org-plan', path: '/skills/org/SKILL.md', enabled: true }],
         },
-        models: { list: async () => [newSessionFallback.model, newSessionFallback.executorModel] },
+        models: { list: async () => [newSessionFallback.model] },
         activate,
       },
     ),
@@ -138,8 +138,6 @@ it('creates and publishes an ordinary Codex session and one accepted recorded bo
           model: newSessionFallback.model,
           modelSettings: {
             reasoningEffort: newSessionFallback.reasoningEffort,
-            executorModel: newSessionFallback.executorModel,
-            executorReasoningEffort: newSessionFallback.executorReasoningEffort,
           },
           executionPolicy: { sandbox: 'workspace-git', approvalPolicy: 'never' },
           effectiveSkillSelection: { selectedProfileName: 'supervisor' },

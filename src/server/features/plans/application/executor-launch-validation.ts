@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { resolvePolicyModel } from '../../../../shared/model-class.js';
 import {
   assessModelPolicyAdmission,
   type ModelPolicyStatus,
@@ -65,6 +66,7 @@ export class ExecutorLaunchValidationReader {
       l1: { id: l1Id, position: index + 1 },
       policyDigest: executionPolicyDigest(policy),
       requested: { model: policy.model, reasoningEffort: policy.reasoningEffort },
+      resolvedModel: null as string | null,
       validated: false,
       code: 'CATALOG_UNAVAILABLE' as string,
       catalog: null as {
@@ -110,7 +112,7 @@ export class ExecutorLaunchValidationReader {
       revisionSource: 'normalized-content-digest',
       observedAt: result.observedAt,
     };
-    const available = result.catalog.models.find((model) => model.id === policy.model);
+    const available = resolvePolicyModel(policy.model, result.catalog.models);
     if (!available)
       return finish(
         'MODEL_UNAVAILABLE',
@@ -121,6 +123,7 @@ export class ExecutorLaunchValidationReader {
         'EFFORT_UNSUPPORTED',
         'The runtime catalog does not support the requested effort. Do not change effort silently.',
       );
+    report.resolvedModel = available.id;
     report.validated = true;
     return finish(
       'CATALOG_MATCH',

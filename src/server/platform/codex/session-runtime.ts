@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { resolvePolicyModel } from '../../../shared/model-class.js';
 import { ORG_PLAN_CAPABILITIES } from '../plans/org-plan-capabilities.js';
 import { WorkspaceSessionConflict } from '../../features/sessions/application/workspace-conflict.js';
 import type { RuntimeReleaseStore } from '../../features/sessions/application/runtime-release-store.js';
@@ -12,7 +13,7 @@ import type {
   SessionScratch,
   ServiceScratchLease,
 } from '../../features/sessions/application/session-scratch.js';
-import { decodeCodexPolicyCatalog } from './codex-model-catalog.js';
+import { readCodexPolicyCatalog } from './codex-model-catalog.js';
 import type { RuntimePolicyCatalogRead } from '../../features/plans/application/executor-launch-validation.js';
 
 import {
@@ -733,14 +734,12 @@ export class CodexSessionRuntime {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let catalog;
     try {
-      catalog = decodeCodexPolicyCatalog(
-        await Promise.race([
-          resource.process.rpc.request('model/list', {}),
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error('EXECUTOR_CATALOG_UNAVAILABLE')), 5_000);
-          }),
-        ]),
-      );
+      catalog = await Promise.race([
+        readCodexPolicyCatalog((method, params) => resource.process.rpc.request(method, params)),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('EXECUTOR_CATALOG_UNAVAILABLE')), 5_000);
+        }),
+      ]);
     } catch {
       return { kind: 'unavailable', code: 'CATALOG_UNAVAILABLE' };
     } finally {
@@ -765,7 +764,7 @@ export class CodexSessionRuntime {
   async validateExecutorPolicy(
     sessionId: string,
     policy: { model: string; reasoningEffort: string },
-  ): Promise<void> {
+  ): Promise<string> {
     const resource = this.sessions.get(sessionId);
     const result = await this.readExecutorPolicyCatalog({
       sessionId,
@@ -773,10 +772,11 @@ export class CodexSessionRuntime {
     });
     if (result.kind !== 'observed') throw new Error('EXECUTOR_CATALOG_UNAVAILABLE');
     const catalog = result.catalog;
-    const model = catalog.models.find((entry) => entry.id === policy.model);
+    const model = resolvePolicyModel(policy.model, catalog.models);
     if (!model) throw new Error('EXECUTOR_MODEL_UNAVAILABLE');
     if (!model.reasoningEfforts.includes(policy.reasoningEffort))
       throw new Error('EXECUTOR_EFFORT_UNSUPPORTED');
+    return model.id;
   }
 
   /** The sole authoritative in-process ownership probe.  It never launches a child. */

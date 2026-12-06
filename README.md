@@ -69,20 +69,16 @@ access control; it remains loopback-only and does not reuse production state.
 
 ## Session defaults
 
-The Sessions tab starts with the session base, Skills profile and Model (`gpt-6.1-sol`).
-Expand **Advanced settings** to change model thinking, the Org-plan executor model
-and thinking, provider, sandbox, or approval policy, or to manage skill profiles.
-The executor starts with `gpt-5.6-terra` and high thinking; the supervisor uses medium thinking.
-Executor overrides preserve the installed role instructions and belong to each new session.
-These settings are launch defaults, not a mandatory L1 model. The Org supervisor's
-explicit runtime-supported model/effort choice wins; conflicting fixed roles use
-the default-agent override route with executor duties. Follow-ups without an L1
-policy preserve the existing child's settings instead of repinning defaults.
+The Sessions tab starts with the session base, skills profile and supervisor model.
+Advanced settings control supervisor thinking, provider, sandbox, and approval policy.
+Org plan authors choose a model class and effort for each L1. Mobile resolves
+the latest release of that class from the runtime catalog when work starts or resumes.
+Existing exact model selections remain pinned.
+
 **Save as defaults** stores the
 current session settings in `~/.gestalt/session-defaults.json` on the relay host.
 New browser visits load those settings; Advanced settings starts collapsed.
-On desktop, Advanced settings groups the Org-plan executor and Main supervisor side by side;
-on phones, the groups stack. Recent sessions expose **Copy to CLI** directly, and the header
+Recent sessions expose **Copy to CLI** directly, and the header
 menu offers **Copy session to CLI** for the selected session while viewing Chat.
 Without saved settings, Mobile uses the workspace root, the default skills
 profile, Codex, Git-writable workspace access, and automatic approvals.
@@ -501,7 +497,7 @@ At startup, Gestalt Mobile asks the installed Codex app-server for its available
 models and a running Kimi web server for the Kimi catalog. If the Codex request
 fails, Mobile tries the installed CLI's `codex debug models` command. Use
 **Refresh models** beside the model picker to reload the selected provider's
-catalog. New Codex sessions prefer `gpt-6.1-sol` when available. The selected model is
+catalog. New Codex sessions prefer the latest available `sol` release when no supervisor model has been saved. The selected model is
 stored with the relay session and shown in managed session entries; in chat,
 `/model` lists only models of the session's own provider.
 

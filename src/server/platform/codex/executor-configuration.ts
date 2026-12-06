@@ -6,7 +6,7 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import type { ExecutorConfigurationRead } from '../../features/plans/application/executor-model-evidence.js';
-import { decodeCodexPolicyCatalog } from './codex-model-catalog.js';
+import { readCodexPolicyCatalog } from './codex-model-catalog.js';
 
 type Rpc = { request(method: string, params: unknown): Promise<unknown> };
 const record = (value: unknown): Record<string, unknown> | null =>
@@ -76,7 +76,7 @@ export async function readExecutorConfiguration(
     return { kind: 'unavailable', code: 'RUNTIME_UNAVAILABLE' };
   let catalog = null;
   try {
-    catalog = decodeCodexPolicyCatalog(await request('model/list', {}));
+    catalog = await readCodexPolicyCatalog(request);
   } catch {
     /* Unknown support cannot become an empty successful catalog. */
   }

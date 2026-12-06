@@ -669,7 +669,12 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             selectedPlan?.modelPolicyVersion === 1
               ? selectedPlan.steps[currentExecutableL1Index(selectedPlan)]?.modelPolicy
               : undefined;
-          if (selectedPolicy) await runtime.validateExecutorPolicy(sessionId, selectedPolicy);
+          const validated = selectedPolicy
+            ? {
+                policy: selectedPolicy,
+                model: await runtime.validateExecutorPolicy(sessionId, selectedPolicy),
+              }
+            : undefined;
           await options.autopilotBeforeTurnAccepted?.({ sessionId, controlId });
           requireOrgExecutionAdmission(sessionId);
           if (
@@ -683,7 +688,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           const continuationPrompt = recovery?.providerRetry?.resumeRoot
             ? providerContinuationPrompt
             : launchIdentity
-              ? autopilotExecutorLaunchPrompt(launchIdentity, supervisedPlans.find(sessionId))
+              ? autopilotExecutorLaunchPrompt(launchIdentity, selectedPlan, validated)
               : AUTOPILOT_CONTINUATION_PROMPT;
           const executorRecovery =
             recovery?.supervision?.outcome === 'probeRequired' &&
@@ -2066,9 +2071,9 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             throw new Error(`EXECUTOR_POLICY_BLOCKED:${report?.code ?? 'CHILD_BINDING_UNKNOWN'}`);
           // The supervisor's current L1 choice is applied at this safe turn
           // boundary, including a deliberate change from the child's old model.
-          await runtime!.validateExecutorPolicy(sessionId, report.requested);
+          const model = await runtime!.validateExecutorPolicy(sessionId, report.requested);
           assertCurrent();
-          return { ...report.requested, assertCurrent };
+          return { ...report.requested, model, assertCurrent };
         },
         sessionScratch,
         new SqliteRuntimeReleaseStore(database),
@@ -3160,7 +3165,12 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                   createId: randomUUID,
                   now: () => new Date().toISOString(),
                   settings: (source) =>
-                    debugExecutionSettings(source, () => debugWorkspace.settings()),
+                    debugExecutionSettings(source, () =>
+                      debugWorkspace.settings({
+                        model: source.provider === 'codex' ? source.model : undefined,
+                        reasoningEffort: source.modelSettings?.reasoningEffort,
+                      }),
+                    ),
                   capture: async (id, capturedContext, agent) => {
                     const captured = await debugWorkspace.capture(id, capturedContext, agent);
                     return {
