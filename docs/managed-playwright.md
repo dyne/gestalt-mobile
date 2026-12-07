@@ -48,6 +48,9 @@ session; use the supported external Chrome path or correct the installation.
 
 In Mobile, open **Skills**, edit the desired named profile and enable **Browser
 access (Playwright)**. Select that profile when creating the Codex session.
+Use **Test Playwright** in the profile editor to check the host's default managed
+installation. The test launches a disposable browser, reports the package,
+Chrome and Node status, and leaves profile consent and session state unchanged.
 The global profile and workspace-default profile systems preserve an explicit
 capability field; legacy version-1 YAML has no browser consent. A version-2
 profile can contain:

@@ -1953,6 +1953,30 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     skillsLoaded = true;
   }
 
+  async function testPlaywright(workspaceId: string) {
+    try {
+      const result = await relay.testPlaywright(workspaceId);
+      if (
+        result.installation !== 'installed' ||
+        !result.readiness.ready ||
+        result.readiness.browserTest !== 'passed'
+      )
+        toastQueue.enqueue({
+          kind: 'error',
+          code: 'PLAYWRIGHT_TEST_FAILED',
+          message: 'The host browser did not pass the Playwright test. See the result below.',
+        });
+      return result;
+    } catch (error) {
+      toastQueue.enqueue({
+        kind: 'error',
+        code: 'PLAYWRIGHT_TEST_FAILED',
+        message: error instanceof Error ? error.message : 'The Playwright test could not complete.',
+      });
+      return null;
+    }
+  }
+
   async function refreshSkillProfiles(): Promise<void> {
     try {
       const profiles = await relay.listSkillProfiles();
@@ -2759,6 +2783,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             {#if skillsState}
               <SkillsView
                 {skillsState}
+                ontestplaywright={testPlaywright}
                 onrefresh={(state) => state.refresh()}
                 onprofileschange={() => void refreshSkillProfiles()}
                 heading="Skill profile editor"

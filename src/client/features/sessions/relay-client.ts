@@ -26,6 +26,7 @@ import type { DebugConfirmation, SelfDebugSession } from '../../../shared/contra
 import type { AgentActivitySnapshot } from '../agent-activity/contracts.js';
 import type { AutopilotSnapshot } from '../autopilot/contracts.js';
 import type { ProfileCapabilities } from '../../../shared/contracts/profile-capabilities.js';
+import type { PlaywrightDiagnostic } from '../../../shared/contracts/managed-playwright.js';
 
 export type WorkspacePlanEntry = Readonly<{
   planName: string;
@@ -648,6 +649,8 @@ export function createRelayClient(fetcher: typeof fetch = fetch) {
       ),
     listSkillProfiles: (signal?: AbortSignal) =>
       get<RelaySkillProfileList>('/api/skill-profiles', signal),
+    testPlaywright: (workspaceId: string) =>
+      request<PlaywrightDiagnostic>('/api/skills/playwright/test', { workspaceId }),
     replaceSkillProfile: (
       name: string,
       profile: Pick<RelaySkillProfile, 'version' | 'name' | 'skills' | 'capabilities'>,

@@ -8,6 +8,7 @@
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { PlaywrightDiagnostic } from '../../../shared/contracts/managed-playwright.js';
 
 import type { RelaySkillProfile } from '../sessions/relay-client.js';
 import SkillsView from './SkillsView.svelte';
@@ -75,6 +76,42 @@ async function renderedAlwaysAdvertised() {
 }
 
 describe('SkillsView', () => {
+  it('tests the host browser without changing or saving profile consent', async () => {
+    const state = new SkillsState(client);
+    state.workspaceId = 'workspace';
+    const complete = Promise.withResolvers<PlaywrightDiagnostic>();
+    const testBrowser = vi.fn(() => complete.promise);
+    render(SkillsView, {
+      skillsState: state,
+      onrefresh: vi.fn(),
+      onprofileschange: vi.fn(),
+      ontestplaywright: testBrowser,
+    });
+
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Test Playwright' });
+    await fireEvent.click(button);
+    expect(testBrowser).toHaveBeenCalledExactlyOnceWith('workspace');
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText('Testing the host browser…')).toBeTruthy();
+    complete.resolve({
+      installation: 'installed',
+      readiness: {
+        ready: true,
+        package: 'ready',
+        chrome: 'ready',
+        chromeVersion: '151.0.1',
+        node: 'ready',
+        browserTest: 'passed',
+      },
+    });
+    expect(
+      await screen.findByText('Playwright launched the host browser successfully.'),
+    ).toBeTruthy();
+    expect(button.disabled).toBe(false);
+    expect(state.playwrightEnabled).toBe(false);
+    expect(state.dirty).toBe(false);
+  });
+
   it('lists None last and starts an empty draft when it is selected', async () => {
     const state = await rendered();
     const selector = screen.getByLabelText('Skill profile');

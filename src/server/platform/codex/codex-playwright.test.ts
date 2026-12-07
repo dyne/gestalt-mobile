@@ -8,13 +8,9 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { PlaywrightReadiness } from '../../../shared/contracts/managed-playwright.js';
 import { CodexPlaywright, type PlaywrightAuthority } from './codex-playwright.js';
-import {
-  ManagedPlaywright,
-  playwrightServerName,
-  playwrightTools,
-  type PlaywrightReadiness,
-} from './managed-playwright.js';
+import { ManagedPlaywright, playwrightServerName, playwrightTools } from './managed-playwright.js';
 import type { CodexCapabilityState } from './capability-contracts.js';
 import type { RelaySessionSnapshot } from '../../features/sessions/model/relay-session.js';
 import { compileSkillOverride } from '../../features/skills/model/skill-profile.js';

@@ -8,12 +8,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import Icon from '../../components/Icon.svelte';
   import { tick } from 'svelte';
 
+  import type { PlaywrightDiagnostic } from '../../../shared/contracts/managed-playwright.js';
   import type { SkillsState } from './skills-state.js';
 
   type Props = {
     skillsState: SkillsState;
     onrefresh: (state: SkillsState) => Promise<void>;
     onprofileschange: () => void;
+    ontestplaywright?: (workspaceId: string) => Promise<PlaywrightDiagnostic | null>;
     heading?: string;
   };
 
@@ -21,6 +23,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     skillsState,
     onrefresh,
     onprofileschange,
+    ontestplaywright,
     heading = 'Manage skill profiles',
   }: Props = $props();
   let revision = $state(0);
@@ -29,6 +32,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let deleteTrigger = $state<HTMLButtonElement | null>(null);
   let deleteDialog = $state<HTMLDialogElement | null>(null);
   let profileChoice = $state('__new__');
+  let browserTesting = $state(false);
+  let browserResult = $state<PlaywrightDiagnostic | null>(null);
   let snapshot = $derived.by(() => {
     revision;
     return skillsState;
@@ -43,6 +48,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   async function refreshSkills(): Promise<void> {
     await onrefresh(snapshot);
     changed();
+  }
+
+  async function testBrowser(): Promise<void> {
+    if (!ontestplaywright || browserTesting) return;
+    browserResult = null;
+    browserTesting = true;
+    try {
+      browserResult = await ontestplaywright(snapshot.workspaceId);
+    } finally {
+      browserTesting = false;
+    }
   }
 
   function selectSavedProfile(event: Event): void {
@@ -170,6 +186,41 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         dedicated browser profile for this workspace, separate from your personal browser. Host
         browser access follows MCP permissions, beyond the agent shell sandbox.
       </p>
+      {#if ontestplaywright}
+        <button
+          type="button"
+          class="browser-test"
+          disabled={browserTesting}
+          onclick={() => void testBrowser()}
+        >
+          Test Playwright
+        </button>
+        <div role="status">
+          {#if browserTesting}
+            <p>Testing the host browser…</p>
+          {:else if browserResult?.installation === 'absent'}
+            <p>
+              Managed Playwright is not installed. Run <code>gestalt playwright install</code> on the
+              host.
+            </p>
+          {:else if browserResult?.installation === 'unavailable'}
+            <p>The host could not read the managed Playwright installation.</p>
+          {:else if browserResult?.installation === 'installed'}
+            {@const result = browserResult.readiness}
+            <p>
+              {result.ready && result.browserTest === 'passed'
+                ? 'Playwright launched the host browser successfully.'
+                : result.browserTest === 'failed'
+                  ? 'Playwright could not launch and test the host browser.'
+                  : 'The browser launch test did not run.'}
+            </p>
+            <p>
+              Playwright: {result.package} · Chrome: {result.chromeVersion ?? result.chrome} · Node:
+              {result.node}
+            </p>
+          {/if}
+        </div>
+      {/if}
     </fieldset>
     <div class="profile-actions">
       <button
@@ -325,6 +376,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
   .browser-access legend {
     font-weight: 650;
+  }
+  .browser-test {
+    margin-block-start: 0.65rem;
   }
   .browser-toggle {
     display: flex;

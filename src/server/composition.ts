@@ -865,7 +865,8 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   const skillProvenance = new ManagedSkillProvenance(codexHome);
   const serenaInstallation = new ManagedSerena();
   const capabilities = new CodexCapabilities(new CodexSerena(serenaInstallation));
-  const playwright = new CodexPlaywright(new ManagedPlaywright(), sessionScratch);
+  const managedPlaywright = new ManagedPlaywright();
+  const playwright = new CodexPlaywright(managedPlaywright, sessionScratch);
   const playwrightAuthority = (session: RelaySessionSnapshot): PlaywrightAuthority => {
     const plan = supervisedPlans.findCurrent(session.id);
     const active = plan?.steps[currentExecutableL1Index(plan)];
@@ -2961,6 +2962,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       },
       skills: {
         workspaces,
+        testPlaywright: (cwd) => managedPlaywright.testLaunch(cwd),
         profiles: options.profiles,
         catalog: editorSkillCatalog,
         selections: skillProfiles,
