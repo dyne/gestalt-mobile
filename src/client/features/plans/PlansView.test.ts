@@ -32,6 +32,31 @@ const plan = {
 };
 
 describe('PlansView', () => {
+  it('checks Org file links before making them open in the workspace viewer', async () => {
+    const files = ['docs/run book.md', 'README', 'missing.txt'];
+    const checkreferences = vi.fn(async () => files.slice(0, 2));
+    const onreference = vi.fn();
+    render(PlansView, {
+      catalog: { kind: 'ready', workspaceId: 'one', entries: [entry] },
+      state: {
+        kind: 'org-source',
+        planName: 'roadmap.org',
+        title: 'Roadmap',
+        source:
+          '* Notes\n- Goal :: [[file:docs/run book.md][Run book]] [[file:README]] [[file:missing.txt][Missing]]',
+      },
+      onopen: vi.fn(),
+      onclose: vi.fn(),
+      checkreferences,
+      onreference,
+    });
+
+    await fireEvent.click(await screen.findByRole('link', { name: 'Run book' }));
+    expect(checkreferences).toHaveBeenCalledWith(files, expect.any(AbortSignal));
+    expect(onreference).toHaveBeenCalledExactlyOnceWith('docs/run book.md');
+    expect(screen.getByRole('link', { name: 'file:README' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Missing' })).toBeNull();
+  });
   it.each(['supervised', 'org-source'])('shows the full %s source path below the title', (kind) => {
     const sourcePath = '/work/Project with spaces/.gestalt/roadmap.org';
     render(PlansView, {

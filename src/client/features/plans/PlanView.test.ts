@@ -83,6 +83,20 @@ function detail(id: string): HTMLDetailsElement {
   return document.querySelector<HTMLDetailsElement>(`details[data-step-id="${id}"]`)!;
 }
 
+it('renders Org links from supervised milestone descriptions', () => {
+  const step = {
+    ...l1,
+    description: {
+      goal: l1.description.goal,
+      notes: 'See [[https://example.org/review][Review]].',
+    },
+  };
+  render(PlanView, { state: ready({ steps: [step] }) });
+  expect(screen.getByRole('link', { name: 'Review' }).getAttribute('href')).toBe(
+    'https://example.org/review',
+  );
+});
+
 beforeEach(() => {
   HTMLElement.prototype.scrollIntoView = scrollIntoView;
 });

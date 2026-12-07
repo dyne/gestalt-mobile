@@ -124,6 +124,10 @@ current task. Opening a
 catalog entry reads it relative to the application root; chat links retain their
 session-relative interpretation.
 
+Plan text supports Org links such as `[[https://example.org/guide][Guide]]` and
+`[[file:runbook.md][Runbook]]`, along with Markdown links. File links open in
+Mobile's workspace viewer after the relay verifies the target.
+
 ### Versioned model policy
 
 Version-1 plans separate requested model choices from assurance. Existing plans
