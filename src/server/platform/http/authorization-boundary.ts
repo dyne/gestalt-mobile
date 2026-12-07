@@ -29,7 +29,22 @@ export function registerAuthorizationBoundary(
   app: FastifyInstance,
   deps: AuthorizationBoundaryDependencies,
 ): void {
+  const origin = new URL(deps.publicOrigin);
+  const port = origin.port ? `:${origin.port}` : '';
+  const localAliases =
+    origin.protocol === 'http:' && origin.hostname === 'localhost'
+      ? new Set([`127.0.0.1${port}`, `[::1]${port}`])
+      : new Set<string>();
   app.addHook('onRequest', async (request, reply) => {
+    // Keep browser navigation on the configured WebAuthn relying party.
+    if (
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      (request.url === '/' || request.url.startsWith('/?')) &&
+      localAliases.has(request.headers.host ?? '')
+    )
+      return reply
+        .header('Cache-Control', 'no-store')
+        .redirect(`${origin.origin}${request.url}`, 307);
     if (!request.url.startsWith('/api/')) return;
     if (isUnsafe(request.method) && request.headers.origin !== deps.publicOrigin)
       return reply

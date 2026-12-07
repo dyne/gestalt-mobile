@@ -12,7 +12,7 @@ import { registerAuthorizationBoundary } from './authorization-boundary.js';
 const origin = 'https://gestalt.example:8443';
 const clock = { now: () => new Date('2026-08-02T00:00:00.000Z') };
 
-async function app() {
+async function app(publicOrigin = origin) {
   const instance = fastify();
   let calls = 0;
   registerAuthorizationBoundary(instance, {
@@ -20,8 +20,9 @@ async function app() {
       sessionDevice: (token: string) => (token === 'live' ? ('device' as never) : null),
     } as never,
     clock,
-    publicOrigin: origin,
+    publicOrigin,
   });
+  instance.get('/', async () => ({ app: true }));
   instance.get('/api/auth/status', async () => ({ status: 'locked' }));
   instance.post('/api/auth/login/options', async () => ({ options: {} }));
   instance.post('/api/auth/login/verify', async () => ({ status: 'authenticated' }));
@@ -40,6 +41,44 @@ async function app() {
 }
 
 describe('authorization boundary', () => {
+  it.each(['127.0.0.1', '[::1]'])(
+    'redirects the loopback browser entry on %s and keeps the API protected',
+    async (host) => {
+      const { instance } = await app('http://localhost:3000');
+      const headers = { host: `${host}:3000` };
+      try {
+        const entry = await instance.inject({ method: 'GET', url: '/?test=1', headers });
+        expect(entry.statusCode).toBe(307);
+        expect(entry.headers.location).toBe('http://localhost:3000/?test=1');
+        expect(entry.headers['cache-control']).toBe('no-store');
+        expect((await instance.inject({ url: '/api/bootstrap', headers })).statusCode).toBe(401);
+        const mutation = await instance.inject({
+          method: 'POST',
+          url: '/api/auth/register/options',
+          headers: { ...headers, origin: `http://${host}:3000` },
+        });
+        expect(mutation.statusCode).toBe(403);
+      } finally {
+        await instance.close();
+      }
+    },
+  );
+
+  it('keeps canonical, different-port and HTTPS-backed browser entries unchanged', async () => {
+    const local = (await app('http://localhost:3000')).instance;
+    const deployed = (await app()).instance;
+    try {
+      for (const host of ['localhost:3000', '127.0.0.1:3001', 'relay.example:3000']) {
+        expect((await local.inject({ url: '/', headers: { host } })).statusCode).toBe(200);
+      }
+      expect(
+        (await deployed.inject({ url: '/', headers: { host: '127.0.0.1:3000' } })).statusCode,
+      ).toBe(200);
+    } finally {
+      await Promise.all([local.close(), deployed.close()]);
+    }
+  });
+
   it.each([
     ['GET', '/api/auth/status'],
     ['POST', '/api/auth/login/options'],
