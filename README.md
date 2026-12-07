@@ -342,7 +342,7 @@ checks with `npm run format:check`, `npm run license:check`, `npm run check`,
 | `--cwd <path>`                    | Saved root or current directory | Root containing selectable workspaces                              |
 | `--host <address>`                | `127.0.0.1`                     | HTTP listen address                                                |
 | `--port <number>`                 | `3000`                          | HTTP listen port, from 1 through 65535                             |
-| `--public-origin <origin>`        | Loopback Vite origin            | Exact browser origin for passkeys, required for non-loopback hosts |
+| `--public-origin <origin>`        | `http://localhost:<port>`       | Exact browser origin for passkeys, required for non-loopback hosts |
 | `--preview-origin <origin>`       | Disabled                        | Separate HTTPS hostname for passkey-protected web previews         |
 | `--preview-gateway-port <number>` | `8080`                          | Loopback listener for the preview site's reverse proxy             |
 | `--preview-target-port <number>`  | `5173`                          | Port of the loopback app server used by web previews               |
@@ -392,12 +392,15 @@ while real filesystem paths remain server-side.
 ## Passkey deployment and operating limits
 
 Gestalt Mobile has built-in passkey authentication, but does **not** terminate
-TLS. `--public-origin` must be the exact origin the browser uses, including its
-external HTTPS scheme and port. `http://localhost` is the development-only
-exception; every other browser origin must be HTTPS. For example, a local
-developer may use `--public-origin http://localhost:3000`, while a deployed
-relay may listen locally on `127.0.0.1:3000` behind
-`https://relay.example.org` with `--public-origin https://relay.example.org`.
+TLS. For local use, open the printed `http://localhost:<port>` URL in a browser
+with passkey support. The loopback listener may use `127.0.0.1` or `::1`.
+Opening either numeric address on that port takes you to the matching
+`localhost` page to enroll or sign in.
+
+Set `--public-origin` to the exact browser origin, including its scheme and port.
+Browser origins other than `http://localhost` require HTTPS. A deployed relay
+may listen on `127.0.0.1:3000` behind `https://relay.example.org` with
+`--public-origin https://relay.example.org`.
 
 For mobile or network use, put a trusted HTTPS reverse proxy or tunnel in front
 of the relay. It must preserve the external host and origin, cookies, and

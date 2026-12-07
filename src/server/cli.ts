@@ -528,5 +528,7 @@ export async function runCli(dependencies: CliDependencies = {}): Promise<number
     throw error;
   }
   stdout.write(`Gestalt Mobile listening on ${address}\n`);
+  if (config.passkeyAuthEnabled && address !== config.relyingParty.publicOrigin)
+    stdout.write(`Open ${config.relyingParty.publicOrigin} in your browser.\n`);
   return 0;
 }

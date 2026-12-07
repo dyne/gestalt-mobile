@@ -369,7 +369,9 @@ describe('runCli', () => {
       }),
     );
     expect(listen).toHaveBeenCalledWith({ host: '127.0.0.1', port: 43210 });
-    expect(stdout.value()).toBe('Gestalt Mobile listening on http://127.0.0.1:43210\n');
+    expect(stdout.value()).toBe(
+      'Gestalt Mobile listening on http://127.0.0.1:43210\nOpen http://localhost:43210 in your browser.\n',
+    );
   });
 
   it('starts without passkey access control only after warning prominently', async () => {

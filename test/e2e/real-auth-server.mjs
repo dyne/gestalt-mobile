@@ -92,7 +92,7 @@ const app = await buildApp({
     since: () => [],
     subscribe: () => () => {},
   },
-  preview: { service: preview, origin: previewOrigin },
+  preview: { service: preview, origin: async () => previewOrigin },
   // The authenticated client normally reads this production-backed profile route.
   skills: {
     workspaces: {

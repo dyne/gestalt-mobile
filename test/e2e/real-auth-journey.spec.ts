@@ -102,7 +102,11 @@ test.describe('real SimpleWebAuthn browser journey', () => {
     const first = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const firstPage = await first.newPage();
     const firstAuthenticator = await virtualPasskey(first, firstPage);
-    await firstPage.goto('/');
+    await firstPage.goto('http://127.0.0.1:4173/');
+    await expect(firstPage).toHaveURL('http://localhost:4173/');
+    expect(await firstPage.evaluate(() => isSecureContext && !!window.PublicKeyCredential)).toBe(
+      true,
+    );
     await expect(
       firstPage.getByRole('heading', { name: 'Authorize the first device' }),
     ).toBeVisible();
