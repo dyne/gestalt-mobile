@@ -11,16 +11,14 @@ import { withCapabilityInstructions } from './instruction-blocks.js';
 import type { SessionScratch } from '../../features/sessions/application/session-scratch.js';
 import type { RelaySessionSnapshot } from '../../features/sessions/model/relay-session.js';
 import type { AvailableSkill } from '../../features/skills/model/skill-profile.js';
-import { managedPlaywrightRequestSchema } from '../../../shared/contracts/managed-playwright.js';
+import {
+  managedPlaywrightRequestSchema,
+  type PlaywrightReadiness,
+} from '../../../shared/contracts/managed-playwright.js';
 import { profileCapabilitiesSchema } from '../../../shared/contracts/profile-capabilities.js';
 import { beforeDeadline } from './capability-deadline.js';
 import type { CodexCapabilityState } from './capability-contracts.js';
-import {
-  ManagedPlaywright,
-  playwrightServerName,
-  playwrightTools,
-  type PlaywrightReadiness,
-} from './managed-playwright.js';
+import { ManagedPlaywright, playwrightServerName, playwrightTools } from './managed-playwright.js';
 
 type Rpc = { request(method: string, params: unknown): Promise<unknown> };
 export type PlaywrightAuthority = {

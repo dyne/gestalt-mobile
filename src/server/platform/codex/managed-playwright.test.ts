@@ -6,8 +6,31 @@
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { ManagedPlaywright } from './managed-playwright.js';
+
+it('opts into a launch probe only after finding a managed installation', async () => {
+  const adapter = new ManagedPlaywright({});
+  const check = vi.spyOn(adapter, 'check').mockResolvedValueOnce({ status: 'absent' });
+  const readiness = {
+    ready: true,
+    package: 'ready',
+    chrome: 'ready',
+    node: 'ready',
+    chromeVersion: '151.0.1',
+    browserTest: 'passed',
+  } as const;
+  const ready = vi.spyOn(adapter, 'ready').mockResolvedValue(readiness);
+
+  expect(await adapter.testLaunch('/workspace')).toEqual({ installation: 'absent' });
+  expect(ready).not.toHaveBeenCalled();
+
+  check.mockResolvedValueOnce({ status: 'installed', manager: '/manager', version: '0.0.85' });
+  expect(await adapter.testLaunch('/workspace')).toEqual({ installation: 'installed', readiness });
+  expect(ready).toHaveBeenCalledExactlyOnceWith('/manager', '/workspace', expect.any(Number), [
+    '--launch',
+  ]);
+});
 
 it('resolves doctor readiness only after its real private process group is absent', async () => {
   const base = join(process.cwd(), 'tmp', 'mobile-scratch-tests');

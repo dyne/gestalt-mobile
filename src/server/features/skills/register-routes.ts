@@ -11,6 +11,7 @@ import { registerDeleteSkillProfile } from './delete-profile/endpoint.js';
 import { registerListAvailableSkills } from './list-available/endpoint.js';
 import { registerListSkillProfiles } from './list-profiles/endpoint.js';
 import { registerReplaceSkillProfile } from './replace-profile/endpoint.js';
+import { registerTestPlaywright } from './test-playwright/endpoint.js';
 
 export function registerSkillRoutes(
   app: FastifyInstance,
@@ -21,4 +22,9 @@ export function registerSkillRoutes(
   registerListSkillProfiles(app, deps.skills);
   registerReplaceSkillProfile(app, deps.skills);
   registerDeleteSkillProfile(app, deps.skills);
+  if (deps.skills.testPlaywright)
+    registerTestPlaywright(app, {
+      workspaces: deps.skills.workspaces,
+      testPlaywright: deps.skills.testPlaywright,
+    });
 }

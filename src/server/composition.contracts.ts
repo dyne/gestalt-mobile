@@ -10133,6 +10133,7 @@ describe('production composition', () => {
         ['HEAD', '/api/maintenance/upgrade', '/api/maintenance/upgrade', 'protected'],
         ['GET', '/api/skills', '/api/skills', 'protected'],
         ['HEAD', '/api/skills', '/api/skills', 'protected'],
+        ['POST', '/api/skills/playwright/test', '/api/skills/playwright/test', 'protected'],
         ['GET', '/api/skill-profiles', '/api/skill-profiles', 'protected'],
         ['HEAD', '/api/skill-profiles', '/api/skill-profiles', 'protected'],
         ['PUT', '/api/skill-profiles/:name', '/api/skill-profiles/default', 'protected'],

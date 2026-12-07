@@ -9,6 +9,10 @@ import { access, readFile, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { spawn } from 'node:child_process';
+import type {
+  PlaywrightDiagnostic,
+  PlaywrightReadiness,
+} from '../../../shared/contracts/managed-playwright.js';
 import { withoutSessionScratch } from '../scratch/child-environment.js';
 import { stopOwnedProcessGroup } from '../scratch/owned-process-group.js';
 
@@ -22,15 +26,6 @@ export const playwrightTools = [
 ];
 export type PlaywrightInstallation =
   { status: 'absent' | 'unavailable' } | { status: 'installed'; manager: string; version: string };
-export type PlaywrightReadiness = Readonly<{
-  ready: boolean;
-  package: 'ready' | 'unavailable' | 'unknown';
-  chrome: 'ready' | 'unavailable' | 'unknown';
-  node: 'ready' | 'unavailable' | 'unknown';
-  chromeVersion: string | null;
-  browserTest?: 'passed' | 'failed' | 'not-run';
-  playwrightVersion?: string | null;
-}>;
 const unknownReadiness = (): PlaywrightReadiness => ({
   ready: false,
   package: 'unknown',
@@ -85,6 +80,15 @@ export class ManagedPlaywright {
         status: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : 'unavailable',
       };
     }
+  }
+
+  async testLaunch(cwd: string): Promise<PlaywrightDiagnostic> {
+    const installation = await this.check();
+    if (installation.status !== 'installed') return { installation: installation.status };
+    const readiness = await this.ready(installation.manager, cwd, Date.now() + 15_000, [
+      '--launch',
+    ]);
+    return { installation: 'installed', readiness };
   }
 
   /** Doctor never repairs or installs. --launch explicitly opts into an isolated browser test. */

@@ -6,6 +6,22 @@
 
 import { z } from 'zod';
 
+type ReadinessStatus = 'ready' | 'unavailable' | 'unknown';
+
+export type PlaywrightReadiness = Readonly<{
+  ready: boolean;
+  package: ReadinessStatus;
+  chrome: ReadinessStatus;
+  node: ReadinessStatus;
+  chromeVersion: string | null;
+  browserTest?: 'passed' | 'failed' | 'not-run';
+  playwrightVersion?: string | null;
+}>;
+
+export type PlaywrightDiagnostic =
+  | { installation: 'absent' | 'unavailable' }
+  | { installation: 'installed'; readiness: PlaywrightReadiness };
+
 export const managedPlaywrightRequestSchema = z
   .object({
     capability: z.literal('playwright'),

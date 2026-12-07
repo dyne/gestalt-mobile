@@ -57,6 +57,7 @@ import type { ListAvailableSkillsDependencies } from './features/skills/list-ava
 import type { ListSkillProfilesDependencies } from './features/skills/list-profiles/endpoint.js';
 import type { ReplaceSkillProfileDependencies } from './features/skills/replace-profile/endpoint.js';
 import type { DeleteSkillProfileDependencies } from './features/skills/delete-profile/endpoint.js';
+import type { TestPlaywrightDependencies } from './features/skills/test-playwright/endpoint.js';
 import type {
   AuthorizationRepository,
   Clock,
@@ -277,7 +278,8 @@ export type AppDependencies = {
   skills?: ListAvailableSkillsDependencies &
     ListSkillProfilesDependencies &
     ReplaceSkillProfileDependencies &
-    DeleteSkillProfileDependencies;
+    DeleteSkillProfileDependencies &
+    Partial<Pick<TestPlaywrightDependencies, 'testPlaywright'>>;
   auth?: {
     repository: AuthorizationRepository;
     clock: Clock;
