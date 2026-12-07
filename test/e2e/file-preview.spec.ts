@@ -43,7 +43,7 @@ for (const width of [390, 1280]) {
           planName,
           title: 'Preview roadmap',
           source:
-            '#+TITLE: Preview roadmap\n* TODO Read files\n- Notes :: Read =docs/README.md=\n  Then =config.json=\n  Browse =docs=\n  Missing =missing.txt=',
+            '#+TITLE: Preview roadmap\n* TODO Read files\n- Notes :: Read [[file:docs/README.md][docs/README.md]]\n  Then =config.json=\n  Browse =docs=\n  Missing =missing.txt=',
         },
       }),
     );
@@ -92,7 +92,7 @@ for (const width of [390, 1280]) {
     await page.goto('/');
     await page.getByRole('button', { name: 'Plan', exact: true }).click();
     await page.getByRole('button', { name: 'Open Preview roadmap' }).click();
-    const notes = page.locator('.notes').filter({ hasText: 'Read' });
+    const notes = page.locator('.descriptions .notes').filter({ hasText: /^Read docs/ });
     await expect(notes).toBeVisible();
     await expect(notes.getByRole('link')).toHaveCount(0);
     expect(requests).toHaveLength(0);

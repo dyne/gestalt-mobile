@@ -48,3 +48,28 @@ it('keeps unchecked references as code until their existence is verified', async
   expect(screen.getByRole('link', { name: 'existing.txt' })).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'missing.txt' })).toBeNull();
 });
+
+it('renders bracketed Org URLs and safe Markdown links while keeping code and unsupported links inert', () => {
+  const text = [
+    '[[https://example.org/doc?q=a=b][Read the guide]]',
+    '[[https://example.org/]]',
+    '[Release notes](https://example.org/releases)',
+    '= [[https://example.org/code][Code sample]] =',
+    '~[[https://example.org/verbatim][Verbatim sample]]~',
+    '[[javascript:alert(1)][Unsupported]]',
+    '[[https://user@example.org/][Credentials]]',
+    '[[https://\\[::1\\]/][IPv6 guide]]',
+  ].join('\n');
+  const { container } = render(OrgNotes, { text });
+  const link = screen.getByRole('link', { name: 'Read the guide' });
+  expect(link.getAttribute('href')).toBe('https://example.org/doc?q=a=b');
+  expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  expect(screen.getAllByRole('link').map((item) => item.textContent)).toEqual([
+    'Read the guide',
+    'https://example.org/',
+    'Release notes',
+    'IPv6 guide',
+  ]);
+  expect(container.querySelectorAll('code')).toHaveLength(2);
+  expect(container.querySelector('code')?.textContent).toContain('[[https://example.org/code]');
+});

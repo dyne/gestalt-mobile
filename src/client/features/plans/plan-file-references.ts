@@ -5,13 +5,13 @@
  */
 import type { PlanState } from './plan-controller.js';
 import type { WorkspaceOrgPreview } from '../sessions/relay-client.js';
+import { parsePlanInline } from './plan-inline.js';
 
 export function planFileReferences(state: PlanState | WorkspaceOrgPreview | null): string[] {
   const paths = new Set<string>();
   const collect = (text: string) => {
-    for (const match of text.matchAll(/=([^=\n]+)=/g)) {
-      const path = match[1]!.trim();
-      if (path) paths.add(path);
+    for (const part of parsePlanInline(text)) {
+      if (part.kind === 'file') paths.add(part.path);
     }
   };
   if (state?.kind === 'org-source') collect(state.source);

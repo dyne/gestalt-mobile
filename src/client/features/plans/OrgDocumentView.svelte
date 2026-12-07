@@ -70,9 +70,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <section class="org-section" style:--org-depth={Math.max(0, section.level - 1)}>
           <div class="section-heading">
             {#if section.level === 1}
-              <h3>{section.title}</h3>
+              <h3><OrgNotes text={section.title} {onreference} {verifiedReferences} /></h3>
             {:else}
-              <h4>{section.title}</h4>
+              <h4><OrgNotes text={section.title} {onreference} {verifiedReferences} /></h4>
             {/if}
             {#if section.state}<span class={`state state-${section.state.toLowerCase()}`}
                 >{section.state}</span
