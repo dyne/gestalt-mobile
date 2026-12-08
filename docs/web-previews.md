@@ -92,7 +92,17 @@ JSON array in that account's `preview.json`.
 
 ## Start the app and open a preview
 
-Run the app's dev server separately on the Mobile host. The gateway targets
+1. Sign in to Mobile and open the chat for the website's workspace.
+2. Choose **Configuration → Start Preview**. Mobile opens a preview tab and asks
+   the agent to start or reuse the website. The request includes the effective
+   local port, the public hostname and examples for Vite, VitePress, Hugo and Astro.
+   During an active turn, Mobile queues the request. You can leave a draft in
+   the composer. If the server is still starting, the preview tab retries the
+   connection. Check the chat for setup progress or a port conflict.
+3. Choose **Configuration → Stop Preview** to revoke browser access. The dev
+   server runs as a separate process in the workspace.
+
+The gateway targets
 `127.0.0.1:5173` by default. For another port, change `targetPort` in the host
 file. You can also use `--preview-target-port <port>` as a startup default.
 Choose an unprivileged port distinct from the Mobile and gateway ports.
@@ -108,12 +118,6 @@ with Mobile.
 __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=preview.example.org \
   npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
-
-1. Sign in to Mobile and open an active chat.
-2. Choose **Configuration → Start Preview**. The menu shows the action once
-   Mobile reports that the gateway is available for an active chat. The app
-   opens in a new tab with a preview cookie scoped to that hostname.
-3. Choose **Configuration → Stop Preview** when you're done.
 
 Mobile publishes one configured app for one chat at a time. Mobile accepts the
 preview cookie for up to one hour, while the associated login remains valid.

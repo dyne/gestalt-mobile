@@ -5,13 +5,14 @@
  */
 
 import type { FastifyInstance } from 'fastify';
+import type { PreviewTarget } from '../../../shared/contracts/preview.js';
 import type { PreviewService } from './application/service.js';
 import { registerOpenPreview } from './open-preview/endpoint.js';
 import { registerStopPreview } from './stop-preview/endpoint.js';
 
 export type PreviewRoutes = {
   service: Pick<PreviewService, 'open' | 'stop'>;
-  origin(): Promise<string | undefined>;
+  target(): Promise<PreviewTarget | undefined>;
   impeccableAvailable?(sessionId: string): boolean | Promise<boolean>;
 };
 
