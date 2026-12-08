@@ -11,7 +11,7 @@ import type { ImpeccableHelper } from './impeccable.js';
 
 export class PreviewPublication {
   private current?: { config: PreviewConfig; gateway: ReturnType<typeof createPreviewGateway> };
-  private pending?: Promise<string | undefined>;
+  private pending?: Promise<PreviewConfig | undefined>;
   private closing = false;
 
   constructor(
@@ -20,17 +20,17 @@ export class PreviewPublication {
     private readonly impeccableHelper: (id: string) => Promise<ImpeccableHelper | undefined>,
   ) {}
 
-  private async start(config: PreviewConfig): Promise<string> {
+  private async start(config: PreviewConfig): Promise<PreviewConfig> {
     const gateway = createPreviewGateway(
       { ...config, impeccableHelper: this.impeccableHelper },
       this.service,
     );
     await gateway.start();
     this.current = { config, gateway };
-    return config.origin;
+    return config;
   }
 
-  refresh(): Promise<string | undefined> {
+  refresh(): Promise<PreviewConfig | undefined> {
     if (this.closing) return Promise.resolve(undefined);
     this.pending ??= this.apply().finally(() => {
       this.pending = undefined;
@@ -38,7 +38,7 @@ export class PreviewPublication {
     return this.pending;
   }
 
-  private async apply(): Promise<string | undefined> {
+  private async apply(): Promise<PreviewConfig | undefined> {
     const config = await this.load().catch(() => undefined);
     if (this.closing) return;
     const previous = this.current?.config;
@@ -48,7 +48,7 @@ export class PreviewPublication {
       previous.port === config.port &&
       previous.targetPort === config.targetPort
     )
-      return previous.origin;
+      return previous;
     await this.withdraw();
     if (config && !this.closing) return this.start(config).catch(() => undefined);
   }

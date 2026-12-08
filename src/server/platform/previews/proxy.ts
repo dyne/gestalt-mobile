@@ -79,7 +79,19 @@ function responseHeaders(upstream: IncomingHttpHeaders): IncomingHttpHeaders {
   return headers;
 }
 
-export function unavailable(response: ServerResponse): void {
+function unavailable(response: ServerResponse, waitingForServer: boolean): void {
+  if (waitingForServer) {
+    response
+      .writeHead(502, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        refresh: '5',
+      })
+      .end(
+        '<!doctype html><title>Starting preview</title><p>Waiting for the website. This tab will retry in five seconds. Check the chat for setup progress.</p>',
+      );
+    return;
+  }
   response
     .writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
     .end('The preview server is unavailable. Start the configured dev server and retry.');
@@ -126,10 +138,16 @@ export function proxyHttp(
     untrack();
     if (!response.writableFinished) upstream.destroy();
   });
-  upstream.once('error', () => {
+  upstream.once('error', (error: NodeJS.ErrnoException) => {
     browser.unpipe(upstream);
     browser.resume();
-    if (!response.headersSent && !response.destroyed) unavailable(response);
+    if (!response.headersSent && !response.destroyed)
+      unavailable(
+        response,
+        error.code === 'ECONNREFUSED' &&
+          browser.method === 'GET' &&
+          browser.headers['sec-fetch-dest'] === 'document',
+      );
     else response.destroy();
   });
   upstream.once('response', (incoming) => {

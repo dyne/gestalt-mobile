@@ -2859,7 +2859,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       },
     );
     return {
-      routes: { service, origin: () => publication.refresh(), impeccableAvailable },
+      routes: { service, target: () => publication.refresh(), impeccableAvailable },
       publication,
     };
   })();

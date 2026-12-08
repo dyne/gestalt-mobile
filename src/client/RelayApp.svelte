@@ -52,6 +52,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import { reconciliationRecoveryMessage } from '../shared/contracts/autopilot-recovery.js';
   import { createAttentionToastDedupe } from './features/autopilot/attention-toast-dedupe.js';
   import Composer from './features/chat/Composer.svelte';
+  import { previewSetupPrompt } from './features/chat/preview-setup-prompt.js';
   import { initialiseUploads } from './features/files/upload-state.js';
   import MessageList from './features/chat/MessageList.svelte';
   import type { SessionRetrievalReadiness } from '../shared/contracts/retrieval-readiness.js';
@@ -355,6 +356,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       : legacyImpeccable?.id === selectedSession?.id && legacyImpeccable?.available === true,
   );
   let openingImpeccable = false;
+  const openingPreviews = new Set<string>();
   const readinessEligible = $derived(
     Boolean(
       selectedSession &&
@@ -491,21 +493,33 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
   async function openPreview(impeccable = false): Promise<boolean> {
     const id = selectedSession?.id;
-    if (!id) return false;
+    if (!id || openingPreviews.has(id)) return false;
     const preview = window.open('about:blank', '_blank');
     if (!preview) {
       reportRelayError(null, 'PREVIEW_POPUP_BLOCKED');
       return false;
     }
     preview.opener = null;
+    openingPreviews.add(id);
     try {
-      const { url } = await relay.openPreview(id, impeccable);
+      const { url, target } = await relay.openPreview(id, impeccable);
+      if (id !== sessionId || preview.closed) {
+        preview.close();
+        return false;
+      }
       preview.location.replace(url);
+      if (!impeccable) {
+        const instructions = previewSetupPrompt(target);
+        if (chatController.canSubmit('queue')) await chatController.queue(instructions);
+        else await chatController.send(instructions);
+      }
       return true;
     } catch (error) {
       preview.close();
       reportRelayError(error, 'PREVIEW_OPEN_FAILED');
       return false;
+    } finally {
+      openingPreviews.delete(id);
     }
   }
 

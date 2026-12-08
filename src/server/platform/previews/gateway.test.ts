@@ -73,7 +73,7 @@ describe('passkey-protected preview', () => {
       },
       preview: {
         service,
-        origin: async () => previewOrigin,
+        target: async () => ({ origin: previewOrigin, targetPort: 5173 }),
         impeccableAvailable: (id) => id === 'session-1',
       },
       logger: console,
@@ -195,6 +195,23 @@ describe('passkey-protected preview', () => {
     expect(cookie).toContain('Secure; HttpOnly; SameSite=Strict');
     return cookie.split(';', 1)[0];
   }
+
+  it('retries browser navigation while the local dev server is starting', async () => {
+    const cookie = await viewerCookie();
+    const port = (upstream.address() as AddressInfo).port;
+    await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    const headers = { cookie, 'sec-fetch-dest': 'document' };
+    const waiting = await gatewayRequest('/app', { headers });
+    expect(waiting.status).toBe(502);
+    expect(waiting.headers.refresh).toBe('5');
+    expect(
+      (await gatewayRequest('/asset.js', { headers: { cookie } })).headers.refresh,
+    ).toBeUndefined();
+    const ready = once(upstream, 'listening');
+    upstream.listen(port, '127.0.0.1');
+    await ready;
+    expect((await gatewayRequest('/app', { headers })).status).toBe(200);
+  });
 
   it('keeps Impeccable browser requests behind an explicit edit grant and revokes the event stream', async () => {
     const ordinary = await viewerCookie();

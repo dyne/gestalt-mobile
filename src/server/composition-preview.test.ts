@@ -235,7 +235,7 @@ it('reloads independent preview gateways on two relays without replacing the act
     db.close();
   }
 
-  async function openPreview(port: number): Promise<string> {
+  async function openPreview(port: number, targetPort: number): Promise<string> {
     const response = await app.inject({
       method: 'POST',
       url: `/api/sessions/${sessionId}/preview`,
@@ -243,6 +243,7 @@ it('reloads independent preview gateways on two relays without replacing the act
     });
     expect(response.statusCode, response.body).toBe(200);
     const url = new URL(response.json().url);
+    expect(response.json().target).toEqual({ origin: url.origin, targetPort });
     expect(url.origin).toBe('https://preview.example');
     const exchange = await previewRequest(port, url.pathname, { code: url.hash.slice(1) });
     expect(exchange.status).toBe(204);
@@ -282,7 +283,7 @@ it('reloads independent preview gateways on two relays without replacing the act
   await expect(previewRequest(otherGateway.port, '/.gestalt-preview')).resolves.toMatchObject({
     status: 421,
   });
-  const oldCookie = await openPreview(initial.port);
+  const oldCookie = await openPreview(initial.port, first.port);
   await expect(previewRequest(initial.port, '/', { cookie: oldCookie })).resolves.toMatchObject({
     status: 200,
     body: 'first dev server',
@@ -300,7 +301,7 @@ it('reloads independent preview gateways on two relays without replacing the act
       status: 401,
     },
   );
-  const newCookie = await openPreview(replacement.port);
+  const newCookie = await openPreview(replacement.port, second.port);
   await expect(previewRequest(replacement.port, '/', { cookie: newCookie })).resolves.toMatchObject(
     {
       status: 200,
