@@ -2678,6 +2678,147 @@ describe('production composition', () => {
         }
       },
     );
+    it.each(['confirmed', 'unconfirmed', 'manual-off'])(
+      'recovers from a weekly usage limit after a %s reset attempt',
+      async (outcome) => {
+        const timers: Array<{ callback: () => void; delay: number; cancelled: boolean }> = [];
+        const runTimer = (timer: (typeof timers)[number]) => {
+          timer.cancelled = true;
+          timer.callback();
+        };
+        const homeDirectory = await mkdtemp(join(tmpdir(), 'gestalt-weekly-reset-home-'));
+        ownTemporaryPaths(homeDirectory);
+        const { app, sessionId, handles, dataDir } = await createProductionAutopilotFixture({
+          homeDirectory,
+          autopilotSchedule: (callback, delay) => {
+            const timer = { callback, delay, cancelled: false };
+            timers.push(timer);
+            return () => {
+              timer.cancelled = true;
+            };
+          },
+        });
+        const policy = '/api/codex/allowance/auto-reset';
+        const sessionUrl = `/api/sessions/${sessionId}`;
+        const readSession = async () => (await app.inject(sessionUrl)).json();
+        const starts = () =>
+          handles.flatMap((handle) => handle.requests.filter((r) => r.method === 'turn/start'));
+        const resetDelay = () => timers.find((timer) => !timer.cancelled && timer.delay === 60_000);
+        const redemption = Promise.withResolvers<{ outcome: string }>();
+        onTestFinished(async () => {
+          redemption.resolve({ outcome: 'unconfirmed' });
+          await app.close();
+        });
+        expect(
+          (await app.inject({ method: 'PUT', url: policy, payload: { enabled: true } })).statusCode,
+        ).toBe(200);
+        runTimer(timers.find((timer) => !timer.cancelled)!);
+        await vi.waitFor(() => expect(starts()).toHaveLength(1));
+        const { activeTurnId, threadId } = await readSession();
+        const handle = handles.find((candidate) => candidate.calls.includes('turn/start'))!;
+        const now = Math.floor(Date.now() / 1000);
+        handle.respond = (method) => {
+          if (method === 'account/rateLimits/read')
+            return {
+              rateLimits: {
+                secondary: { windowDurationMins: 10_080, usedPercent: 100, resetsAt: now + 1_200 },
+              },
+              rateLimitResetCredits: {
+                availableCount: 1,
+                credits: [
+                  {
+                    id: 'weekly-credit',
+                    status: 'available',
+                    resetType: 'codexRateLimits',
+                    expiresAt: now + 600,
+                  },
+                ],
+              },
+            };
+          if (method === 'account/rateLimitResetCredit/consume') return redemption.promise;
+        };
+        handle.notify!({
+          method: 'error',
+          params: {
+            threadId,
+            turnId: activeTurnId,
+            error: { codexErrorInfo: 'usageLimitExceeded' },
+            willRetry: false,
+          },
+        });
+        handle.notify!({
+          method: 'turn/completed',
+          params: { threadId, turn: { id: activeTurnId, status: 'failed' } },
+        });
+        await vi.waitFor(() =>
+          expect(handle.calls).toContain('account/rateLimitResetCredit/consume'),
+        );
+        expect(await readSession()).toMatchObject({
+          state: 'ready',
+          activeTurnId: null,
+          autopilot: { enabled: false, state: 'safetyPaused', reason: 'usageLimitExceeded' },
+        });
+        expect(resetDelay()).toBeUndefined();
+        expect(starts()).toHaveLength(1);
+
+        if (outcome === 'manual-off')
+          expect(
+            (
+              await app.inject({
+                method: 'PUT',
+                url: `${sessionUrl}/autopilot`,
+                payload: { enabled: false },
+              })
+            ).statusCode,
+          ).toBe(200);
+        redemption.resolve({ outcome: outcome === 'unconfirmed' ? 'unknown' : 'reset' });
+        if (outcome === 'unconfirmed') {
+          await vi.waitFor(async () =>
+            expect((await readSession()).autopilot.providerRetry?.pending).toBe(false),
+          );
+          expect((await app.inject(policy)).json().resets).toHaveLength(0);
+        } else {
+          await vi.waitFor(async () =>
+            expect((await app.inject(policy)).json().resets).toHaveLength(1),
+          );
+        }
+        expect(starts()).toHaveLength(1);
+        expect(
+          handle.calls.filter((method) => method === 'account/rateLimitResetCredit/consume'),
+        ).toHaveLength(1);
+        if (outcome !== 'confirmed') {
+          expect(resetDelay()).toBeUndefined();
+          expect((await readSession()).autopilot).toMatchObject({
+            enabled: false,
+            reason: outcome === 'manual-off' ? 'manualDisabled' : 'usageLimitExceeded',
+          });
+          return;
+        }
+        await vi.waitFor(() => expect(resetDelay()).toBeDefined());
+        vi.useFakeTimers({ toFake: ['Date'] });
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        const retry = resetDelay()!;
+        vi.setSystemTime(Date.now() + retry.delay);
+        runTimer(retry);
+        const continuation = () => timers.find((timer) => !timer.cancelled);
+        await vi.waitFor(() => expect(continuation()).toBeDefined());
+        const next = continuation()!;
+        vi.setSystemTime(Date.now() + next.delay);
+        runTimer(next);
+        await vi.waitFor(() => expect(starts()).toHaveLength(2));
+        expect(starts().at(-1)?.params).toMatchObject({
+          threadId,
+          input: [{ type: 'text', text: 'Continue.' }],
+        });
+        expect((await readSession()).autopilot.enabled).toBe(true);
+        const trace = exportControlPlaneTrace(join(dataDir, 'relay.sqlite'), sessionId);
+        expect(
+          trace.events.filter((event) => event.type === 'autopilot.provider-retry-ready'),
+        ).toHaveLength(1);
+      },
+    );
     it('production correlates overload recovery with a settled root turn and cancels it on Off', async () => {
       const timers: Array<{ callback: () => void; delay: number; cancelled: boolean }> = [];
       const fixture = await createProductionAutopilotFixture({

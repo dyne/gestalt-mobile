@@ -1307,7 +1307,12 @@ export class AutopilotCoordinator {
   providerFailed(
     sessionId: string,
     failure: ProviderFailure,
-    origin?: { actor: 'root' | 'child'; turnId?: string; settled: boolean },
+    origin?: {
+      actor: 'root' | 'child';
+      turnId?: string;
+      settled: boolean;
+      awaitAllowanceReset?: boolean;
+    },
   ): boolean {
     const now = this.deps.now();
     const state = this.deps.store.find(sessionId) ?? disabledAutopilot(sessionId, now);
@@ -1316,7 +1321,7 @@ export class AutopilotCoordinator {
       retry &&
       !retry.pending &&
       retry.turnId === origin?.turnId &&
-      isTransientProviderFailure(failure)
+      (isTransientProviderFailure(failure) || failure.code === 'usageLimitExceeded')
     )
       return false;
     if (retry && retry.turnId === origin?.turnId && state.providerFailure?.code === failure.code) {
@@ -1333,14 +1338,20 @@ export class AutopilotCoordinator {
     )
       return false;
     const enabled = state.requestedEnabled || Boolean(retry?.pending);
-    const attempt = (retry?.attempt ?? 0) + 1;
-    const recoverable =
+    const activeRoot =
       enabled &&
-      isTransientProviderFailure(failure) &&
       origin?.actor === 'root' &&
-      Boolean(origin.turnId) &&
-      origin.turnId === this.deps.session(sessionId)?.activeTurnId &&
-      attempt <= providerRetryLimit;
+      origin.turnId &&
+      origin.turnId === this.deps.session(sessionId)?.activeTurnId;
+    const awaitingReset =
+      activeRoot && failure.code === 'usageLimitExceeded' && origin?.awaitAllowanceReset;
+    const attempt = awaitingReset ? 1 : (retry?.attempt ?? 0) + 1;
+    const timedRetry =
+      activeRoot && isTransientProviderFailure(failure) && attempt <= providerRetryLimit;
+    const recoverable = timedRetry || awaitingReset;
+    const notBefore = timedRetry
+      ? new Date(Date.parse(now) + providerRetryDelayMs).toISOString()
+      : null;
     const event: AutopilotAuditEvent = {
       sessionId,
       type: 'autopilot.provider-failed',
@@ -1374,9 +1385,7 @@ export class AutopilotCoordinator {
       state: 'safetyPaused',
       requestedEnabled: false,
       generation: state.generation + 1,
-      nextEvaluationAt: recoverable
-        ? new Date(Date.parse(now) + providerRetryDelayMs).toISOString()
-        : null,
+      nextEvaluationAt: notBefore,
       ...(cancelled ? { lastControlId: null } : {}),
       stopReason: failure.code === 'usageLimitExceeded' ? 'usageLimitExceeded' : 'providerError',
       providerFailure: failure,
@@ -1385,7 +1394,7 @@ export class AutopilotCoordinator {
         ? {
             turnId: origin!.turnId!,
             attempt,
-            notBefore: new Date(Date.parse(now) + providerRetryDelayMs).toISOString(),
+            notBefore,
             settled: origin!.settled,
             pending: true,
             resumeRoot: false,
@@ -1397,15 +1406,62 @@ export class AutopilotCoordinator {
       updatedAt: now,
     };
     this.persist(next, cancelled, [event]);
-    if (recoverable)
-      this.providerTimers.set(
-        sessionId,
-        this.deps.schedule(() => {
-          this.providerTimers.delete(sessionId);
-          this.enqueue(sessionId, () => this.retryProvider(sessionId, next.generation));
-        }, providerRetryDelayMs),
-      );
+    if (timedRetry) this.scheduleProviderRetry(sessionId, next.generation);
     return true;
+  }
+
+  allowanceResetFinished(
+    sessionId: string,
+    turnId: string,
+    generation: number,
+    confirmed: boolean,
+  ): Promise<void> {
+    return this.enqueue(sessionId, async () => {
+      const state = this.deps.store.find(sessionId);
+      const retry = state?.providerRetry;
+      if (
+        state?.stopReason !== 'usageLimitExceeded' ||
+        state.generation !== generation ||
+        !retry?.pending ||
+        retry.turnId !== turnId ||
+        retry.notBefore !== null
+      )
+        return;
+      const now = this.deps.now();
+      const notBefore = confirmed
+        ? new Date(Date.parse(now) + providerRetryDelayMs).toISOString()
+        : null;
+      this.persist(
+        {
+          ...state,
+          providerRetry: { ...retry, pending: confirmed, notBefore },
+          nextEvaluationAt: notBefore,
+          updatedAt: now,
+        },
+        undefined,
+        confirmed
+          ? [
+              {
+                sessionId,
+                type: 'autopilot.provider-retry-scheduled',
+                occurredAt: now,
+                payload: { turnId, retryAttempt: retry.attempt, reason: 'allowanceReset' },
+              },
+            ]
+          : [],
+      );
+      if (confirmed) this.scheduleProviderRetry(sessionId, state.generation);
+    });
+  }
+
+  private scheduleProviderRetry(sessionId: string, generation: number): void {
+    this.providerTimers.set(
+      sessionId,
+      this.deps.schedule(() => {
+        this.providerTimers.delete(sessionId);
+        this.enqueue(sessionId, () => this.retryProvider(sessionId, generation));
+      }, providerRetryDelayMs),
+    );
   }
 
   private async retryProvider(sessionId: string, generation: number): Promise<void> {
@@ -1421,7 +1477,12 @@ export class AutopilotCoordinator {
       session = this.deps.session(sessionId),
       activity = this.deps.activity(sessionId),
       retained = this.deps.plan(sessionId);
-    if (!current?.providerRetry?.pending || current.generation !== generation) return;
+    if (
+      !current?.providerRetry?.pending ||
+      !current.providerRetry.notBefore ||
+      current.generation !== generation
+    )
+      return;
     const safe =
       Date.parse(this.deps.now()) >= Date.parse(current.providerRetry.notBefore) &&
       compatible &&
