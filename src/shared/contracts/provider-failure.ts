@@ -72,7 +72,8 @@ export function describeProviderFailure(failure: ProviderFailure): string {
 export type ProviderRetry = Readonly<{
   turnId: string;
   attempt: number;
-  notBefore: string;
+  /** Null while a weekly allowance reset is awaiting confirmation. */
+  notBefore: string | null;
   settled: boolean;
   pending: boolean;
   resumeRoot: boolean;
@@ -88,8 +89,8 @@ export function parseProviderRetry(value: unknown): ProviderRetry | undefined {
     !Number.isInteger(r.attempt) ||
     Number(r.attempt) < 1 ||
     Number(r.attempt) > 2 ||
-    typeof r.notBefore !== 'string' ||
-    !Number.isFinite(Date.parse(r.notBefore)) ||
+    (r.notBefore !== null &&
+      (typeof r.notBefore !== 'string' || !Number.isFinite(Date.parse(r.notBefore)))) ||
     typeof r.settled !== 'boolean' ||
     typeof r.pending !== 'boolean' ||
     typeof r.resumeRoot !== 'boolean'

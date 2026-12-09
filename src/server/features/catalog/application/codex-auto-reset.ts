@@ -45,25 +45,35 @@ export class CodexAutoReset {
     private readonly now = Date.now,
   ) {}
 
-  async blocked(account: WeeklyResetAccount): Promise<void> {
-    if (this.checking) return;
+  isEnabled(): boolean {
+    try {
+      return this.store.enabled();
+    } catch {
+      return false;
+    }
+  }
+
+  async blocked(account: WeeklyResetAccount): Promise<boolean> {
+    if (this.checking) return false;
     this.checking = true;
     try {
-      if (!this.store.enabled()) return;
+      if (!this.isEnabled()) return false;
       const candidate = await bounded(account.readCandidate(this.now()));
-      if (!candidate) return;
+      if (!candidate) return false;
       const now = this.now();
       const id = this.createId();
       if (
         candidate.weeklyResetsAt * 1000 <= now + 60_000 ||
         !this.store.claim(id, now, candidate.weeklyResetsAt)
       )
-        return;
-      if (await bounded(account.redeem(candidate.creditId, id)))
-        this.store.recordReset(id, this.now());
+        return false;
+      if (!(await bounded(account.redeem(candidate.creditId, id)))) return false;
+      this.store.recordReset(id, this.now());
+      return true;
     } catch {
       // An unconfirmed redemption keeps its durable claim. Never spend another
       // credit to retry this window or retain opaque provider diagnostics.
+      return false;
     } finally {
       this.checking = false;
     }

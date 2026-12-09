@@ -1481,27 +1481,43 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             (typeof (notification.params as { turnId?: unknown })?.turnId === 'string'
               ? (notification.params as { turnId: string }).turnId
               : resolvedOrigin.physicalTurnId);
-          if (resolvedOrigin.kind !== 'unknown' && providerFailure)
-            autopilot.providerFailed(sessionId, providerFailure, {
-              actor: resolvedOrigin.kind === 'root' ? 'root' : 'child',
-              turnId: failureTurnId,
-              settled: notification.method === 'turn/completed',
-            });
-          if (
+          const resetAccount =
             providerFailure?.code === 'usageLimitExceeded' &&
             currentSession?.provider === 'codex' &&
             currentSession.activeTurnId &&
             currentSession.desiredState === 'active' &&
             resolvedOrigin.runtimeId &&
             (resolvedOrigin.kind === 'child' ||
-              (resolvedOrigin.kind === 'root' && failureTurnId === currentSession.activeTurnId))
-          ) {
-            const account = runtime?.weeklyResetAccount(
-              sessionId,
-              resolvedOrigin.runtimeId,
-              () => !closing && sessions.find(sessionId)?.desiredState === 'active',
-            );
-            if (account) void codexAutoReset.blocked(account);
+              (resolvedOrigin.kind === 'root' && failureTurnId === currentSession.activeTurnId)) &&
+            codexAutoReset.isEnabled()
+              ? runtime?.weeklyResetAccount(
+                  sessionId,
+                  resolvedOrigin.runtimeId,
+                  () => !closing && sessions.find(sessionId)?.desiredState === 'active',
+                )
+              : null;
+          const failureRecorded =
+            resolvedOrigin.kind !== 'unknown' &&
+            providerFailure &&
+            autopilot.providerFailed(sessionId, providerFailure, {
+              actor: resolvedOrigin.kind === 'root' ? 'root' : 'child',
+              turnId: failureTurnId,
+              settled: notification.method === 'turn/completed',
+              awaitAllowanceReset: Boolean(resetAccount),
+            });
+          if (resetAccount && resolvedOrigin.kind === 'root' && failureRecorded && failureTurnId) {
+            const generation = autopilotStore.find(sessionId)?.generation;
+            void codexAutoReset.blocked(resetAccount).then((confirmed) => {
+              if (!closing && generation !== undefined)
+                return autopilot.allowanceResetFinished(
+                  sessionId,
+                  failureTurnId,
+                  generation,
+                  confirmed,
+                );
+            });
+          } else if (resetAccount && resolvedOrigin.kind === 'child') {
+            void codexAutoReset.blocked(resetAccount);
           }
           const rootCommandId =
             resolvedOrigin.kind === 'root' ? completedCommandId(notification) : null;
