@@ -518,17 +518,20 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   options.onAttentionTransitions?.(attentionTransitions);
   const activity = new AgentActivityRegistry(
     (snapshot, occurredAt, kind) => {
+      const checkpoint = autopilotStore.find(snapshot.sessionId)?.checkpoints;
+      // Keep the terminal handoff available to Self Debug after its report.
+      // Subsequent activity belongs to the interactive session.
+      const traceId =
+        checkpoint?.terminalReviewAccepted && !checkpoint.pendingTurnId
+          ? null
+          : checkpoint?.activeHandoffId;
       events.publish(
         journal.append(
           snapshot.sessionId,
           'agent.activity.updated',
           {
             ...toAgentActivityDto(snapshot),
-            ...(autopilotStore.find(snapshot.sessionId)?.checkpoints?.activeHandoffId
-              ? {
-                  traceId: autopilotStore.find(snapshot.sessionId)!.checkpoints!.activeHandoffId,
-                }
-              : {}),
+            ...(traceId ? { traceId } : {}),
           },
           occurredAt,
         ),

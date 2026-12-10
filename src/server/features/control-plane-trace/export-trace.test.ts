@@ -225,6 +225,21 @@ describe('control-plane trace export', () => {
     );
   });
 
+  it('labels accepted waits distinctly from rejected finals in the text trace', async () => {
+    const trace = await exportEvents([
+      ['autopilot.final-rejected', { reason: 'incompletePlan', disposition: 'acceptedWait' }],
+      ['autopilot.final-rejected', { reason: 'incompletePlan', disposition: 'rejectedFinal' }],
+    ]);
+    expect(trace.events.map((event) => event.type)).toEqual([
+      'autopilot.final-rejected',
+      'autopilot.final-rejected',
+    ]);
+    const rendered = formatControlPlaneTrace(trace);
+    expect(rendered).toContain('autopilot.final-accepted-wait disposition=acceptedWait');
+    expect(rendered).toContain('autopilot.final-rejected disposition=rejectedFinal');
+    expect(rendered).not.toContain('autopilot.final-rejected disposition=acceptedWait');
+  });
+
   it.each(['older control', 'conflicting trace'])(
     'does not hide an issued boundary with cancellation of %s',
     async (scenario) => {
