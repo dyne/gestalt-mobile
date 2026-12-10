@@ -392,6 +392,11 @@ export function formatControlPlaneTrace(trace: ControlPlaneTrace): string {
     '',
   ];
   for (const event of trace.events) {
+    // Keep the journal and JSON event type stable for existing consumers.
+    const eventLabel =
+      event.type === 'autopilot.final-rejected' && event.payload.disposition === 'acceptedWait'
+        ? 'autopilot.final-accepted-wait'
+        : event.type;
     const correlationLabel = event.traceId ? ` trace=${event.traceId}` : '';
     const startup =
       event.type === 'agent.activity.mcp-startup'
@@ -409,7 +414,7 @@ export function formatControlPlaneTrace(trace: ControlPlaneTrace): string {
         ? ` disposition=${event.payload.disposition}`
         : '';
     lines.push(
-      `${String(event.sequence).padStart(6)}  ${event.occurredAt}  ${event.type}${correlationLabel}${startupLabel}${dispositionLabel}`,
+      `${String(event.sequence).padStart(6)}  ${event.occurredAt}  ${eventLabel}${correlationLabel}${startupLabel}${dispositionLabel}`,
     );
   }
   lines.push('', 'Diagnosis:');

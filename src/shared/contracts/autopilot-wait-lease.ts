@@ -34,7 +34,7 @@ export const gestaltAutopilotWaitLeaseDynamicTool = {
   type: 'function',
   name: GESTALT_AUTOPILOT_WAIT_LEASE_TOOL_NAME,
   description:
-    'Register one non-persistent Autopilot wait episode for the current supervised session. Version 2 may be called proactively for known long work and resumes on the first requested event or bounded maxWaitMs deadline; call it again in a later turn only if another long wait is justified. Yield only when the response has accepted:true; accepted:false requires same-turn supervision. This cannot request human authority and never accepts transcript prose.',
+    'Register one non-persistent Autopilot wait episode for the current supervised session. For known long work with no immediate supervision action, prefer version 2 before polling agent or process status. It resumes on the first requested event or bounded maxWaitMs deadline; register another episode in a later turn only after reassessing. Yield only when the response has accepted:true; accepted:false requires same-turn supervision. This cannot request human authority and never accepts transcript prose.',
   inputSchema: {
     type: 'object',
     additionalProperties: false,

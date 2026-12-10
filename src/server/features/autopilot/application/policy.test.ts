@@ -503,7 +503,7 @@ describe('autopilot policy', () => {
     ).toMatchObject({ kind: 'observe' });
   });
   it('keeps the only continuation prompt versioned and deterministic', () => {
-    expect(AUTOPILOT_PROMPT_VERSION).toBe('v15');
+    expect(AUTOPILOT_PROMPT_VERSION).toBe('v16');
     expect(AUTOPILOT_CONTINUATION_PROMPT).toContain(
       'Refer to every L1 as L<a> and each nested L2 as L<a>.<b>',
     );
@@ -523,6 +523,9 @@ describe('autopilot policy', () => {
     );
     expect(AUTOPILOT_CONTINUATION_PROMPT).toContain('gestalt_autopilot_wait_lease');
     expect(AUTOPILOT_CONTINUATION_PROMPT).toContain('version 2');
+    expect(AUTOPILOT_CONTINUATION_PROMPT).toContain(
+      'if no immediate supervision action is available, call gestalt_autopilot_wait_lease version 2 before polling agent or process status',
+    );
     expect(AUTOPILOT_CONTINUATION_PROMPT).toContain(
       'accepted:false means no continuation was registered',
     );

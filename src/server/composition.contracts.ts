@@ -739,6 +739,77 @@ async function orgPlanActivationFixture(
 
 describe('production composition', () => {
   describeCompositionConcern('autopilot', () => {
+    it('keeps interactive activity separate from a reported terminal handoff', async () => {
+      const fixture = await createProductionAutopilotFixture({
+        activitySchedule: () => () => {},
+        autopilotSchedule: () => () => {},
+      });
+      onTestFinished(() => fixture.app.close());
+      const { app, dataDir, handles, sessionId } = fixture;
+      const sessionUrl = `/api/sessions/${sessionId}`;
+      const { threadId } = (await app.inject(sessionUrl)).json<{ threadId: string }>();
+      const handle = handles.find((candidate) => candidate.calls.includes('thread/start'))!;
+      async function startTurn(text: string) {
+        const response = await app.inject({
+          method: 'POST',
+          url: `${sessionUrl}/turns`,
+          payload: { text },
+        });
+        expect(response.statusCode).toBe(202);
+        const { activeTurnId } = response.json<{ activeTurnId: string }>();
+        handle.notify!({
+          method: 'turn/started',
+          params: { threadId, turn: { id: activeTurnId } },
+        });
+        return activeTurnId;
+      }
+      const turnId = await startTurn('Review the completed plan.');
+      const enabled = await app.inject({
+        method: 'PUT',
+        url: `${sessionUrl}/autopilot`,
+        payload: { enabled: true },
+      });
+      expect(enabled.statusCode).toBe(200);
+      await writeFile(join(fixture.workspacePath, 'autopilot.org'), completedAutopilotPlanText());
+      await vi.waitFor(async () =>
+        expect((await app.inject(`${sessionUrl}/plan`)).json().steps[0].state).toBe('DONE'),
+      );
+      await expect(
+        handle.request!({
+          id: 89,
+          method: 'item/tool/call',
+          params: {
+            threadId,
+            turnId,
+            tool: 'gestalt_org_plan_checkpoint',
+            arguments: { kind: 'terminalReviewAccepted' },
+          },
+        }),
+      ).resolves.toEqual(toOrgPlanCheckpointToolResponse('recorded'));
+      handle.notify!({
+        method: 'turn/completed',
+        params: { threadId, turn: { id: turnId, status: 'completed' } },
+      });
+      await vi.waitFor(async () =>
+        expect((await app.inject(sessionUrl)).json().activeTurnId).toBeNull(),
+      );
+      const interactiveTurnId = await startTurn('Answer an unrelated question.');
+      expect(interactiveTurnId).not.toBe(turnId);
+
+      const { events } = exportControlPlaneTrace(join(dataDir, 'relay.sqlite'), sessionId);
+      const checkpoint = events.find(
+        (event) => event.type === 'org-plan.terminal-review-checkpointed',
+      );
+      const report = events.find((event) => event.type === 'org-plan.terminal-review-reported');
+      expect(checkpoint?.traceId).toEqual(expect.stringMatching(/^handoff-/));
+      expect(report).toMatchObject({ traceId: checkpoint!.traceId, payload: { turnId } });
+      const interactiveActivity = events.findLast(
+        (event) => event.type === 'agent.activity.updated' && event.sequence > report!.sequence,
+      );
+      expect(interactiveActivity).toMatchObject({ payload: { root: { state: 'working' } } });
+      expect(interactiveActivity?.traceId).toBeNull();
+    });
+
     it('shows child progress without notifying Autopilot or starting a supervisor turn', async () => {
       let coordinator!: AutopilotCoordinator;
       const fixture = await createProductionAutopilotFixture({
