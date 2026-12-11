@@ -2343,10 +2343,21 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     }
     if (event.type === 'session.status.updated') {
       const status = event.payload;
-      if (isSessionStatus(status))
-        sessions = sessions.map((item) =>
-          item.id === selectedId ? { ...item, sessionStatus: status } : item,
-        );
+      if (!isSessionStatus(status)) return;
+      const selected = sessions.find((item) => item.id === selectedId);
+      if (
+        selected?.state === 'stopped' &&
+        selected.sessionStatus?.reason !== 'processExited' &&
+        status.reason === 'processExited'
+      )
+        toastQueue.enqueue({
+          kind: 'warning',
+          code: 'SESSION_RUNTIME_DISCONNECTED',
+          message: 'The session was interrupted. Open it from Saved sessions to continue.',
+        });
+      sessions = sessions.map((item) =>
+        item.id === selectedId ? { ...item, sessionStatus: status } : item,
+      );
       return;
     }
     if (

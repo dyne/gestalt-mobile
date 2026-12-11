@@ -22,6 +22,7 @@ export function isSessionStatus(
       'autopilot',
       'incompleteWithoutContinuation',
       'stopped',
+      'processExited',
       'disconnected',
       'unknown',
     ].includes(status.reason as string) &&

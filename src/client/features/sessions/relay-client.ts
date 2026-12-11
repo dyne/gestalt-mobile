@@ -105,6 +105,7 @@ export type RelaySession = {
       | 'autopilot'
       | 'incompleteWithoutContinuation'
       | 'stopped'
+      | 'processExited'
       | 'disconnected'
       | 'unknown';
     confidence: 'fresh' | 'stale' | 'reconciling';

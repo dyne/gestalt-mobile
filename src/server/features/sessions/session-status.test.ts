@@ -76,6 +76,20 @@ describe('deriveSessionStatus', () => {
     [
       {
         ...base,
+        session: { state: 'stopped' },
+        plan: { allDone: false },
+        activity: {
+          confidence: 'stale',
+          root: { state: 'disconnected', reason: 'processExited' },
+          subagents: [],
+        },
+      },
+      'idle',
+      'processExited',
+    ],
+    [
+      {
+        ...base,
         pendingAttention: true,
         session: { state: 'ready', activeTurnId: 'turn' },
         plan: { allDone: false },

@@ -222,6 +222,44 @@ async function renderChat(
 }
 
 describe('RelayApp chat controller composition', () => {
+  it('keeps the conversation visible and marks it as interrupted when the provider exits', async () => {
+    await renderChat([{ id: 'a', state: 'turnActive', workspacePath: '/a' }]);
+    fakeController?.emit('a', chatView('a', 'Saved assistant reply'));
+    const stopped = {
+      type: 'session.updated',
+      payload: { id: 'a', state: 'stopped', activeTurnId: null },
+    };
+    const disconnected = {
+      type: 'session.status.updated',
+      payload: {
+        state: 'idle',
+        reason: 'processExited',
+        confidence: 'stale',
+        observedAt: '2026-12-11T20:47:52.483Z',
+        nextExpectedAction: 'Open the session from Saved sessions to continue.',
+      },
+    };
+    fakeController?.metadata('a', stopped);
+    fakeController?.metadata('a', {
+      ...disconnected,
+      payload: { ...disconnected.payload, reason: 'disconnected' },
+    });
+    expect(screen.queryByText(/The session was interrupted/)).toBeNull();
+    fakeController?.metadata('a', disconnected);
+    fakeController?.metadata('a', disconnected);
+    expect(await screen.findByText('Saved assistant reply')).toBeTruthy();
+    const notice = await screen.findByText(
+      'The session was interrupted. Open it from Saved sessions to continue.',
+    );
+    expect(notice.closest('[role="status"]')).toBeTruthy();
+    expect(notice.closest('[role="status"]')?.textContent).not.toContain('Repeated');
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Sessions' }));
+    const saved = within(screen.getByRole('list', { name: 'Saved sessions' }));
+    expect(saved.getByText('Interrupted. Open this session to continue.')).toBeTruthy();
+    expect(saved.getByRole('button', { name: 'Open' }).hasAttribute('disabled')).toBe(false);
+  });
+
   function planRaceFixture() {
     const plan = (title: string): SupervisedPlan => ({
       title,
