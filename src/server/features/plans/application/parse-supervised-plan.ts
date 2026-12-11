@@ -117,23 +117,33 @@ export function parseSupervisedPlan(input: {
     let descriptionKey: string | undefined;
     let blankLines = 0;
     while (index < lines.length && !lines[index]!.startsWith('*')) {
-      const description = descriptionPattern.exec(lines[index]!);
+      const bodyLine = lines[index]!;
+      const description = descriptionPattern.exec(bodyLine);
       if (description) {
         const key = description[1]!;
         if (descriptions.has(key)) return unavailable('MALFORMED_ORG');
         descriptions.set(key, description[2] ?? '');
         descriptionKey = key;
         blankLines = 0;
-      } else if (descriptionKey && /^[ \t]+\S/.test(lines[index]!)) {
+      } else if (descriptionKey && /^[ \t]+\S/.test(bodyLine)) {
         descriptions.set(
           descriptionKey,
-          `${descriptions.get(descriptionKey)}${'\n'.repeat(blankLines + 1)}${lines[index]!.replace(/^(?:  |\t)/, '')}`,
+          `${descriptions.get(descriptionKey)}${'\n'.repeat(blankLines + 1)}${bodyLine.replace(/^(?:  |\t)/, '')}`,
         );
         blankLines = 0;
-      } else if (lines[index]!.trim() === '') {
+      } else if (bodyLine.trim() === '') {
         blankLines += 1;
-      } else if (lines[index]!.trim() !== '') {
+      } else if (
+        bodyLine === ':PROPERTIES:' ||
+        bodyLine === ':END:' ||
+        /^-\s+Managed MCP\b/i.test(bodyLine)
+      ) {
         return unavailable('MALFORMED_ORG');
+      } else {
+        // The Org Plan helper allows prose between fields and steps.
+        // A new paragraph ends the preceding description's continuation.
+        descriptionKey = undefined;
+        blankLines = 0;
       }
       index += 1;
     }

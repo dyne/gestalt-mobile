@@ -398,11 +398,11 @@ describe('isPlanPathWithinWorkspace', () => {
   });
 });
 
-it('preserves indented multiline Notes and blank lines while keeping malformed text rejected', () => {
+it('preserves indented multiline Notes and ends the field at standalone prose', () => {
   const result = parse(
     plan().replace(
       '- Notes :: Keep values immutable.',
-      '- Notes :: First line =src/a.ts=\n  Second line\n\n  Fourth line',
+      '- Notes :: First line =src/a.ts=\n  Second line\n\n  Fourth line\n\nBackground:\n  An example outside Notes.',
     ),
   );
   expect(result).toMatchObject({
@@ -412,3 +412,20 @@ it('preserves indented multiline Notes and blank lines while keeping malformed t
     },
   });
 });
+
+it.each([':PROPERTIES:', ':END:', '- Managed MCP playwright'])(
+  'rejects malformed or misplaced plan syntax in the body: %s',
+  (line) => {
+    expect(
+      parse(
+        plan().replace(
+          '- Notes :: Keep values immutable.',
+          `- Notes :: Keep values immutable.\n\n${line}`,
+        ),
+      ),
+    ).toEqual({
+      kind: 'unavailable',
+      reason: 'MALFORMED_ORG',
+    });
+  },
+);
