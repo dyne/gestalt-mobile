@@ -17,6 +17,7 @@ export type SessionVerdictReason =
   | 'autopilot'
   | 'incompleteWithoutContinuation'
   | 'stopped'
+  | 'processExited'
   | 'disconnected'
   | 'unknown';
 
@@ -57,6 +58,8 @@ export function deriveSessionStatus(input: Input): SessionStatus {
   });
   if (input.pendingAttention || input.autopilot?.state === 'attentionRequired')
     return base('idle', 'needsYou', 'Respond to the pending request.');
+  if (input.session.state === 'stopped' && input.activity?.root.reason === 'processExited')
+    return base('idle', 'processExited', 'Open the session from Saved sessions to continue.');
   const activeProcess = input.activity?.subagents.some((agent) =>
     agent.ownedProcesses?.some(
       (process) => process.state === 'running' || process.state === 'detached-active',

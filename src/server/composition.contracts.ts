@@ -92,6 +92,7 @@ type LiveServerHandle = {
   requests: Array<{ method: string; params: unknown }>;
   respond?: (method: string, params: unknown) => unknown | Promise<unknown>;
   notify?: (notification: { method: string; params: unknown }) => void;
+  exit?: () => void;
   request?: (request: { id: number; method: string; params: unknown }) => Promise<unknown>;
   responseSettled?: (settlement: {
     id: number;
@@ -177,7 +178,12 @@ function liveAppServer(handles: LiveServerHandle[]) {
       closeAndWait: async () => {
         close();
       },
-      onExit: () => () => {},
+      onExit: (listener: () => void) => {
+        handle.exit = listener;
+        return () => {
+          handle.exit = undefined;
+        };
+      },
     };
   };
 }
@@ -9819,7 +9825,7 @@ describe('production composition', () => {
       expect(closedBeforeRecoverySettled).toBe(false);
     });
 
-    it('publishes an idle websocket status after saving a completed turn', async () => {
+    it.each(['completion', 'exit'])('publishes idle status after %s', async (outcome) => {
       const root = await mkdtemp(join(tmpdir(), 'gestalt-mobile-root-'));
       const dataDir = await mkdtemp(join(tmpdir(), 'gestalt-mobile-state-'));
       ownTemporaryPaths(root, dataDir);
@@ -9866,18 +9872,42 @@ describe('production composition', () => {
       });
       expect(started.statusCode).toBe(202);
       const turnId = started.json().activeTurnId as string;
-      handle!.notify!({ method: 'turn/completed', params: { turn: { id: turnId } } });
-      await vi.waitFor(() => {
-        const status = messages
-          .filter((message) => message.event.type === 'session.status.updated')
-          .at(-1)?.event.payload;
-        expect(status).toMatchObject({ state: 'idle' });
-      });
-      expect((await app.inject(`/api/sessions/${sessionId}`)).json()).toMatchObject({
-        activeTurnId: null,
-      });
-      socket.close();
-      await app.close();
+      try {
+        if (outcome === 'exit') handle!.exit!();
+        else handle!.notify!({ method: 'turn/completed', params: { turn: { id: turnId } } });
+
+        await vi.waitFor(() => {
+          const status = messages
+            .filter((message) => message.event.type === 'session.status.updated')
+            .at(-1)?.event.payload;
+          expect(status).toMatchObject({
+            state: 'idle',
+            ...(outcome === 'exit' ? { reason: 'processExited' } : {}),
+          });
+        });
+        const detail = (await app.inject(`/api/sessions/${sessionId}`)).json();
+        expect(detail).toMatchObject({ activeTurnId: null, threadId: started.json().threadId });
+        if (outcome === 'exit') {
+          const stopped = messages.findIndex(
+            ({ event }) => event.type === 'session.updated' && event.payload.state === 'stopped',
+          );
+          const disconnected = messages.findIndex(
+            ({ event }) =>
+              event.type === 'session.status.updated' && event.payload.reason === 'processExited',
+          );
+          expect(stopped).toBeGreaterThanOrEqual(0);
+          expect(disconnected).toBeGreaterThan(stopped);
+          expect(detail).toMatchObject({
+            state: 'stopped',
+            sessionStatus: { state: 'idle', reason: 'processExited' },
+          });
+          const history = await app.inject(`/api/sessions/${sessionId}/history`);
+          expect(history.statusCode, history.body).toBe(200);
+        }
+      } finally {
+        socket.close();
+        await app.close();
+      }
     });
 
     it('forgets a session while activity reconciliation is pending without publishing late activity', async () => {

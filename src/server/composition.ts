@@ -1922,7 +1922,6 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           return acceptPendingInteraction(sessionId, rawInteraction, session);
         },
         (sessionId) => {
-          activity.disconnected(sessionId, new Date().toISOString());
           checkpoints.failPending(sessionId, false);
           dismissPendingInteractions(sessionId, new Date().toISOString(), 'failed');
           recoverExitedSession(sessionId);
@@ -2220,10 +2219,12 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       providerRecovery.cancel(sessionId);
       supervisor.cancel(sessionId);
       const session = sessions.find(sessionId);
-      if (session) {
-        autopilot.cancel(sessionId, 'sessionEnded');
-        saveSession(RelaySession.rehydrate(session).stop(new Date().toISOString()).snapshot);
-      }
+      if (session?.desiredState !== 'active') return;
+      const occurredAt = new Date().toISOString();
+      autopilot.cancel(sessionId, 'sessionEnded');
+      saveSession(RelaySession.rehydrate(session).stop(occurredAt).snapshot);
+      // Disconnection publishes a status using the saved session state.
+      activity.disconnected(sessionId, occurredAt);
     };
   }
   const attentionResolution = new AttentionResolution({

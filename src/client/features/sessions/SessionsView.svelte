@@ -509,6 +509,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <div class="session-details">
             {@render forgettingStatus(forgetState)}
             {@render debugDetails(session)}
+            {#if session.state === 'stopped' && session.sessionStatus?.reason === 'processExited'}
+              <p>Interrupted. Open this session to continue.</p>
+            {/if}
             {#if details.updatedAt !== null}
               <time datetime={new Date(details.updatedAt).toISOString()}>
                 {formatRelativeTime(details.updatedAt)}
