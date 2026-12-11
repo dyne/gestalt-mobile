@@ -73,6 +73,44 @@ async function fixture() {
 }
 
 describe('FilesystemOrgPlanContext', () => {
+  it('prepares an Org plan with narrative prose between executable steps', async () => {
+    const f = await fixture();
+    const planName = '.gestalt/plan.org';
+    await mkdir(join(f.root, '.gestalt'));
+    await writeFile(
+      join(f.root, planName),
+      `${source}
+** TODO [#A] Write the report
+:PROPERTIES:
+:ID: report
+:END:
+- Why :: Record the result.
+- Change :: Draft the report.
+- Tests :: Check its sections.
+- Done when :: The report is ready.
+
+Supporting material for the report:
+
+1. Background notes
+2. Examples
+
+* TODO [#B] Review
+:PROPERTIES:
+:ID: review
+:SKILLS: $gestalt:coding
+:REVIEW_STATUS: UNREVIEWED
+:END:
+- Effort :: Small
+- Goal :: Review the report.
+- Notes :: Check the examples.
+`,
+    );
+    expect(await f.prepare({ kind: 'workspace', workspaceId: f.rootId, planName })).toMatchObject({
+      kind: 'eligible',
+      title: 'Project context',
+    });
+  });
+
   it('checks only the plan ancestry for preview, confirmation and retained plans', async () => {
     const f = await fixture();
     await Promise.all(
