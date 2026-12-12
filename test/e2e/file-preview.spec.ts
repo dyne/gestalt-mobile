@@ -4,7 +4,135 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { posix } from 'node:path';
 import { mockAuthenticatedStatus } from './auth-fixture.js';
+import { ChatRelayFixture } from './chat-relay-fixture.js';
+import { chatSnapshot } from './chat-snapshot-fixture.js';
+
+function silentWav(): Buffer {
+  const samples = 8000;
+  const wav = Buffer.alloc(44 + samples, 128);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(8000, 28);
+  wav.writeUInt16LE(1, 32);
+  wav.writeUInt16LE(8, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(samples, 40);
+  return wav;
+}
+
+for (const width of [390, 1280]) {
+  test(`chat and Markdown links play media and download files at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 844 });
+    await mockAuthenticatedStatus(page);
+    const fixture = new ChatRelayFixture(page);
+    await fixture.install([
+      {
+        id: 's',
+        state: 'ready',
+        threadId: 't',
+        workspaceId: 'w',
+        workspacePath: '/workspace',
+        profile: 'default',
+        activeTurnId: null,
+        pendingInteractions: [],
+      },
+    ]);
+    fixture.snapshot(
+      's',
+      chatSnapshot({
+        items: [
+          {
+            id: 'assets',
+            kind: 'agent',
+            turnId: 't',
+            phase: 'final_answer',
+            text: '[Play video](clips/clip.webm) · [Get archive](out/archive.zip) · [Open notes](docs/README.md)',
+            occurredAt: Date.now(),
+          },
+        ],
+      }),
+    );
+    const video = await readFile(new URL('../fixtures/media/clip.webm', import.meta.url));
+    const audio = silentWav();
+    const archive = Buffer.from([0x50, 0x4b, 3, 4, 0, 1, 255]);
+    await page.route('**/api/sessions/s/files/preview?**', (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      const path = posix.normalize(query.get('path') ?? '');
+      const content = query.get('content');
+      if (content === 'media') {
+        return route.fulfill({
+          contentType: path.endsWith('.wav') ? 'audio/wav' : 'video/webm',
+          body: path.endsWith('.wav') ? audio : video,
+        });
+      }
+      if (content === 'download') {
+        const headers = { 'content-disposition': `attachment; filename="${posix.basename(path)}"` };
+        if (route.request().method() === 'HEAD') return route.fulfill({ status: 200, headers });
+        return route.fulfill({ contentType: 'application/octet-stream', headers, body: archive });
+      }
+      if (path === 'docs/README.md') {
+        const text =
+          '# Audio notes\n\n[Play audio](../audio/tone.wav) · [Get bundle](../out/bundle.tar.gz)';
+        return route.fulfill({ json: { kind: 'file', path, content: text, size: text.length } });
+      }
+      if (/\.(webm|wav)$/.test(path)) {
+        const media = path.endsWith('.wav')
+          ? { mediaType: 'audio/wav', size: audio.length }
+          : { mediaType: 'video/webm', size: video.length };
+        return route.fulfill({ json: { kind: 'media', path, ...media } });
+      }
+      return route.fulfill({ json: { kind: 'download', path, size: archive.length } });
+    });
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await page.getByRole('link', { name: 'Play video' }).click();
+    const clip = page.getByRole('dialog', { name: 'clip.webm' });
+    const videoPlayer = clip.locator('video[controls]');
+    await expect(videoPlayer).toBeVisible();
+    await expect
+      .poll(() => videoPlayer.evaluate((player: HTMLVideoElement) => player.currentTime))
+      .toBeGreaterThan(0);
+    await expect
+      .poll(() => clip.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth))
+      .toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`native-media-${width}.png`) });
+    await clip.getByRole('button', { name: 'Close file preview' }).click();
+
+    const downloadFrom = async (label: string, filename: string) => {
+      const pending = page.waitForEvent('download');
+      await page.getByRole('link', { name: label }).click();
+      const download = await pending;
+      expect(download.suggestedFilename()).toBe(filename);
+      expect(new URL(download.url()).searchParams.get('content')).toBe('download');
+    };
+    await downloadFrom('Get archive', 'archive.zip');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('link', { name: 'Open notes' }).click();
+    const notes = page.getByRole('dialog', { name: 'README.md' });
+    await downloadFrom('Get bundle', 'bundle.tar.gz');
+    await expect(notes.getByRole('heading', { name: 'Audio notes' })).toBeVisible();
+    await notes.getByRole('link', { name: 'Play audio' }).click();
+    const tone = page.getByRole('dialog', { name: 'tone.wav' });
+    const audioPlayer = tone.locator('audio[controls]');
+    await expect(audioPlayer).toBeVisible();
+    await expect
+      .poll(() => audioPlayer.evaluate((player: HTMLAudioElement) => player.currentTime))
+      .toBeGreaterThan(0);
+    await tone.getByRole('button', { name: 'Back' }).click();
+    await expect(notes.getByRole('heading', { name: 'Audio notes' })).toBeVisible();
+  });
+}
 
 for (const width of [390, 1280]) {
   test(`plan Notes opens shared previews and file trees at ${width}px`, async ({

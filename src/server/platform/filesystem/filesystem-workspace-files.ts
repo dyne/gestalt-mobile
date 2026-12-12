@@ -15,6 +15,7 @@ import {
   rm,
   stat,
   writeFile,
+  type FileHandle,
 } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
@@ -24,12 +25,14 @@ import type { PreviewImageType } from '../../../shared/contracts/file-preview.js
 import type { WorkspaceFileSource } from '../../features/files/application/ports.js';
 import type {
   FilePreviewResult,
+  FileContentResult,
   CopyMoveInput,
   DeleteInput,
   FileMutationResult,
   UploadInput,
   CreateDirectoryInput,
 } from '../../features/files/application/ports.js';
+import { downloadOnlyExtension, fileMediaType } from '../../features/files/domain/media-type.js';
 import type {
   ListWorkspaceDirectory,
   WorkspaceDirectoryPage,
@@ -51,6 +54,14 @@ type MutationHooks = Readonly<{
   beforePublish?: (operation: 'upload' | 'copy' | 'move') => Promise<void>;
 }>;
 type AnchoredDirectory = Readonly<{ path: string; close: () => Promise<void> }>;
+type PreviewEntry = Readonly<{
+  kind: 'opened';
+  path: string;
+  metadata: Stats;
+  handle: FileHandle;
+  current(): Promise<boolean>;
+  close(): Promise<void>;
+}>;
 
 const textPreviewLimit = 1024 * 1024;
 const imagePreviewLimit = 10 * 1024 * 1024;
@@ -178,7 +189,10 @@ export class FilesystemWorkspaceFiles implements WorkspaceFileSource {
     }
   }
 
-  async read(rootPath: string, requestedPath: string): Promise<FilePreviewResult> {
+  private async openPreviewEntry(
+    rootPath: string,
+    requestedPath: string,
+  ): Promise<PreviewEntry | { kind: 'missing' | 'unreadable' }> {
     const root = await this.canonicalDirectory(rootPath);
     if (!root) return { kind: 'unreadable' };
     const target = resolve(root, requestedPath);
@@ -188,71 +202,129 @@ export class FilesystemWorkspaceFiles implements WorkspaceFileSource {
     const parentPath = dirnameRelative(path);
     const parent = await anchoredDirectory(root, parentPath);
     if (!parent) return { kind: 'unreadable' };
+    let handle: FileHandle | undefined;
+    let retain = false;
     try {
       if (!(await stableAnchor(root, parentPath, parent.path))) return { kind: 'unreadable' };
-      const handle = await open(
+      const file = (handle = await open(
         path ? join(parent.path, basename(path)) : `${parent.path}/.`,
         constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-      );
-      try {
-        const metadata = await handle.stat();
-        if (!within(root, await realpath(procPath(handle.fd)))) return { kind: 'unreadable' };
-        if (metadata.isDirectory())
-          return { kind: 'available', preview: { kind: 'directory', path } };
-        if (!metadata.isFile()) return { kind: 'unsupported' };
-        if (metadata.size > imagePreviewLimit) return { kind: 'too-large' };
-        const chunks: Buffer[] = [];
-        let mediaType: PreviewImageType | undefined;
-        let size = 0;
-        for await (const chunk of handle.createReadStream({
-          autoClose: false,
-          end: imagePreviewLimit,
-        })) {
-          if (chunks.length === 0) mediaType = previewImageType(chunk);
-          size += chunk.length;
-          const limit = mediaType ? imagePreviewLimit : textPreviewLimit;
-          if (Math.max(metadata.size, size) > limit) return { kind: 'too-large' };
-          chunks.push(chunk);
-        }
-        if (
-          !(await stableAnchor(root, parentPath, parent.path)) ||
-          !within(root, await realpath(procPath(handle.fd)))
-        )
-          return { kind: 'unreadable' };
-        const bytes = Buffer.concat(chunks, size);
-        if (mediaType) {
-          return {
-            kind: 'available',
-            preview: { kind: 'image', path, size, mediaType, base64: bytes.toString('base64') },
-          };
-        }
-        if (bytes.includes(0)) return { kind: 'unsupported' };
-        try {
-          const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-          const hasUtf8Bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
-          return {
-            kind: 'available',
-            preview: {
-              kind: 'file',
-              path,
-              content,
-              size,
-              ...(hasUtf8Bom ? { hasUtf8Bom: true } : {}),
-            },
-          };
-        } catch {
-          return { kind: 'unsupported' };
-        }
-      } finally {
-        await handle.close();
-      }
+      ));
+      const metadata = await file.stat();
+      const current = async () =>
+        (await stableAnchor(root, parentPath, parent.path)) &&
+        within(root, await realpath(procPath(file.fd)));
+      if (!(await current())) return { kind: 'unreadable' };
+      retain = true;
+      return {
+        kind: 'opened',
+        path,
+        metadata,
+        handle: file,
+        current,
+        close: async () => {
+          try {
+            await file.close();
+          } finally {
+            await parent.close();
+          }
+        },
+      };
     } catch (error) {
       return {
         kind: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable',
       };
     } finally {
-      await parent.close();
+      if (!retain) {
+        try {
+          await handle?.close();
+        } finally {
+          await parent.close();
+        }
+      }
     }
+  }
+
+  async read(rootPath: string, requestedPath: string): Promise<FilePreviewResult> {
+    const entry = await this.openPreviewEntry(rootPath, requestedPath);
+    if (entry.kind !== 'opened') return entry;
+    const { path, metadata, handle } = entry;
+    const download = {
+      kind: 'available',
+      preview: { kind: 'download', path, size: metadata.size },
+    } as const;
+    try {
+      if (metadata.isDirectory())
+        return { kind: 'available', preview: { kind: 'directory', path } };
+      if (!metadata.isFile()) return { kind: 'unsupported' };
+      const type = fileMediaType(path);
+      if (type)
+        return {
+          kind: 'available',
+          preview: { kind: 'media', path, size: metadata.size, mediaType: type },
+        };
+      if (metadata.size > imagePreviewLimit || downloadOnlyExtension(path)) return download;
+      const chunks: Buffer[] = [];
+      let mediaType: PreviewImageType | undefined;
+      let size = 0;
+      for await (const chunk of handle.createReadStream({
+        autoClose: false,
+        end: imagePreviewLimit,
+      })) {
+        if (chunks.length === 0) mediaType = previewImageType(chunk);
+        size += chunk.length;
+        const limit = mediaType ? imagePreviewLimit : textPreviewLimit;
+        if (Math.max(metadata.size, size) > limit) return download;
+        chunks.push(chunk);
+      }
+      if (!(await entry.current())) return { kind: 'unreadable' };
+      const bytes = Buffer.concat(chunks, size);
+      if (mediaType) {
+        return {
+          kind: 'available',
+          preview: { kind: 'image', path, size, mediaType, base64: bytes.toString('base64') },
+        };
+      }
+      if (bytes.includes(0)) return download;
+      try {
+        const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        const hasUtf8Bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+        return {
+          kind: 'available',
+          preview: {
+            kind: 'file',
+            path,
+            content,
+            size,
+            ...(hasUtf8Bom ? { hasUtf8Bom: true } : {}),
+          },
+        };
+      } catch {
+        return download;
+      }
+    } catch {
+      return { kind: 'unreadable' };
+    } finally {
+      await entry.close();
+    }
+  }
+
+  async openContent(rootPath: string, requestedPath: string): Promise<FileContentResult> {
+    const entry = await this.openPreviewEntry(rootPath, requestedPath);
+    if (entry.kind !== 'opened') return entry;
+    if (!entry.metadata.isFile()) {
+      await entry.close();
+      return { kind: 'unsupported' };
+    }
+    return {
+      kind: 'available',
+      file: {
+        path: entry.path,
+        size: entry.metadata.size,
+        read: (range) => entry.handle.createReadStream({ ...range, autoClose: false }),
+        close: entry.close,
+      },
+    };
   }
 
   async copy(rootPath: string, input: CopyMoveInput): Promise<FileMutationResult> {

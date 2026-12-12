@@ -5,6 +5,7 @@
  */
 
 import type { FilePreview } from '../../../../shared/contracts/file-preview.js';
+import type { Readable } from 'node:stream';
 import type {
   ListWorkspaceDirectory,
   WorkspaceDirectoryResult,
@@ -50,11 +51,21 @@ export type FilePreviewResult =
   | { kind: 'available'; preview: FilePreview }
   | { kind: 'missing' | 'unreadable' | 'unsupported' | 'too-large' };
 
+export type FileContent = Readonly<{
+  path: string;
+  size: number;
+  read(range?: { start: number; end: number }): Readable;
+  close(): Promise<void>;
+}>;
+export type FileContentResult =
+  { kind: 'available'; file: FileContent } | { kind: 'missing' | 'unreadable' | 'unsupported' };
+
 /** Boundary for listing one already-authorized workspace directory. */
 export interface WorkspaceFileSource {
   list(workspaceRoot: string, input: ListWorkspaceDirectory): Promise<WorkspaceDirectoryResult>;
   exists?(workspaceRoot: string, path: string): Promise<boolean>;
   read?(workspaceRoot: string, path: string): Promise<FilePreviewResult>;
+  openContent?(workspaceRoot: string, path: string): Promise<FileContentResult>;
   copy?(workspaceRoot: string, input: CopyMoveInput): Promise<FileMutationResult>;
   move?(workspaceRoot: string, input: CopyMoveInput): Promise<FileMutationResult>;
   upload?(workspaceRoot: string, input: UploadInput): Promise<FileMutationResult>;

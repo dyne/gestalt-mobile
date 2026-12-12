@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import AppControl from '../../components/AppControl.svelte';
-  import { downloadFile } from './download-file.js';
+  import { downloadFile, downloadFileContent } from './download-file.js';
   import FileSource from './FileSource.svelte';
   import {
     fileLineReference,
@@ -17,6 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import FileTree from './FileTree.svelte';
   import { FileBrowserController, type DirectoryReader } from './file-browser-controller.js';
   import {
+    fileContentUrl,
     formatFile,
     markdownPreview,
     relativeFileReference,
@@ -28,12 +29,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     target,
     readFile,
     listDirectory,
+    fetchFile = globalThis.fetch,
     onclose,
     onerror,
   }: {
     target: FileViewerTarget;
     readFile: (workspaceId: string, path: string, signal?: AbortSignal) => Promise<FilePreview>;
     listDirectory: DirectoryReader;
+    fetchFile?: typeof fetch;
     onclose: () => void;
     onerror: (error: unknown) => void;
   } = $props();
@@ -50,12 +53,48 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let selectedLine = $state<number | undefined>();
   let currentPath = $state('');
   let filename = $derived(currentPath.split('/').filter(Boolean).at(-1));
-  function download(): void {
-    if (preview?.kind !== 'file' || !filename) return;
-    const blob = new Blob([preview.hasUtf8Bom ? '\uFEFF' : '', preview.content], {
-      type: 'text/plain;charset=utf-8',
-    });
-    downloadFile(blob, filename);
+  let mediaFailed = $state(false);
+  let downloading = $state(false);
+  let mediaUrl = $derived(
+    preview?.kind === 'media' ? fileContentUrl(target, preview.path, 'media') : '',
+  );
+  async function download(): Promise<void> {
+    if (!preview || preview.kind === 'directory' || !filename || downloading) return;
+    if (preview.kind === 'file') {
+      const blob = new Blob([preview.hasUtf8Bom ? '\uFEFF' : '', preview.content], {
+        type: 'text/plain;charset=utf-8',
+      });
+      downloadFile(blob, filename);
+      return;
+    }
+    const signal = request?.signal;
+    downloading = true;
+    try {
+      await downloadFileContent(
+        fileContentUrl(target, preview.path, 'download'),
+        filename,
+        fetchFile,
+        signal,
+      );
+    } catch (error) {
+      if (!signal?.aborted) onerror(error);
+    } finally {
+      downloading = false;
+    }
+  }
+  function mediaError(event: Event): void {
+    if (!(event.currentTarget instanceof HTMLMediaElement)) return;
+    const code = event.currentTarget.error?.code;
+    if (code === 1) return;
+    mediaFailed = true;
+    onerror(new Error('FILE_PLAYBACK_FAILED'));
+  }
+  function releaseMedia(element: HTMLMediaElement): () => void {
+    return () => {
+      element.pause();
+      element.removeAttribute('src');
+      element.load();
+    };
   }
   let sourceLineCount = $derived(preview?.kind === 'file' ? preview.content.split('\n').length : 0);
   let formatted = $derived(preview ? formatFile(preview) : { format: 'text', text: '' });
@@ -68,22 +107,44 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   async function load(reference: string, remember = true, line?: number): Promise<void> {
     const parsed = fileLineReference(reference);
     const path = parsed.path;
-    if (remember && preview) history = [...history, { path: preview.path, line: selectedLine }];
-    selectedLine = Number.isSafeInteger(line) && line! > 0 ? line : parsed.line;
+    const nextLine = Number.isSafeInteger(line) && line! > 0 ? line : parsed.line;
+    const previous = preview;
+    const visit = () => {
+      if (remember && previous) history = [...history, { path: previous.path, line: selectedLine }];
+      selectedLine = nextLine;
+      tree?.close();
+      tree = null;
+      source = Boolean(selectedLine);
+      jsonUnfolded = false;
+      mediaFailed = false;
+    };
     request?.abort();
-    tree?.close();
-    tree = null;
     const active = new AbortController();
     request = active;
     currentPath = path;
     loading = true;
     failed = false;
-    preview = null;
-    source = Boolean(selectedLine);
-    jsonUnfolded = false;
     try {
       const result = await readFile(target.workspaceId, path, active.signal);
       if (active.signal.aborted) return;
+      if (result.kind === 'download') {
+        try {
+          await downloadFileContent(
+            fileContentUrl(target, result.path, 'download'),
+            result.path.split('/').at(-1) || 'download',
+            fetchFile,
+            active.signal,
+          );
+          if (active.signal.aborted) return;
+          if (previous) currentPath = previous.path;
+          else onclose();
+          return;
+        } catch (error) {
+          if (active.signal.aborted) return;
+          onerror(error);
+        }
+      }
+      visit();
       preview = result;
       currentPath = result.path;
       if (result.kind === 'directory') {
@@ -100,6 +161,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       }
     } catch (error) {
       if (active.signal.aborted) return;
+      visit();
+      preview = null;
       failed = true;
       onerror(error);
     } finally {
@@ -173,12 +236,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <p>{currentPath || '/'}</p>
     </div>
     <div class="header-actions">
-      {#if preview?.kind === 'file'}
+      {#if preview && preview.kind !== 'directory' && preview.kind !== 'download'}
         <AppControl
           icon="download"
           label="Download file"
           tooltip={`Download ${filename}`}
-          onclick={download}
+          disabled={loading || downloading}
+          onclick={() => void download()}
         />
       {/if}
       <AppControl icon="close" onclick={onclose} label="Close file preview" />
@@ -212,6 +276,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     {#if preview?.kind === 'image'}<span class="format"
         >{preview.mediaType === 'image/png' ? 'PNG' : 'JPEG'} · {preview.size.toLocaleString()} bytes</span
       >{/if}
+    {#if preview?.kind === 'media' || preview?.kind === 'download'}
+      <span class="format">{preview.size.toLocaleString()} bytes</span>
+    {/if}
   </nav>
   <div class="contents">
     {#if loading}<p role="status">Loading preview…</p>{:else if failed}<p>
@@ -245,6 +312,42 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           onerror(new Error('FILE_PREVIEW_IMAGE_INVALID'));
         }}
       />
+    {:else if preview?.kind === 'media'}
+      {#if mediaFailed}
+        <p>Playback is unavailable. You can download the original file.</p>
+      {:else}
+        {#key mediaUrl}
+          {#if preview.mediaType.startsWith('audio/')}
+            <audio
+              class="audio-preview"
+              src={mediaUrl}
+              aria-label={filename}
+              controls
+              autoplay
+              preload="metadata"
+              onerror={mediaError}
+              {@attach releaseMedia}
+            ></audio>
+          {:else}
+            <!-- svelte-ignore a11y_media_has_caption (A linked file may contain its own caption tracks.) -->
+            <video
+              class="video-preview"
+              src={mediaUrl}
+              aria-label={filename}
+              controls
+              autoplay
+              playsinline
+              preload="metadata"
+              onerror={mediaError}
+              {@attach releaseMedia}
+            ></video>
+          {/if}
+        {/key}
+      {/if}
+    {:else if preview?.kind === 'download'}
+      <AppControl icon="download" disabled={downloading} onclick={() => void download()}
+        >Download file</AppControl
+      >
     {:else if preview?.kind === 'file'}
       {#if html}
         <div class="markdown" use:markdownLinks>{@html html}</div>
@@ -332,6 +435,20 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     max-inline-size: 100%;
     block-size: auto;
     margin-inline: auto;
+  }
+  .audio-preview,
+  .video-preview {
+    display: block;
+    margin-inline: auto;
+  }
+  .audio-preview {
+    inline-size: min(100%, 36rem);
+  }
+  .video-preview {
+    inline-size: 100%;
+    max-block-size: min(62dvh, 36rem);
+    background: #000;
+    object-fit: contain;
   }
   .markdown :global(:is(h1, h2, h3, h4)) {
     line-height: 1.25;

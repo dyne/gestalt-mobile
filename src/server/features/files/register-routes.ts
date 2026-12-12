@@ -34,6 +34,13 @@ export function registerFileRoutes(
       readHistory: deps.sessionRoutes.readHistory,
       readLinkedFile: deps.workspaceFileRoutes.readLinkedFile,
       readWorkspaceFile: (root, path) => deps.workspaceFileRoutes!.files.read!(root, path),
+      ...(deps.workspaceFileRoutes.openLinkedFile && deps.workspaceFileRoutes.files.openContent
+        ? {
+            openLinkedFile: deps.workspaceFileRoutes.openLinkedFile,
+            openWorkspaceFile: (root: string, path: string) =>
+              deps.workspaceFileRoutes!.files.openContent!(root, path),
+          }
+        : {}),
     });
   registerListDirectory(app, deps.workspaceFileRoutes);
   registerCopyEntry(app, deps.workspaceFileRoutes);

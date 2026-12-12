@@ -497,7 +497,10 @@ describe('workspace file previews', () => {
       });
     }
     await writeFile(join(root, 'large.png'), Buffer.alloc(10 * 1024 * 1024 + 1));
-    expect(await files.read(root, 'large.png')).toEqual({ kind: 'too-large' });
+    expect(await files.read(root, 'large.png')).toEqual({
+      kind: 'available',
+      preview: { kind: 'download', path: 'large.png', size: 10 * 1024 * 1024 + 1 },
+    });
   });
 
   it('reads bounded UTF-8 files and directories without following links or leaving the workspace', async () => {
@@ -540,8 +543,14 @@ describe('workspace file previews', () => {
       },
     });
     for (const path of ['binary', 'invalid-utf8'])
-      expect(await files.read(root, path)).toEqual({ kind: 'unsupported' });
-    expect(await files.read(root, 'large')).toEqual({ kind: 'too-large' });
+      expect(await files.read(root, path)).toMatchObject({
+        kind: 'available',
+        preview: { kind: 'download', path },
+      });
+    expect(await files.read(root, 'large')).toMatchObject({
+      kind: 'available',
+      preview: { kind: 'download', path: 'large' },
+    });
     for (const path of ['', 'docs', 'docs/notes.md', 'binary', 'large'])
       expect(await files.exists(root, path)).toBe(true);
     for (const path of [

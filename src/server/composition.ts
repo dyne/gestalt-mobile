@@ -3359,6 +3359,8 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             ? { ...preview, preview: { ...preview.preview, path } }
             : preview;
         },
+        openLinkedFile: (root, path) =>
+          workspaceFiles.openContent(path.startsWith('/') ? '/' : root, path),
       },
       autopilot,
       ...(runtime

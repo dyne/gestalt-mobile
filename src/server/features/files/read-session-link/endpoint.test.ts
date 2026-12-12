@@ -5,6 +5,7 @@
  */
 
 import fastify from 'fastify';
+import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import { registerReadSessionLink } from './endpoint.js';
 import type { FilePreviewResult } from '../application/ports.js';
@@ -16,6 +17,16 @@ function fixture(type = 'agentMessage', text = '[Trace](/tmp/trace.json:12)') {
     preview: { kind: 'file' as const, path: '/tmp/trace.json', content: '{"ok":true}', size: 11 },
   }));
   const readWorkspaceFile = vi.fn(async () => ({ kind: 'unreadable' as const }));
+  const openLinkedFile = vi.fn(async (_root: string, path: string) => ({
+    kind: 'available' as const,
+    file: {
+      path,
+      size: 3,
+      read: () => Readable.from([Buffer.from([1, 2, 3])]),
+      close: async () => {},
+    },
+  }));
+  const openWorkspaceFile = vi.fn(async () => ({ kind: 'unreadable' as const }));
   registerReadSessionLink(app, {
     find: (id) => (id === 's' ? ({ id, workspacePath: '/workspace' } as never) : null),
     readHistory: async () => ({
@@ -23,10 +34,29 @@ function fixture(type = 'agentMessage', text = '[Trace](/tmp/trace.json:12)') {
     }),
     readLinkedFile,
     readWorkspaceFile,
+    openLinkedFile,
+    openWorkspaceFile,
   });
-  return { app, readLinkedFile, readWorkspaceFile };
+  return { app, readLinkedFile, readWorkspaceFile, openLinkedFile };
 }
 describe('session linked file previews', () => {
+  it('rechecks the assistant link before streaming any outside file content', async () => {
+    const path = '/tmp/export.zip';
+    const url =
+      '/api/sessions/s/files/preview?' + new URLSearchParams({ path, content: 'download' });
+    const allowed = fixture('agentMessage', `[Export](${path})`);
+    const denied = fixture('userMessage', `[Export](${path})`);
+    const response = await allowed.app.inject(url);
+    expect(response.statusCode).toBe(200);
+    expect(response.rawPayload).toEqual(Buffer.from([1, 2, 3]));
+    expect(allowed.openLinkedFile).toHaveBeenCalledWith('/workspace', path);
+    for (const query of ['download', 'media'])
+      expect((await denied.app.inject(url.replace('download', query))).statusCode).toBe(403);
+    expect(denied.openLinkedFile).not.toHaveBeenCalled();
+    await allowed.app.close();
+    await denied.app.close();
+  });
+
   it('returns an image explicitly linked outside the workspace', async () => {
     const path = '/tmp/screen.png';
     const { app, readLinkedFile } = fixture('agentMessage', `[Screenshot](${path})`);

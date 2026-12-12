@@ -229,6 +229,10 @@ export type AppDependencies = {
       root: string,
       path: string,
     ): Promise<import('./features/files/application/ports.js').FilePreviewResult>;
+    openLinkedFile?(
+      root: string,
+      path: string,
+    ): Promise<import('./features/files/application/ports.js').FileContentResult>;
   };
   planMeasurementRoutes?: {
     exists(id: string): boolean;

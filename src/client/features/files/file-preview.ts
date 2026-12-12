@@ -15,6 +15,17 @@ export type FileViewerTarget = Readonly<{
   line?: number;
 }>;
 
+export function fileContentUrl(
+  target: FileViewerTarget,
+  path: string,
+  content: 'media' | 'download',
+): string {
+  const scope = target.sessionId
+    ? `sessions/${encodeURIComponent(target.sessionId)}`
+    : `workspaces/${encodeURIComponent(target.workspaceId)}`;
+  return `/api/${scope}/files/preview?${new URLSearchParams({ path, content })}`;
+}
+
 export function formatFile(preview: FilePreview): {
   format: 'markdown' | 'json' | 'text';
   text: string;
