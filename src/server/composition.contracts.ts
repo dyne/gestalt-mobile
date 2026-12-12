@@ -9304,10 +9304,14 @@ describe('production composition', () => {
           });
           app = await f.open();
           await app.listen({ host: '127.0.0.1', port: 0 });
-          expect((await app.inject(`/api/sessions/${authorId}`)).json()).toMatchObject({
-            lastOrgPlan: { attached: true, supervision: false },
-            autopilot: { enabled: false },
-          });
+          // Fastify listen() returns before onListen detaches restored writers.
+          await expect
+            .poll(async () => (await app.inject(`/api/sessions/${authorId}`)).json())
+            .toMatchObject({
+              state: 'stopped',
+              lastOrgPlan: { attached: true, supervision: false },
+              autopilot: { enabled: false },
+            });
           expect(f.requests('turn/start')).toHaveLength(0);
           const input = await f.prepare(app);
           const execute = await app.inject({
