@@ -596,9 +596,12 @@ The viewer formats JSON and Markdown, offers the original source, and browses fo
 with the existing lazy-loading tree. JSON starts with the first level visible and nested
 branches folded; the Folded/Unfolded control toggles all branches, and +/− controls
 expand or collapse individual branches. Other UTF-8 text files remain readable as text.
-PNG and JPEG links open in the same viewer. Image previews support files up to 10 MiB,
-and text previews support up to 1 MiB. The viewer does not follow symbolic links. Markdown previews
-sanitize markup and do not load embedded images.
+PNG and JPEG links open in the same viewer. Audio and video links in chat or Markdown
+open a player with the browser's native controls. Playback depends on the browser's
+codec and autoplay support. The original media can be downloaded from the viewer.
+Archive and other binary links download directly, as do files beyond the image
+preview limit of 10 MiB or the text preview limit of 1 MiB. The viewer does not follow
+symbolic links. Markdown previews sanitize markup and do not load embedded images.
 
 ## Git
 

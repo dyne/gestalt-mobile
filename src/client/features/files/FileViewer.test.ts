@@ -75,6 +75,36 @@ describe('shared file viewer line targets', () => {
     await screen.findByLabelText('Highlighted line 40');
     await waitFor(() => expect(centered[0]?.dataset.line).toBe('40'));
   });
+
+  it('keeps the original download available when the browser cannot decode a linked video', async () => {
+    const onerror = vi.fn();
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+    render(FileViewer, {
+      props: {
+        target: { workspaceId: 'w', sessionId: 's', path: 'clip.mov' },
+        readFile: async () => ({
+          kind: 'media',
+          path: 'clip.mov',
+          mediaType: 'video/quicktime',
+          size: 12,
+        }),
+        listDirectory: vi.fn(),
+        onclose: vi.fn(),
+        onerror,
+      },
+    });
+    const player = await screen.findByLabelText('clip.mov', { selector: 'video' });
+    expect(player.tagName).toBe('VIDEO');
+    expect(player.getAttribute('src')).toBe(
+      '/api/sessions/s/files/preview?path=clip.mov&content=media',
+    );
+    await fireEvent.error(player);
+    expect(onerror).toHaveBeenCalledWith(new Error('FILE_PLAYBACK_FAILED'));
+    expect(await screen.findByText(/Playback is unavailable/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Download file' })).toBeTruthy();
+    expect(pause).toHaveBeenCalled();
+  });
   it('uses original JSON lines and retains the target when switching views', async () => {
     open({ workspaceId: 'w', path: 'data.json:3' }, '{\n  "a": [1, 2],\n  "b": true\n}');
     const highlighted = await screen.findByLabelText('Highlighted line 3');

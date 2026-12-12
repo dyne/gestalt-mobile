@@ -25,7 +25,10 @@ const relayMessages = {
   FILE_PREVIEW_NOT_FOUND: 'This file or folder no longer exists. Check the path and try again.',
   FILE_PREVIEW_UNREADABLE:
     'This path could not be read. It must be inside the workspace and accessible without symbolic links.',
-  FILE_PREVIEW_UNSUPPORTED: 'Preview supports PNG and JPEG images, UTF-8 text files, and folders.',
+  FILE_PREVIEW_UNSUPPORTED: 'This item cannot be previewed or downloaded.',
+  FILE_PLAYBACK_FAILED: 'This media could not be played. Try downloading the original file.',
+  FILE_DOWNLOAD_FAILED:
+    'The file could not be downloaded. Check that it is still available and try again.',
   FILE_PREVIEW_IMAGE_INVALID:
     'This image could not be decoded. Check that the file is complete and try again.',
   FILE_PREVIEW_TOO_LARGE:
