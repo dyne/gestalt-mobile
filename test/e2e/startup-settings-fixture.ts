@@ -28,6 +28,11 @@ export const emptyHttpProxySettings = {
 } satisfies HttpProxySnapshot;
 
 export async function mockStartupSettings(page: Page): Promise<void> {
+  await page.route('**/api/configuration/org-plan-models', (route) =>
+    route.fulfill({
+      json: { defaults: {}, models: [{ id: 'fixture-model', reasoningEfforts: ['medium'] }] },
+    }),
+  );
   let goalEnabled = false;
   await page.route('**/api/configuration/goal-supervision', (route) => {
     if (route.request().method() === 'PUT') goalEnabled = route.request().postDataJSON().enabled;

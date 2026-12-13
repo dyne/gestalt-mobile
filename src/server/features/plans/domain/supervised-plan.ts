@@ -83,6 +83,7 @@ export type SupervisedPlan = Readonly<{
   date?: string;
   keywords?: string;
   /** Absent for legacy plans. Existing v1 plans default to configured assurance. */
+  terminalReview?: { model: string; reasoningEffort: string };
   modelPolicyVersion?: 1;
   modelPolicyAssurance?: 'configured' | 'runtime-attested';
   steps: readonly PlanStep[];

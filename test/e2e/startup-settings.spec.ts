@@ -29,6 +29,55 @@ async function openConfiguration(page: Page) {
   return page.getByRole('dialog', { name: 'Configuration' });
 }
 
+test('chooses independent Org Plan models and offers the selected model’s supported depths', async ({
+  page,
+}) => {
+  await mockAuthenticatedStatus(page);
+  await new ChatRelayFixture(page).install([]);
+  await mockHostStatus(page);
+  await mockStartupSettings(page);
+  const defaults: Record<string, { model: string; reasoningEffort: string }> = {};
+  const models = [
+    { id: 'coding', reasoningEfforts: ['minimal', 'medium'] },
+    { id: 'auditing', reasoningEfforts: ['high', 'xhigh'] },
+  ];
+  await page.route('**/api/configuration/org-plan-models', (route) => {
+    if (route.request().method() === 'PUT') {
+      const { role, pair } = route.request().postDataJSON();
+      if (pair) defaults[role] = pair;
+      else delete defaults[role];
+    }
+    return route.fulfill({ json: { models, defaults } });
+  });
+  await page.goto('/');
+  const dialog = await openConfiguration(page);
+  await dialog.getByText('Org Plan agents', { exact: true }).click();
+  const executor = dialog.getByRole('group', { name: 'L1 executor' });
+  const reviewer = dialog.getByRole('group', { name: 'Terminal reviewer' });
+  await executor.getByRole('combobox', { name: 'Model', exact: true }).selectOption('coding');
+  await executor
+    .getByRole('combobox', { name: 'Thinking depth', exact: true })
+    .selectOption('minimal');
+  await executor.getByRole('button').click();
+  await reviewer.getByRole('combobox', { name: 'Model', exact: true }).selectOption('auditing');
+  await expect(
+    reviewer.getByRole('combobox', { name: 'Thinking depth', exact: true }).locator('option'),
+  ).toHaveText(['high', 'xhigh']);
+  await reviewer
+    .getByRole('combobox', { name: 'Thinking depth', exact: true })
+    .selectOption('xhigh');
+  await reviewer.getByRole('button').click();
+  await expect(reviewer.getByRole('button')).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await openConfiguration(page);
+  await dialog.getByText('Org Plan agents', { exact: true }).click();
+  await expect(executor.getByRole('combobox', { name: 'Thinking depth', exact: true })).toHaveValue(
+    'minimal',
+  );
+  await expect(reviewer.getByRole('combobox', { name: 'Thinking depth', exact: true })).toHaveValue(
+    'xhigh',
+  );
+});
 test('opts into goal supervision and retains the selection when Configuration reopens', async ({
   page,
 }) => {

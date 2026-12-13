@@ -126,6 +126,25 @@ export class CodexModelCatalog {
     return [...new Set(models)].sort((left, right) => left.localeCompare(right));
   }
 
+  async roleModels() {
+    const server = this.launch({ profile: '', cwd: this.cwd });
+    try {
+      await this.withTimeout(
+        server.rpc.request('initialize', {
+          clientInfo: { name: 'gestalt-mobile', version: '0.1.0' },
+          capabilities: null,
+        }),
+      );
+      const catalog = await this.withTimeout(
+        readCodexPolicyCatalog((method, params) => server.rpc.request(method, params)),
+      );
+      if (!catalog) throw new Error('Model reasoning efforts unavailable');
+      return catalog.models;
+    } finally {
+      server.close();
+    }
+  }
+
   private async appServerModels(): Promise<string[]> {
     const server = this.launch({ profile: '', cwd: this.cwd });
     try {

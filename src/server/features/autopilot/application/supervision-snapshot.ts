@@ -59,6 +59,7 @@ function planRevision(plan: SupervisedPlan): string {
         subtitle: plan.subtitle,
         date: plan.date,
         keywords: plan.keywords,
+        terminalReview: plan.terminalReview,
         modelPolicyVersion: plan.modelPolicyVersion,
         modelPolicyAssurance: plan.modelPolicyAssurance,
         steps: plan.steps.map(step),

@@ -3,6 +3,23 @@
 Mobile-first web relay for [Gestalt](https://dyne.org/gestalt) orchestrated
 development with durable Codex sessions.
 
+## Org Plan agent defaults
+
+Open **Configuration → Org Plan agents** to choose a model and thinking depth
+for L1 executors and the terminal reviewer. Each list uses the Codex host's
+available models and supported depths. Both Mobile and the Org Plan CLI skill
+read `$GESTALT_HOME/org-plan-models.json` (normally `~/.gestalt/org-plan-models.json`).
+
+```json
+{
+  "executor": { "model": "gpt-6.2-sol", "reasoningEffort": "medium" },
+  "terminalReview": { "model": "gpt-6.2-astra", "reasoningEffort": "high" }
+}
+```
+
+New plans record the selected pairs. Each explicit plan choice wins over its
+role default. Removing a role restores the built-in sol / medium choice.
+
 ## Experimental Org Plan goals
 
 In **Configuration**, enable **Use Codex goals for new Org Plan supervision**.

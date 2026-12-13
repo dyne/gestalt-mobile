@@ -503,7 +503,7 @@ describe('autopilot policy', () => {
     ).toMatchObject({ kind: 'observe' });
   });
   it('keeps the only continuation prompt versioned and deterministic', () => {
-    expect(AUTOPILOT_PROMPT_VERSION).toBe('v16');
+    expect(AUTOPILOT_PROMPT_VERSION).toBe('v17');
     expect(AUTOPILOT_CONTINUATION_PROMPT).toContain(
       'Refer to every L1 as L<a> and each nested L2 as L<a>.<b>',
     );
@@ -550,6 +550,37 @@ describe('autopilot policy', () => {
     expect(AUTOPILOT_EXECUTOR_CONTINUATION_PROMPT).toContain('Whenever an L2 reaches DONE');
     expect(AUTOPILOT_EXECUTOR_CONTINUATION_PROMPT).toContain('prior turn ending did not complete');
   });
+  it('passes a catalog-validated default to a legacy executor without changing an explicit plan choice', () => {
+    const identity = {
+      canonicalTaskName: 'l1',
+      canonicalPosition: 'L1',
+      generation: 1,
+      taskName: 'l1',
+    } as const;
+    const fallback = { model: 'custom-model', reasoningEffort: 'high' };
+    const validated = { policy: fallback, model: 'custom-model' };
+    expect(autopilotExecutorLaunchPrompt(identity, undefined, validated)).toContain(
+      'explicit model custom-model and reasoning_effort high',
+    );
+    const authored = {
+      version: 1,
+      model: 'authored-model',
+      reasoningEffort: 'low',
+      rationale: 'explicit',
+      allowedFallbacks: [],
+      escalationTrigger: 'evidence',
+      necessity: null,
+    } as const;
+    const base = plan();
+    const explicit = {
+      ...base,
+      modelPolicyVersion: 1 as const,
+      steps: base.steps.map((step) => ({ ...step, modelPolicy: authored })),
+    };
+    expect(autopilotExecutorLaunchPrompt(identity, explicit, validated)).toContain(
+      'explicit model authored-model and reasoning_effort low',
+    );
+  });
   it('uses a fresh physical task and explicit model handoff for a replacement executor', () => {
     const prompt = autopilotExecutorLaunchPrompt({
       canonicalTaskName: 'l7',
@@ -558,9 +589,9 @@ describe('autopilot policy', () => {
       taskName: 'l7_g2',
     });
     expect(prompt).toContain('Launch task_name l7_g2 for canonical L7');
-    expect(prompt).toContain('The supervisor chooses the exact runtime-supported model');
+    expect(prompt).toContain('Use org-plan role-settings with the plan and L1 ID');
     expect(prompt).toContain('agent_type default, fork_turns none');
-    expect(prompt).toContain('a fallback only when no L1 choice is supplied');
+    expect(prompt).toContain('Resolve the selection against the runtime catalog');
     expect(prompt).toContain('This exact replacement generation 2 is durably authorized by Mobile');
     expect(prompt).toContain('do not infer another generation from this prompt or the roster');
     expect(prompt).toContain('the durable l7 slot may remain reserved');
@@ -578,7 +609,7 @@ describe('autopilot policy', () => {
       taskName: 'l7',
     });
     expect(prompt).toContain('Launch task_name l7 for canonical L7');
-    expect(prompt).toContain('The supervisor chooses the exact runtime-supported model');
+    expect(prompt).toContain('Use org-plan role-settings with the plan and L1 ID');
     expect(prompt).not.toContain('replacement generation');
   });
   type ActivityChange = Partial<
