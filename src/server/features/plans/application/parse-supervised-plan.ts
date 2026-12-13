@@ -7,6 +7,7 @@
 import { isAbsolute, relative, resolve } from 'node:path';
 import { parseModelPolicy } from './parse-model-policy.js';
 
+import { validPlanModel, validPlanEffort } from '../domain/supervised-plan.js';
 import type {
   PlanLevel,
   PlanPriority,
@@ -58,6 +59,23 @@ export function parseSupervisedPlan(input: {
       ({ line, index }) => line !== '#+MODEL_POLICY_VERSION: 1' || index >= firstHeading,
     )
   )
+    return unavailable('INVALID_MODEL_POLICY');
+  const reviewKeys = ['TERMINAL_REVIEW_MODEL', 'TERMINAL_REVIEW_REASONING_EFFORT'];
+  const reviewValues = [];
+  for (const key of reviewKeys) {
+    const matches = lines.flatMap((line, index) =>
+      line.toUpperCase().startsWith('#+' + key + ':') ? [{ line, index }] : [],
+    );
+    if (matches.length > 1 || (matches[0] && matches[0].index >= firstHeading))
+      return unavailable('INVALID_MODEL_POLICY');
+    reviewValues.push(matches[0]?.line.slice(key.length + 3).trim());
+  }
+  const [model, reasoningEffort] = reviewValues;
+  const terminalReview =
+    validPlanModel(model) && validPlanEffort(reasoningEffort)
+      ? { model, reasoningEffort }
+      : undefined;
+  if (!terminalReview && reviewValues.some((value) => value !== undefined))
     return unavailable('INVALID_MODEL_POLICY');
   const modelPolicyVersion = declarations.length ? 1 : undefined;
   const assurances = lines
@@ -201,6 +219,7 @@ export function parseSupervisedPlan(input: {
       ...(metadata.has('SUBTITLE') ? { subtitle: metadata.get('SUBTITLE') } : {}),
       ...(metadata.has('DATE') ? { date: metadata.get('DATE') } : {}),
       ...(metadata.has('KEYWORDS') ? { keywords: metadata.get('KEYWORDS') } : {}),
+      ...(terminalReview ? { terminalReview } : {}),
       ...(modelPolicyVersion ? { modelPolicyVersion } : {}),
       ...(modelPolicyAssurance ? { modelPolicyAssurance } : {}),
       steps: built,

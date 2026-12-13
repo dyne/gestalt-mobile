@@ -40,6 +40,20 @@ const necessity = `:EFFORT_NECESSITY_KIND: unresolved-correctness
 `;
 
 describe('L1 model-policy-v1 retention', () => {
+  it('keeps an independent terminal review pair and rejects incomplete or misplaced pairs', () => {
+    const pair =
+      '#+TERMINAL_REVIEW_MODEL: custom-reviewer\n#+TERMINAL_REVIEW_REASONING_EFFORT: low\n';
+    expect(parse(pair + source())).toMatchObject({
+      kind: 'available',
+      plan: { terminalReview: { model: 'custom-reviewer', reasoningEffort: 'low' } },
+    });
+    for (const invalid of [
+      pair + pair + source(),
+      source() + pair,
+      pair.split('\n')[0] + '\n' + source(),
+    ])
+      expect(parse(invalid).kind).toBe('unavailable');
+  });
   it('retains explicit assurance without changing requested policy; existing v1 needs no rewrite', () => {
     for (const assurance of ['configured', 'runtime-attested']) {
       expect(

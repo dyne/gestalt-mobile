@@ -65,6 +65,7 @@ import { FilesystemWorkspaceCatalog } from './platform/catalog/filesystem-worksp
 import { FilesystemWorkspaceFiles } from './platform/filesystem/filesystem-workspace-files.js';
 import { protocolCompatibility } from './platform/codex/protocol-compatibility.js';
 import { launchCodexAppServer } from './platform/codex/codex-process-launcher.js';
+import { OrgPlanModelDefaults } from './platform/plans/org-plan-model-defaults.js';
 import { CodexModelCatalog } from './platform/codex/codex-model-catalog.js';
 import { CodexAllowanceReader } from './platform/codex/codex-allowance.js';
 import { CodexAutoReset } from './features/catalog/application/codex-auto-reset.js';
@@ -737,16 +738,28 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             throw new Error('AUTOPILOT_START_UNAVAILABLE');
           const selectedPlan = supervisedPlans.find(sessionId);
           const selectedPlanFence = JSON.stringify(selectedPlan);
-          const selectedPolicy =
-            selectedPlan?.modelPolicyVersion === 1
-              ? selectedPlan.steps[currentExecutableL1Index(selectedPlan)]?.modelPolicy
+          const executorStep =
+            selectedPlan && !selectedPlan.executionComplete
+              ? selectedPlan.steps[currentExecutableL1Index(selectedPlan)]
               : undefined;
+          const selectedPolicy =
+            executorStep?.modelPolicy ??
+            (executorStep && launchIdentity ? roleDefaults.read().executor : undefined);
           const validated = selectedPolicy
             ? {
                 policy: selectedPolicy,
                 model: await runtime.validateExecutorPolicy(sessionId, selectedPolicy),
               }
             : undefined;
+          const terminalPending =
+            selectedPlan?.executionComplete &&
+            !autopilotStore.find(sessionId)?.checkpoints?.terminalReviewAccepted;
+          const review = terminalPending
+            ? (selectedPlan.terminalReview ?? roleDefaults.read().terminalReview)
+            : undefined;
+          const reviewInstruction = review
+            ? ` When starting final_review, use explicit model ${await runtime.validateExecutorPolicy(sessionId, review)} and reasoning_effort ${review.reasoningEffort}.`
+            : '';
           await options.autopilotBeforeTurnAccepted?.({ sessionId, controlId });
           requireOrgExecutionAdmission(sessionId);
           if (
@@ -772,7 +785,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             : '';
           const started = await runtime.startTurn(
             writer.session,
-            continuationPrompt + recoveryInstruction,
+            continuationPrompt + reviewInstruction + recoveryInstruction,
             controlId,
             new Date().toISOString(),
           );
@@ -905,11 +918,18 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       );
     },
   );
+  const roleDefaults = new OrgPlanModelDefaults(
+    launchEnvironment.GESTALT_HOME || join(homeDirectory, '.gestalt'),
+  );
+  const codexModels = new CodexModelCatalog(
+    root,
+    launchAppServer,
+    undefined,
+    undefined,
+    outboundEnvironment,
+  );
   const models = new ProviderModelCatalog({
-    codex:
-      options.installedCodexVersion === null
-        ? { list: async () => [] }
-        : new CodexModelCatalog(root, launchAppServer, undefined, undefined, outboundEnvironment),
+    codex: options.installedCodexVersion === null ? { list: async () => [] } : codexModels,
   });
   const sessionModels = options.sessionModelCatalog ?? models;
   const skillProfiles = new FilesystemSkillProfileStore(options.homeDirectory ?? homedir());
@@ -3044,6 +3064,11 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         { data: effectiveDataDir, workspace: root },
         nodeHostMetrics,
       ),
+      orgPlanModels: {
+        read: () => roleDefaults.read(),
+        save: (role, pair) => roleDefaults.save(role, pair),
+        catalog: () => codexModels.roleModels(),
+      },
       goalSettings: {
         enabled: () => goals.enabled(),
         configure: (enabled) => {

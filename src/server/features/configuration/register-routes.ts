@@ -14,13 +14,17 @@ import type { StartupSettings } from './startup-settings/use-case.js';
 
 import { registerGoalSettings, type GoalSettings } from './goal-supervision/endpoint.js';
 
+import { registerOrgPlanModels, type OrgPlanModels } from './org-plan-models/endpoint.js';
+
 export function registerConfigurationRoutes(
   app: FastifyInstance,
   hostStatus?: HostStatusReader,
   startupSettings?: StartupSettings,
   httpProxySettings?: HttpProxySettings,
   goalSettings?: GoalSettings,
+  orgPlanModels?: OrgPlanModels,
 ): void {
+  if (orgPlanModels) registerOrgPlanModels(app, orgPlanModels);
   if (goalSettings) registerGoalSettings(app, goalSettings);
   if (hostStatus) registerGetHostStatus(app, hostStatus);
   if (startupSettings) registerStartupSettings(app, startupSettings);

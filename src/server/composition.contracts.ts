@@ -6207,7 +6207,7 @@ describe('production composition', () => {
         ).toContain('Launch task_name l1_g2 for canonical L1');
         expect(
           (starts[3]?.params as { input?: Array<{ text?: string }> }).input?.[0]?.text,
-        ).toContain('The supervisor chooses the exact runtime-supported model');
+        ).toContain('Use org-plan role-settings with the plan and L1 ID');
         // Capacity recovery is allowed only for the active root control. It
         // recycles that writer but must retain the one durable g2 handoff.
         const rootHandle = fixture.handles.find((candidate) =>
@@ -10275,6 +10275,24 @@ describe('production composition', () => {
           'PUT',
           '/api/configuration/goal-supervision',
           '/api/configuration/goal-supervision',
+          'protected',
+        ],
+        [
+          'GET',
+          '/api/configuration/org-plan-models',
+          '/api/configuration/org-plan-models',
+          'protected',
+        ],
+        [
+          'HEAD',
+          '/api/configuration/org-plan-models',
+          '/api/configuration/org-plan-models',
+          'protected',
+        ],
+        [
+          'PUT',
+          '/api/configuration/org-plan-models',
+          '/api/configuration/org-plan-models',
           'protected',
         ],
         ['GET', '/api/configuration/http-proxy', '/api/configuration/http-proxy', 'protected'],

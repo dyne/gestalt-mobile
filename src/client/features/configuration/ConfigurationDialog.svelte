@@ -11,6 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import { relayFeedback } from '../feedback/relay-messages.js';
   import type { ToastQueue } from '../feedback/toast-queue.js';
   import { themes, type ThemeId } from '../theme/theme-registry.js';
+  import OrgPlanModels from './OrgPlanModels.svelte';
   import HostStatus from './HostStatus.svelte';
   import HttpProxySettings from './HttpProxySettings.svelte';
   import StartupSettings from './StartupSettings.svelte';
@@ -60,6 +61,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let dialog: HTMLDialogElement;
   let polling: (() => void) | undefined;
   let opened = $state(false);
+  let editingOrgModels = $state(false);
   let snapshot = $state.raw<HostStatusSnapshot | null>(null);
   let stale = $state(false);
   let failed = $state(false);
@@ -100,6 +102,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     if (dialog.open) return;
     stopReading();
     opened = false;
+    editingOrgModels = false;
     onclose();
   }
 
@@ -178,6 +181,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           />
           Use Codex goals for new Org Plan supervision (experimental)
         </label>
+        <details bind:open={editingOrgModels}>
+          <summary>Org Plan agents</summary>
+          {#if opened && editingOrgModels}<OrgPlanModels {toastQueue} />{/if}
+        </details>
         <StartupSettings active={opened} {toastQueue} />
         <HttpProxySettings active={opened} {toastQueue} />
       </section>

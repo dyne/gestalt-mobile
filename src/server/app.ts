@@ -81,6 +81,7 @@ export type AppDependencies = {
   upgrade?: import('./features/maintenance/upgrade/endpoint.js').UpgradePort;
   sessionDefaults?: SessionDefaultsStore;
   hostStatus?: HostStatusReader;
+  orgPlanModels?: import('./features/configuration/org-plan-models/endpoint.js').OrgPlanModels;
   goalSettings?: import('./features/configuration/goal-supervision/endpoint.js').GoalSettings;
   startupSettings?: StartupSettings;
   httpProxySettings?: import('./features/configuration/http-proxy/use-case.js').HttpProxySettings;
@@ -349,6 +350,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     deps.startupSettings,
     deps.httpProxySettings,
     deps.goalSettings,
+    deps.orgPlanModels,
   );
   registerSessionRoutes(app, deps);
   if (deps.selfDebug) registerSelfDebug(app, deps.selfDebug);
