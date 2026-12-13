@@ -127,23 +127,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     try {
       const result = await readFile(target.workspaceId, path, active.signal);
       if (active.signal.aborted) return;
-      if (result.kind === 'download') {
-        try {
-          await downloadFileContent(
-            fileContentUrl(target, result.path, 'download'),
-            result.path.split('/').at(-1) || 'download',
-            fetchFile,
-            active.signal,
-          );
-          if (active.signal.aborted) return;
-          if (previous) currentPath = previous.path;
-          else onclose();
-          return;
-        } catch (error) {
-          if (active.signal.aborted) return;
-          onerror(error);
-        }
-      }
       visit();
       preview = result;
       currentPath = result.path;

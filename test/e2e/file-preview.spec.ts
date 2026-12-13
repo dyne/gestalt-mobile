@@ -65,6 +65,7 @@ for (const width of [390, 1280]) {
     const video = await readFile(new URL('../fixtures/media/clip.webm', import.meta.url));
     const audio = silentWav();
     const archive = Buffer.from([0x50, 0x4b, 3, 4, 0, 1, 255]);
+    let downloadRequests = 0;
     await page.route('**/api/sessions/s/files/preview?**', (route) => {
       const query = new URL(route.request().url()).searchParams;
       const path = posix.normalize(query.get('path') ?? '');
@@ -76,6 +77,7 @@ for (const width of [390, 1280]) {
         });
       }
       if (content === 'download') {
+        downloadRequests++;
         const headers = { 'content-disposition': `attachment; filename="${posix.basename(path)}"` };
         if (route.request().method() === 'HEAD') return route.fulfill({ status: 200, headers });
         return route.fulfill({ contentType: 'application/octet-stream', headers, body: archive });
@@ -110,17 +112,25 @@ for (const width of [390, 1280]) {
     await clip.getByRole('button', { name: 'Close file preview' }).click();
 
     const downloadFrom = async (label: string, filename: string) => {
-      const pending = page.waitForEvent('download');
+      const before = downloadRequests;
       await page.getByRole('link', { name: label }).click();
+      const archivePreview = page.getByRole('dialog', { name: filename });
+      await expect(
+        archivePreview.getByText(`${archive.length} bytes`, { exact: true }),
+      ).toBeVisible();
+      expect(downloadRequests).toBe(before);
+      const pending = page.waitForEvent('download');
+      await archivePreview.getByRole('button', { name: 'Download file' }).click();
       const download = await pending;
       expect(download.suggestedFilename()).toBe(filename);
       expect(new URL(download.url()).searchParams.get('content')).toBe('download');
     };
     await downloadFrom('Get archive', 'archive.zip');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close file preview' }).click();
     await page.getByRole('link', { name: 'Open notes' }).click();
     const notes = page.getByRole('dialog', { name: 'README.md' });
     await downloadFrom('Get bundle', 'bundle.tar.gz');
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(notes.getByRole('heading', { name: 'Audio notes' })).toBeVisible();
     await notes.getByRole('link', { name: 'Play audio' }).click();
     const tone = page.getByRole('dialog', { name: 'tone.wav' });

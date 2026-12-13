@@ -599,8 +599,8 @@ expand or collapse individual branches. Other UTF-8 text files remain readable a
 PNG and JPEG links open in the same viewer. Audio and video links in chat or Markdown
 open a player with the browser's native controls. Playback depends on the browser's
 codec and autoplay support. The original media can be downloaded from the viewer.
-Archive and other binary links download directly, as do files beyond the image
-preview limit of 10 MiB or the text preview limit of 1 MiB. The viewer does not follow
+For archives and other binary files, the viewer shows the file size and a **Download file**
+button. The same applies to images over 10 MiB and text files over 1 MiB. The viewer does not follow
 symbolic links. Markdown previews sanitize markup and do not load embedded images.
 
 ## Git
