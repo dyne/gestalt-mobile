@@ -12,12 +12,16 @@ import type { HttpProxySettings } from './http-proxy/use-case.js';
 import { registerStartupSettings } from './startup-settings/endpoint.js';
 import type { StartupSettings } from './startup-settings/use-case.js';
 
+import { registerGoalSettings, type GoalSettings } from './goal-supervision/endpoint.js';
+
 export function registerConfigurationRoutes(
   app: FastifyInstance,
   hostStatus?: HostStatusReader,
   startupSettings?: StartupSettings,
   httpProxySettings?: HttpProxySettings,
+  goalSettings?: GoalSettings,
 ): void {
+  if (goalSettings) registerGoalSettings(app, goalSettings);
   if (hostStatus) registerGetHostStatus(app, hostStatus);
   if (startupSettings) registerStartupSettings(app, startupSettings);
   if (httpProxySettings) registerHttpProxySettings(app, httpProxySettings);

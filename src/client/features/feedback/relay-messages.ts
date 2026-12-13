@@ -9,6 +9,8 @@ import { cleanupFolderPreview } from './cleanup-folder-feedback.js';
 import type { NotificationDetails } from './toast-queue.js';
 
 const relayMessages = {
+  GOAL_SETTING_UNAVAILABLE:
+    'Could not load or save goal supervision. Reopen Configuration to retry.',
   PREVIEW_BUSY: 'Stop the preview in the other session first.',
   PREVIEW_LIMIT: 'Too many preview authorizations. Try again later.',
   PREVIEW_SESSION_INACTIVE: 'Open an active chat session first.',

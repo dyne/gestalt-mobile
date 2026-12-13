@@ -55,6 +55,18 @@ describe('AutopilotControl', () => {
     await fireEvent.click(button);
     expect(ontoggle).toHaveBeenCalledWith(true);
   });
+  it('shows and pauses the native goal while the Autopilot scheduler is off', async () => {
+    const ontoggle = vi.fn();
+    render(AutopilotControl, {
+      autopilot: { ...snapshot('disabled'), goalStatus: 'active', goalPlan: 'a'.repeat(64) },
+      compact: true,
+      ontoggle,
+    });
+    const button = screen.getByRole('button', { name: 'Plan goal: active' });
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    await fireEvent.click(button);
+    expect(ontoggle).toHaveBeenCalledWith(false);
+  });
   it('uses the compact status itself as the toggle', async () => {
     const ontoggle = vi.fn();
     render(AutopilotControl, {

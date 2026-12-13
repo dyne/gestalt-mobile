@@ -1814,6 +1814,54 @@ export class CodexSessionRuntime {
   }
 
   /** Best-effort metadata only: failures never affect plan or session execution. */
+  async updatePlanGoal(
+    sessionId: string,
+    threadId: string,
+    objective: string,
+    status: 'active' | 'paused',
+    automatic: boolean,
+    admitted: () => boolean,
+  ): Promise<string> {
+    const resource = this.sessions.get(sessionId);
+    if (!resource?.active || resource.threadId !== threadId)
+      throw new Error('GOAL_WRITER_UNAVAILABLE');
+    const rpc = resource.process.rpc;
+    const result = asRecord(await rpc.request('thread/goal/get', { threadId }));
+    if (!result || !('goal' in result)) throw new Error('GOAL_UNAVAILABLE');
+    const goal = asRecord(result.goal);
+    if (result.goal !== null && (goal?.objective !== objective || goal.threadId !== threadId))
+      throw new Error('GOAL_CONFLICT');
+    if (
+      !resource.active ||
+      resource !== this.sessions.get(sessionId) ||
+      resource.threadId !== threadId ||
+      !admitted()
+    )
+      throw new Error('GOAL_WRITER_UNAVAILABLE');
+    if (
+      goal &&
+      ((automatic && status === 'active') || goal.status === status || goal.status === 'complete')
+    )
+      return String(goal.status);
+    if (!goal && status === 'paused') return 'paused';
+    const response = asRecord(
+      await rpc.request('thread/goal/set', {
+        threadId,
+        ...(goal ? {} : { objective }),
+        status,
+        origin: automatic ? 'automatic' : 'user',
+      }),
+    );
+    const saved = asRecord(response?.goal);
+    if (
+      saved?.threadId !== threadId ||
+      saved.objective !== objective ||
+      typeof saved.status !== 'string'
+    )
+      throw new Error('GOAL_UNAVAILABLE');
+    return saved.status;
+  }
+
   async syncThreadPlanName(sessionId: string, plan: SupervisedPlan): Promise<void> {
     const resource = this.sessions.get(sessionId);
     if (!resource) return;

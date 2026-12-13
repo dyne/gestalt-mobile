@@ -17,17 +17,34 @@ export function registerAutopilotToggle(
   },
   providerFor?: (sessionId: string) => string | undefined,
 ): void {
+  const pending = new Map<string, { fingerprint: string; settled: Promise<void> }>();
   app.put('/api/sessions/:id/autopilot', async (request, reply) => {
     const enabled = (request.body as { enabled?: unknown } | undefined)?.enabled;
     if (typeof enabled !== 'boolean')
       return reply.code(400).send({ code: 'AUTOPILOT_ENABLED_REQUIRED' });
+    const goalPlan = (request.body as { goalPlan?: unknown }).goalPlan;
+    if (
+      goalPlan !== undefined &&
+      (typeof goalPlan !== 'string' || !/^[a-f0-9]{64}$/.test(goalPlan))
+    )
+      return reply.code(400).send({ code: 'INVALID_GOAL_SELECTION' });
     const key = request.headers['idempotency-key'];
     const sessionId = (request.params as { id: string }).id;
     const provider = providerFor?.(sessionId);
     if (provider !== undefined && provider !== 'codex')
       return reply.code(409).send({ code: 'AUTOPILOT_PROVIDER_UNSUPPORTED' });
     const scope = `autopilot-toggle:${sessionId}`;
-    const fingerprint = createHash('sha256').update(String(enabled)).digest('hex');
+    const fingerprint = createHash('sha256')
+      .update(goalPlan ? JSON.stringify([enabled, goalPlan]) : String(enabled))
+      .digest('hex');
+    const requestId =
+      typeof key === 'string' && key && idempotency ? JSON.stringify([scope, key]) : null;
+    const running = requestId ? pending.get(requestId) : undefined;
+    if (running) {
+      if (running.fingerprint !== fingerprint)
+        return reply.code(409).send({ code: 'IDEMPOTENCY_KEY_REUSED' });
+      await running.settled;
+    }
     if (typeof key === 'string' && key && idempotency) {
       const prior = idempotency.get(scope, key);
       if (prior) {
@@ -37,11 +54,27 @@ export function registerAutopilotToggle(
         return reply.code(prior.statusCode).send(stored.response);
       }
     }
-    const result = enabled ? coordinator.enable(sessionId) : coordinator.disable(sessionId);
-    const statusCode = 'code' in result ? 409 : 200;
-    const response = 'code' in result ? result : { autopilot: result };
-    if (typeof key === 'string' && key && idempotency)
-      idempotency.put(scope, key, statusCode, JSON.stringify({ fingerprint, response }));
-    return reply.code(statusCode).send(response);
+    let settle: (() => void) | undefined;
+    if (requestId) {
+      const receipt = Promise.withResolvers<void>();
+      pending.set(requestId, { fingerprint, settled: receipt.promise });
+      settle = receipt.resolve;
+    }
+    try {
+      const goal = coordinator.togglePlanGoal?.(sessionId, enabled, goalPlan);
+      const result = goal
+        ? await goal
+        : enabled
+          ? coordinator.enable(sessionId)
+          : coordinator.disable(sessionId);
+      const statusCode = 'code' in result ? 409 : 200;
+      const response = 'code' in result ? result : { autopilot: result };
+      if (typeof key === 'string' && key && idempotency)
+        idempotency.put(scope, key, statusCode, JSON.stringify({ fingerprint, response }));
+      return reply.code(statusCode).send(response);
+    } finally {
+      if (requestId) pending.delete(requestId);
+      settle?.();
+    }
   });
 }

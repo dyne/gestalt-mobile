@@ -120,6 +120,8 @@ import {
 } from './features/agent-activity/registry.js';
 import { SupervisionTakeover } from './features/autopilot/application/takeover-supervision.js';
 import { SqliteSupervisionTakeoverStore } from './platform/persistence/sqlite-supervision-takeover-store.js';
+import { SqliteOrgGoals } from './platform/persistence/sqlite-org-goals.js';
+import { PlanGoalSupervision } from './features/plans/application/org-plan-goal.js';
 import { SqliteRuntimeReleaseStore } from './platform/persistence/sqlite-runtime-release-store.js';
 import { isOrgPlanTakeoverCall } from '../shared/contracts/org-plan-takeover.js';
 import { parseOrgPlanReplaceExecutorCall } from '../shared/contracts/org-plan-replace-executor.js';
@@ -208,6 +210,7 @@ import {
 } from '../shared/contracts/org-plan-health.js';
 import {
   compactSupervisionSnapshot,
+  nativeGoalControl,
   SupervisionSnapshots,
 } from './features/autopilot/application/supervision-snapshot.js';
 import { ExecutorModelEvidenceReader } from './features/plans/application/executor-model-evidence.js';
@@ -599,7 +602,59 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     ordinaryTurnPending(sessionId) ||
     (orgPlanLaunches.forSession(sessionId)?.phase === 'submitting' &&
       !orgPlanLaunches.forSession(sessionId)?.manualRecoveryTurnId);
+  const goals = new SqliteOrgGoals(database);
+  const goalStatus = (id: string) => {
+    const binding = goals.binding(id);
+    if (binding) return binding.status;
+    const driver = orgPlanLaunches.forSession(id)?.supervisionDriver;
+    const useGoal = driver ? driver === 'goal' : goals.enabled();
+    return useGoal && !autopilotStore.find(id)?.planIdentity ? 'off' : undefined;
+  };
+  const planGoals = new PlanGoalSupervision({
+    store: goals,
+    selection: (id) => {
+      const session = sessions.find(id);
+      const identity = supervisedPlans.identity(id);
+      const path = session?.lastOrgPlan?.path;
+      return session?.provider === 'codex' && session.threadId && path && identity
+        ? { threadId: session.threadId, path, identity }
+        : null;
+    },
+    admit: (id, selection, enabled) => {
+      const session = sessions.find(id);
+      if (closing || !runtime || session?.threadId !== selection.threadId)
+        throw new Error('GOAL_UNAVAILABLE');
+      if (!enabled) return;
+      if (
+        session.desiredState !== 'active' ||
+        forgetOperations.find(id) ||
+        supervisorOwnership(id) !== 'owned' ||
+        !session.lastOrgPlan?.attached ||
+        session.lastOrgPlan.path !== selection.path ||
+        !supervisedPlans.findCurrent(id) ||
+        supervisedPlans.identity(id) !== selection.identity ||
+        blockingInteractions(id).length ||
+        (orgPlanLaunches.forSession(id)?.canonicalPath ?? selection.path) !== selection.path ||
+        autopilotStore.find(id)?.requestedEnabled
+      )
+        throw new Error('GOAL_UNAVAILABLE');
+      requireOrgExecutionAdmission(id);
+    },
+    bind: (id, identity) => autopilot.bindGoalPlan(id, identity),
+    update: (id, selection, objective, status, automatic, admitted) =>
+      withWorkspaceAdmission(id, () =>
+        runtime!.updatePlanGoal(id, selection.threadId, objective, status, automatic, admitted),
+      ),
+    publish: (id) => {
+      if (!closing)
+        events.publish(
+          journal.append(id, 'autopilot.updated', autopilot.snapshot(id), new Date().toISOString()),
+        );
+    },
+  });
   const autopilot = new AutopilotCoordinator({
+    planGoalStatus: goalStatus,
+    changePlanGoal: (id, enabled) => planGoals.change(id, enabled),
     supervisorOwnership,
     pendingProcessResult: (sessionId) => hostTests?.hasUnreadResult(sessionId) ?? false,
     processResultState: (sessionId, runId) => hostTests?.resultState(sessionId, runId) ?? 'missing',
@@ -1176,6 +1231,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     fence: (id) => autopilot.cancel(id, 'sessionEnded'),
     stop: async ({ session, state }) => {
       if (!runtime || (hostTests?.supervisionSummary(session.id).running ?? 0) > 0) return false;
+      await planGoals.pause(session.id);
       if (
         !(await runtime.quiesceForTakeover(
           session,
@@ -1210,6 +1266,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       const state = autopilotStore.find(id);
       if (
         closing ||
+        goals.binding(id) ||
         !runtime?.ownsWriter(id) ||
         blockingInteractions(id).length ||
         (state && (state.requestedEnabled || state.state !== 'disabled'))
@@ -1322,6 +1379,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           ? { attentionReason: (interaction.payload as OrgPlanAttention).reason }
           : {}),
       });
+      if (interaction.kind === 'orgPlanAttention') void planGoals.pause(sessionId).catch(() => {});
       autopilot.semanticEvent(sessionId, 'interactionChanged');
       const updated = RelaySession.rehydrate(session).requestInteraction(
         interaction,
@@ -1389,8 +1447,25 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         ),
       );
     }
-    if (update.kind === 'updated' && update.reason === 'supervision-start')
-      autopilot.supervisionStarted(sessionId);
+    const binding = goals.binding(sessionId);
+    if (
+      binding &&
+      (update.kind !== 'updated' ||
+        update.planPath !== binding.path ||
+        supervisorOwnership(sessionId) !== 'owned')
+    ) {
+      void planGoals.pause(sessionId).catch(() => {});
+    } else if (binding) {
+      try {
+        requireOrgExecutionAdmission(sessionId);
+      } catch {
+        void planGoals.pause(sessionId).catch(() => {});
+      }
+    }
+    if (update.kind === 'updated' && update.reason === 'supervision-start') {
+      if (goalStatus(sessionId)) void planGoals.change(sessionId, true, true).catch(() => {});
+      else autopilot.supervisionStarted(sessionId);
+    }
     autopilot.planStatusChanged(sessionId);
     publishSessionStatus(sessionId, new Date().toISOString());
   };
@@ -1400,6 +1475,29 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         undefined,
         (sessionId, notification, origin) => {
           const occurredAt = new Date().toISOString();
+          if (
+            notification.method === 'thread/goal/updated' ||
+            notification.method === 'thread/goal/cleared'
+          ) {
+            const binding = goals.binding(sessionId);
+            const params = notification.params as {
+              threadId?: string;
+              goal?: { objective?: string; status?: string };
+            } | null;
+            if (binding && params?.threadId === binding.threadId) {
+              const status =
+                notification.method === 'thread/goal/cleared'
+                  ? 'off'
+                  : params.goal?.objective === binding.objective &&
+                      typeof params.goal.status === 'string'
+                    ? params.goal.status
+                    : 'conflict';
+              if (binding.status !== status) {
+                goals.status(sessionId, status);
+                planGoals.notify(sessionId);
+              }
+            }
+          }
           if (notification.method === 'gestalt/mcpStartup') {
             const status = parseMcpStartupStatus(notification.params);
             if (!status) return;
@@ -1425,7 +1523,25 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               else publishInteractionResolved(sessionId, resolvedRequestId, occurredAt, outcome);
             }
           }
-          const currentSession = sessions.find(sessionId);
+          let currentSession = sessions.find(sessionId);
+          if (
+            notification.method === 'turn/started' &&
+            origin.kind === 'root' &&
+            origin.physicalTurnId &&
+            currentSession?.state === 'ready' &&
+            currentSession.desiredState === 'active' &&
+            currentSession.threadId === origin.physicalThreadId &&
+            goals.binding(sessionId)?.threadId === currentSession.threadId
+          ) {
+            currentSession = RelaySession.rehydrate(currentSession).startTurn(
+              origin.physicalTurnId,
+              occurredAt,
+            ).snapshot;
+            sessions.save(currentSession);
+            events.publish(
+              journal.append(sessionId, 'session.updated', currentSession, occurredAt),
+            );
+          }
           if (currentSession) {
             for (const fact of decodeToolEfficiencyFacts(sessionId, occurredAt, notification, {
               runtimeId: origin.runtimeId,
@@ -1742,10 +1858,14 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                     args.sinceRevision,
                   )
                 : {
-                    state: snapshot.state,
-                    enabled: snapshot.enabled,
-                    health: snapshot.health,
-                    reason: snapshot.reason,
+                    ...(snapshot.goalStatus
+                      ? nativeGoalControl(snapshot.goalStatus)
+                      : {
+                          state: snapshot.state,
+                          enabled: snapshot.enabled,
+                          health: snapshot.health,
+                          reason: snapshot.reason,
+                        }),
                     executorReplacement,
                     ...(snapshot.executionAdmission
                       ? { executionAdmission: snapshot.executionAdmission }
@@ -2121,6 +2241,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     find: (id) => sessions.find(id),
     now: () => new Date().toISOString(),
     release: async (session) => {
+      if (runtime?.ownsWriter(session.id)) await planGoals.pause(session.id);
       providerRecovery.cancel(session.id);
       autopilot.cancel(session.id, 'sessionEnded');
       planMeasurementRefresh?.stop(session.id);
@@ -2284,8 +2405,12 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     policy: {
       authorizeReplacement: (id, taskName) =>
         autopilot.authorizeExecutorReplacement(id, taskName).accepted,
-      enable: (id) => autopilot.enable(id),
-      disable: (id) => autopilot.disable(id),
+      enable: (id) =>
+        goals.binding(id) ? void planGoals.change(id, true).catch(() => {}) : autopilot.enable(id),
+      disable: (id) =>
+        goals.binding(id)
+          ? void planGoals.change(id, false).catch(() => {})
+          : autopilot.disable(id),
     },
     publishSettlement: publishAttentionSettlement,
     now: () => new Date().toISOString(),
@@ -2552,7 +2677,14 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     activity.dispose(id);
     const session = sessions.find(id);
     const owner = session ? ownerRuntime(session) : null;
-    if (session && owner) await owner.releaseForForget(session);
+    if (session && owner) {
+      // Always release the writer, including when a disconnected server cannot acknowledge the pause.
+      try {
+        if (owner.ownsWriter(id)) await planGoals.pause(id);
+      } finally {
+        await owner.releaseForForget(session);
+      }
+    }
     await playwright.waitForRelease(id);
     const current = sessions.find(id);
     if (current?.desiredState === 'stopped' && ['stopped', 'released'].includes(current.state)) {
@@ -2743,6 +2875,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   ) =>
     startOrgPlanSupervision(request, {
       prepare: prepareOrgPlan,
+      supervisionDriver: () => (goals.enabled() ? 'goal' : 'autopilot'),
       createId: randomUUID,
       launches: orgPlanLaunches,
       workspaceBusy,
@@ -2911,6 +3044,14 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         { data: effectiveDataDir, workspace: root },
         nodeHostMetrics,
       ),
+      goalSettings: {
+        enabled: () => goals.enabled(),
+        configure: (enabled) => {
+          goals.configure(enabled);
+          for (const session of sessions.list())
+            if (session.lastOrgPlan?.attached) planGoals.notify(session.id);
+        },
+      },
       startupSettings: createStartupSettings(
         {
           effectiveRoot: root,
@@ -3323,8 +3464,10 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           }
           return result;
         },
-        removeStatus: (id) =>
-          planStatusSource.remove(id, supervisedPlans.identity(id) ?? undefined),
+        removeStatus: async (id) => {
+          await planGoals.pause(id);
+          await planStatusSource.remove(id, supervisedPlans.identity(id) ?? undefined);
+        },
         clear: (id) => supervisedPlans.clear(id),
         closed: (id) => {
           const session = sessions.find(id);
@@ -3553,6 +3696,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       }
     }
     runtime?.stopAll();
+    await planGoals.drain();
     await runtime?.drainReleases();
     planStatusSource.closeAll();
     database.close();

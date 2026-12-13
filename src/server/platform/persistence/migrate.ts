@@ -132,6 +132,12 @@ export function migrate(database: DatabaseSync): void {
   database.exec(
     "CREATE INDEX IF NOT EXISTS session_events_autopilot_audit_tail_v3 ON session_events(session_id, type, sequence DESC) WHERE type IN ('autopilot.continuation-scheduled','autopilot.control-issued','autopilot.turn-started','autopilot.turn-failed','autopilot.progress-reset','autopilot.final-rejected','autopilot.executor-resumed','autopilot.process-monitoring','autopilot.process-result-consumed','autopilot.process-terminated','autopilot.updated','org-plan.attention-required','org-plan.attention-resolved')",
   );
+  database.exec(`CREATE TABLE IF NOT EXISTS org_goal_setting (
+    id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL
+  ); CREATE TABLE IF NOT EXISTS org_goal_sessions (
+    session_id TEXT PRIMARY KEY REFERENCES relay_sessions(id) ON DELETE CASCADE,
+    thread_id TEXT NOT NULL, plan_path TEXT NOT NULL, objective TEXT NOT NULL, status TEXT NOT NULL
+  );`);
   const columns = database.prepare('PRAGMA table_info(relay_sessions)').all() as Array<{
     name: string;
   }>;

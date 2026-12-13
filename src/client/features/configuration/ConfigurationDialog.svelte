@@ -28,6 +28,35 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     toastQueue?: ToastQueue;
   } = $props();
 
+  let goalEnabled = $state<boolean | null>(null);
+  let savingGoal = $state(false);
+  async function goalSetting(enabled?: boolean): Promise<void> {
+    savingGoal = true;
+    try {
+      const response = await fetch(
+        '/api/configuration/goal-supervision',
+        enabled === undefined
+          ? undefined
+          : {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ enabled }),
+            },
+      );
+      if (!response.ok) throw new Error();
+      const saved = await response.json();
+      if (typeof saved.enabled !== 'boolean') throw new Error();
+      goalEnabled = saved.enabled;
+    } catch {
+      if (enabled !== undefined) goalEnabled = !enabled;
+      toastQueue?.enqueue({
+        kind: 'error',
+        ...relayFeedback(undefined, 'GOAL_SETTING_UNAVAILABLE'),
+      });
+    } finally {
+      savingGoal = false;
+    }
+  }
   let dialog: HTMLDialogElement;
   let polling: (() => void) | undefined;
   let opened = $state(false);
@@ -39,6 +68,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     if (dialog.open) return;
     dialog.showModal();
     opened = true;
+    if (!savingGoal) void goalSetting();
     polling = startHostStatusPolling({
       document,
       onsnapshot(reading) {
@@ -134,6 +164,19 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               <option value={option.id}>{option.label}</option>
             {/each}
           </select>
+        </label>
+        <label
+          ><input
+            type="checkbox"
+            checked={goalEnabled === true}
+            disabled={savingGoal || goalEnabled === null}
+            onchange={(event) => {
+              const enabled = event.currentTarget.checked;
+              event.currentTarget.checked = goalEnabled === true;
+              void goalSetting(enabled);
+            }}
+          />
+          Use Codex goals for new Org Plan supervision (experimental)
         </label>
         <StartupSettings active={opened} {toastQueue} />
         <HttpProxySettings active={opened} {toastQueue} />

@@ -29,7 +29,12 @@ export type AuthoritativeSession = {
 };
 type Relay = {
   getSession(id: string): Promise<AuthoritativeSession>;
-  setAutopilot(id: string, enabled: boolean, key?: string): Promise<{ autopilot: unknown }>;
+  setAutopilot(
+    id: string,
+    enabled: boolean,
+    key?: string,
+    goalPlan?: string,
+  ): Promise<{ autopilot: unknown }>;
   resolveAttention(
     id: string,
     requestId: string,
@@ -39,6 +44,11 @@ type Relay = {
 
 const toggleErrorMessage = (error: unknown): string => {
   const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+  if (code === 'GOAL_SELECTION_CHANGED')
+    return 'The selected plan or supervision mode changed. Refresh and retry.';
+  if (code === 'GOAL_CONFLICT') return 'Another goal owns this thread. Review it in Codex.';
+  if (code === 'GOAL_UNAVAILABLE')
+    return 'Check the plan and the supervisor’s Codex goal support, then retry.';
   if (code === 'AUTOPILOT_PLAN_REQUIRED')
     return 'An incomplete supervised plan is required before Autopilot can start.';
   if (code === 'AUTOPILOT_PLAN_COMPLETE')
@@ -205,7 +215,11 @@ export class AutopilotController {
     this.#recoveryErrors.delete(id);
     this.#publish();
     try {
-      const result = await this.relay.setAutopilot(id, enabled, this.createKey());
+      const goalPlan = this.#snapshots.get(id)?.goalPlan;
+      const key = this.createKey();
+      const result = await (goalPlan
+        ? this.relay.setAutopilot(id, enabled, key, goalPlan)
+        : this.relay.setAutopilot(id, enabled, key));
       if (this.#current(id, version) && this.#revisions.get(id) === revision) {
         this.#applySnapshot(id, result.autopilot);
         this.#revisions.set(id, revision + 1);
@@ -312,6 +326,13 @@ export class AutopilotController {
     this.#snapshots.set(id, candidate);
     if (candidate.providerFailure)
       this.#recoveryErrors.set(id, describeProviderFailure(candidate.providerFailure));
+    else if (candidate.goalStatus === 'conflict' || candidate.goalStatus === 'unavailable')
+      this.#recoveryErrors.set(
+        id,
+        toggleErrorMessage({
+          code: candidate.goalStatus === 'conflict' ? 'GOAL_CONFLICT' : 'GOAL_UNAVAILABLE',
+        }),
+      );
     else if (candidate.health?.phase === 'checkpointRecovery')
       this.#recoveryErrors.set(id, checkpointHandoffRecoveryMessage);
     else if (isReconciliationRecovery(candidate))

@@ -37,6 +37,7 @@ export type StartOrgPlanSupervisionDependencies = {
   reclaimForgottenOwner?(canonicalPath: string, workspacePath: string): void;
   workspaceBusy?(workspacePath: string): { sessionId: string; reason: string } | null;
   replaceIdleSession?(workspacePath: string, sessionId: string): Promise<boolean>;
+  supervisionDriver?(): 'goal' | 'autopilot';
   createId(): string;
   launches: OrgPlanLaunchStore;
   sessions: {
@@ -133,6 +134,7 @@ export async function startOrgPlanSupervision(
       requestFingerprint: fingerprint,
       sessionId: deps.createId(),
       canonicalPath: context.sourcePath,
+      supervisionDriver: deps.supervisionDriver?.(),
       context,
       skillSelection,
       phase: 'reserved',

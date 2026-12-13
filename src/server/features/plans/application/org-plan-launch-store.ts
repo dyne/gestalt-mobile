@@ -24,6 +24,7 @@ export type OrgPlanLaunchRecord = {
   phase: OrgPlanLaunchPhase;
   bootstrap?: OrgPlanBootstrapReceipt;
   bootstrapFingerprint?: string;
+  supervisionDriver?: 'goal' | 'autopilot';
   /** Completed create call proved it never entered durable session publication. */
   notPersisted?: boolean;
   /** An explicitly accepted ordinary Chat turn superseded unresolved startup. */
