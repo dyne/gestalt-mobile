@@ -85,7 +85,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           : 'Autopilot state is loading from the relay.'),
   );
   let liveStatus = $derived(`Autopilot status: ${status}. ${help}`);
-  let enabled = $derived(autopilot?.enabled ?? false);
+  const goal = $derived(autopilot?.goalStatus);
+  const driver = $derived(goal ? 'Plan goal' : 'Autopilot');
+  let enabled = $derived(goal ? goal === 'active' : (autopilot?.enabled ?? false));
   let hasError = $derived(
     autopilot?.state === 'safetyPaused' || autopilot?.health?.phase === 'degraded',
   );
@@ -95,7 +97,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   class="autopilot-control"
   class:compact
   class:has-error={compact && hasError}
-  aria-label="Autopilot"
+  aria-label={driver}
 >
   <p
     class="visually-hidden"
@@ -103,7 +105,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     aria-live="polite"
     aria-atomic="true"
   >
-    {liveStatus}
+    {goal ? `Plan goal: ${goal}` : liveStatus}
   </p>
   {#if compact}
     <AppControl
@@ -112,7 +114,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       icon={pending || autopilot?.state === 'backoff' ? 'waiting' : 'autopilot'}
       pressed={enabled}
       accentPressed
-      label={`Autopilot: ${pending ? 'Updating' : status}`}
+      label={`${driver}: ${pending ? 'Updating' : (goal ?? status)}`}
       describedby={`${controlId}-help`}
       ariaDisabled={pending}
       onclick={() => {
@@ -127,7 +129,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   {:else}
     <div class="control-row">
       <span class="status" data-state={autopilot?.state ?? 'unavailable'}>
-        <span aria-hidden="true">{enabled ? '●' : '○'}</span> Autopilot: {status}
+        <span aria-hidden="true">{enabled ? '●' : '○'}</span>
+        {driver}: {goal ?? status}
       </span>
       <AppControl
         id={`${controlId}-button`}
@@ -143,7 +146,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     </div>
   {/if}
   <p id={`${controlId}-help`} class:visually-hidden={compact}>
-    {help}
+    {goal === 'conflict'
+      ? 'Another goal owns this thread. Review it in Codex.'
+      : goal === 'unavailable'
+        ? 'Open the supervisor session, check goal support, and retry.'
+        : goal
+          ? 'Manage the native Codex goal for the selected Org plan.'
+          : help}
   </p>
 </section>
 

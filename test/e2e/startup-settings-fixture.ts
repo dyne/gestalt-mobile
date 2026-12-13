@@ -28,6 +28,11 @@ export const emptyHttpProxySettings = {
 } satisfies HttpProxySnapshot;
 
 export async function mockStartupSettings(page: Page): Promise<void> {
+  let goalEnabled = false;
+  await page.route('**/api/configuration/goal-supervision', (route) => {
+    if (route.request().method() === 'PUT') goalEnabled = route.request().postDataJSON().enabled;
+    return route.fulfill({ json: { enabled: goalEnabled } });
+  });
   await page.route(startupSettingsRoute, (route) => route.fulfill({ json: startupSettingsSample }));
   await page.route(httpProxySettingsRoute, (route) =>
     route.fulfill({ json: emptyHttpProxySettings }),

@@ -22,6 +22,20 @@ const input = () => ({
   launch: null,
 });
 
+it.each(['active', 'paused'])('reports the native %s goal to the supervisor', (status) => {
+  const original = input();
+  const report = compactSupervisionSnapshot({
+    ...original,
+    autopilot: { ...original.autopilot, goalStatus: status },
+  });
+  expect(report.control).toMatchObject({
+    driver: 'codexGoal',
+    enabled: status === 'active',
+    state: status,
+    autopilotEnabled: false,
+  });
+});
+
 it('publishes a durable replacement identity as a compact delta without exposing its evidence', () => {
   const cache = new SupervisionSnapshots();
   const original = input();

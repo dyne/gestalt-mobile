@@ -86,6 +86,8 @@ export type AutopilotSession = Readonly<{
 }>;
 
 export type AutopilotSnapshot = Readonly<{
+  goalStatus?: string;
+  goalPlan?: string;
   executionAdmission?: import('../../plans/domain/model-policy-admission.js').ModelPolicyAdmission;
   /** Bounded semantic delta since the last runtime-accepted automatic root turn.
    * Missing acknowledgement is unknown, including records written by older relays.

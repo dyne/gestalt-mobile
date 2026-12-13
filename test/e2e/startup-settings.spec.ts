@@ -29,6 +29,26 @@ async function openConfiguration(page: Page) {
   return page.getByRole('dialog', { name: 'Configuration' });
 }
 
+test('opts into goal supervision and retains the selection when Configuration reopens', async ({
+  page,
+}) => {
+  await mockAuthenticatedStatus(page);
+  await new ChatRelayFixture(page).install([]);
+  await mockHostStatus(page);
+  await mockStartupSettings(page);
+  await page.goto('/');
+  const dialog = await openConfiguration(page);
+  const control = dialog.getByRole('checkbox', { name: /Use Codex goals/ });
+  await expect(control).toBeEnabled();
+  await expect(control).not.toBeChecked();
+  await control.click();
+  await expect(control).toBeChecked();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await openConfiguration(page);
+  await expect(control).toBeEnabled();
+  await expect(control).toBeChecked();
+});
+
 test('retains the startup draft after host polling and a failed save', async ({ page }) => {
   await mockAuthenticatedStatus(page);
   await mockStartupSettings(page);

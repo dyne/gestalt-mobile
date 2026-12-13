@@ -93,6 +93,8 @@ export type ExecutorBindingReconciliation = Readonly<{
 }>;
 
 export type AutopilotDependencies = Readonly<{
+  planGoalStatus?(sessionId: string): string | undefined;
+  changePlanGoal?(sessionId: string, enabled: boolean): Promise<void>;
   supervisorOwnership?(sessionId: string): 'owned' | 'replaced' | 'transferring';
   modelPolicyStatus?(
     sessionId: string,
@@ -841,9 +843,42 @@ export class AutopilotCoordinator {
       runId: processId,
     });
   }
+  /** Keep executor ownership and checkpoint evidence available to the native goal driver. */
+  bindGoalPlan(sessionId: string, identity: string): void {
+    const prior = this.deps.store.find(sessionId);
+    if (prior?.planIdentity === identity) return;
+    if (prior?.requestedEnabled || prior?.planIdentity || !this.deps.planGoalStatus?.(sessionId))
+      throw new Error('GOAL_UNAVAILABLE');
+    const now = this.deps.now();
+    this.persist({
+      ...(prior ?? disabledAutopilot(sessionId, now)),
+      planIdentity: identity,
+      updatedAt: now,
+    });
+  }
+  togglePlanGoal(sessionId: string, enabled: boolean, expectedPlan?: string) {
+    if (
+      expectedPlan !== undefined &&
+      (expectedPlan !== this.deps.plan(sessionId)?.identity ||
+        !this.deps.planGoalStatus?.(sessionId))
+    )
+      return Promise.resolve({ code: 'GOAL_SELECTION_CHANGED' });
+    if (!this.deps.planGoalStatus?.(sessionId) || !this.deps.changePlanGoal) return null;
+    if (!expectedPlan) return Promise.resolve({ code: 'GOAL_SELECTION_CHANGED' });
+    return this.deps.changePlanGoal(sessionId, enabled).then(
+      () => this.snapshot(sessionId),
+      (error: unknown) => ({
+        code:
+          error instanceof Error && error.message === 'GOAL_CONFLICT'
+            ? 'GOAL_CONFLICT'
+            : 'GOAL_UNAVAILABLE',
+      }),
+    );
+  }
   enable(
     sessionId: string,
   ): AutopilotSnapshot | { code: string; reason?: string; action?: string } {
+    if (this.deps.planGoalStatus?.(sessionId)) return { code: 'PLAN_USES_CODEX_GOAL' };
     if (
       this.deps.supervisorOwnership?.(sessionId) &&
       this.deps.supervisorOwnership(sessionId) !== 'owned'
@@ -1926,6 +1961,7 @@ export class AutopilotCoordinator {
    * while a new identity can receive its own explicit supervision request.
    */
   supervisionStarted(sessionId: string): AutopilotSnapshot | { code: string } {
+    if (this.deps.planGoalStatus?.(sessionId)) return this.snapshot(sessionId);
     const sessionIntent = this.deps.session(sessionId);
     if (
       sessionIntent?.desiredState === 'stopped' ||
@@ -4018,6 +4054,7 @@ export class AutopilotCoordinator {
     const activity = this.deps.activity(next.sessionId);
     const now = this.deps.now();
     const admission = this.modelPolicyAdmission(next.sessionId);
+    const goalStatus = this.deps.planGoalStatus?.(next.sessionId);
     const control =
       prospectiveControl ??
       (next.lastControlId ? this.deps.store.findControl(next.sessionId, next.lastControlId) : null);
@@ -4035,6 +4072,7 @@ export class AutopilotCoordinator {
         transitionFresh: Date.parse(now) - Date.parse(next.updatedAt) <= 120_000,
         observedAt: now,
       }),
+      ...(goalStatus && plan ? { goalStatus, goalPlan: plan.identity } : {}),
       supervisionDelta: this.supervisionDelta(next),
       ...(admission.allowed && admission.scope === 'legacy'
         ? {}

@@ -8158,6 +8158,101 @@ describe('production composition', () => {
       }
     });
 
+    it('uses the experimental thread goal for Execute and preserves a manual pause on repeated publication', async () => {
+      const fixture = await orgPlanActivationFixture();
+      const app = await fixture.open();
+      try {
+        const setting = '/api/configuration/goal-supervision';
+        expect((await app.inject(setting)).json()).toEqual({ enabled: false });
+        expect(
+          (await app.inject({ method: 'PUT', url: setting, payload: { enabled: true } }))
+            .statusCode,
+        ).toBe(200);
+        const payload = await fixture.prepare(app);
+        const launched = (
+          await app.inject({ method: 'POST', url: '/api/plans/execute', payload })
+        ).json();
+        expect(launched.kind).toBe('started');
+        const id = launched.session.id;
+        const handle = fixture.handles.find((h) => h.calls.includes('turn/start'))!;
+        let goal: { objective: string; threadId: string; status: string } | null = null;
+        handle.respond = (method, params) => {
+          if (method === 'thread/goal/get') return { goal };
+          if (method === 'thread/goal/set') {
+            goal = { ...goal, ...(params as NonNullable<typeof goal>) };
+            return { goal };
+          }
+        };
+        const path = join(fixture.workspacePath, '.gestalt', 'activation.org');
+        const signal = () =>
+          writeFile(
+            planStatusFilePath(planStatusDirectoryPath(fixture.workspacePath, id), path),
+            JSON.stringify({
+              schemaVersion: 1,
+              planPath: path,
+              reason: 'supervision-start',
+              updatedAt: new Date().toISOString(),
+            }),
+          );
+        await signal();
+        await vi.waitFor(() =>
+          expect(goal).toMatchObject({
+            status: 'active',
+            objective: expect.stringContaining(JSON.stringify(path)),
+          }),
+        );
+        const url = `/api/sessions/${id}/autopilot`;
+        const session = (await app.inject(`/api/sessions/${id}`)).json();
+        const goalPlan = session.autopilot.goalPlan;
+        expect(session).toMatchObject({
+          autopilot: { enabled: false, goalStatus: 'active' },
+        });
+        expect(
+          (await app.inject({ method: 'PUT', url, payload: { enabled: false, goalPlan } })).json(),
+        ).toMatchObject({ autopilot: { enabled: false, goalStatus: 'paused' } });
+        expect(
+          (
+            await app.inject({
+              method: 'PUT',
+              url,
+              payload: { enabled: true, goalPlan: 'a'.repeat(64) },
+            })
+          ).statusCode,
+        ).toBe(409);
+        await signal();
+        await app.inject(`/api/sessions/${id}/plan`);
+        expect(fixture.requests('thread/goal/set')).toHaveLength(2);
+        const threadId = session.threadId;
+        handle.notify?.({
+          method: 'turn/completed',
+          params: { threadId, turn: { id: launched.bootstrap.turnId, status: 'completed' } },
+        });
+        handle.notify?.({
+          method: 'turn/started',
+          params: { threadId: 'unrelated', turn: { id: 'another-turn' } },
+        });
+        expect((await app.inject(`/api/sessions/${id}`)).json().activeTurnId).toBeNull();
+        handle.notify?.({
+          method: 'turn/started',
+          params: { threadId, turn: { id: 'goal-continuation' } },
+        });
+        expect((await app.inject(`/api/sessions/${id}`)).json().activeTurnId).toBe(
+          'goal-continuation',
+        );
+        handle.respond = (method) =>
+          method === 'thread/goal/get'
+            ? { goal: { threadId, objective: 'independent goal', status: 'active' } }
+            : undefined;
+        expect(
+          (await app.inject({ method: 'PUT', url, payload: { enabled: true, goalPlan } })).json(),
+        ).toEqual({ code: 'GOAL_CONFLICT' });
+        expect(fixture.requests('thread/goal/set')).toHaveLength(2);
+        expect(fixture.requests('turn/start')).toHaveLength(1);
+      } finally {
+        await app.close();
+      }
+    });
+
     it('executes a validated plan on Codex 0.167.0 with supervision instructions and exclusive workspace ownership', async () => {
       const f = await orgPlanActivationFixture('codex-cli 0.167.0');
       const app = await f.open();
@@ -10164,6 +10259,24 @@ describe('production composition', () => {
         ['HEAD', '/api/bootstrap', '/api/bootstrap', 'protected'],
         ['GET', '/api/configuration/host-status', '/api/configuration/host-status', 'protected'],
         ['HEAD', '/api/configuration/host-status', '/api/configuration/host-status', 'protected'],
+        [
+          'GET',
+          '/api/configuration/goal-supervision',
+          '/api/configuration/goal-supervision',
+          'protected',
+        ],
+        [
+          'HEAD',
+          '/api/configuration/goal-supervision',
+          '/api/configuration/goal-supervision',
+          'protected',
+        ],
+        [
+          'PUT',
+          '/api/configuration/goal-supervision',
+          '/api/configuration/goal-supervision',
+          'protected',
+        ],
         ['GET', '/api/configuration/http-proxy', '/api/configuration/http-proxy', 'protected'],
         ['HEAD', '/api/configuration/http-proxy', '/api/configuration/http-proxy', 'protected'],
         ['PUT', '/api/configuration/http-proxy', '/api/configuration/http-proxy', 'protected'],

@@ -67,6 +67,22 @@ function planRevision(plan: SupervisedPlan): string {
     .digest('hex');
 }
 
+export function nativeGoalControl(status: string) {
+  return {
+    driver: 'codexGoal' as const,
+    goalStatus: status,
+    state: status,
+    enabled: status === 'active',
+    autopilotEnabled: false,
+    next:
+      status === 'active'
+        ? 'Follow the Org Plan review and checkpoint workflow. Codex owns goal continuation.'
+        : status === 'complete'
+          ? 'The native goal is complete.'
+          : 'Check the native goal status before continuing.',
+  };
+}
+
 /** No prose, command history, observation clocks or source paths enter the compact read model. */
 export function compactSupervisionSnapshot(input: Input) {
   const { autopilot: a, activity, modelPolicy: m, launch: l } = input;
@@ -87,13 +103,17 @@ export function compactSupervisionSnapshot(input: Input) {
   const admission = a.executionAdmission;
   return {
     control: {
-      state: a.state,
-      enabled: a.enabled,
-      healthy: a.health.healthy,
-      phase: a.health.phase,
-      supervision: a.health.supervision,
-      reason: a.reason ?? null,
-      next: a.health.nextExpectedAction,
+      ...(a.goalStatus
+        ? nativeGoalControl(a.goalStatus)
+        : {
+            state: a.state,
+            enabled: a.enabled,
+            healthy: a.health.healthy,
+            phase: a.health.phase,
+            supervision: a.health.supervision,
+            reason: a.reason ?? null,
+            next: a.health.nextExpectedAction,
+          }),
       pendingInteractions: input.pendingInteractions,
     },
     plan: input.plan

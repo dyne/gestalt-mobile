@@ -15,6 +15,8 @@ export type AutopilotState =
   'disabled' | 'monitoring' | 'backoff' | 'attentionRequired' | 'completed' | 'safetyPaused';
 
 export type AutopilotSnapshot = Readonly<{
+  goalStatus?: string;
+  goalPlan?: string;
   providerFailure?: ProviderFailure;
   providerRetry?: ProviderRetry;
   state: AutopilotState;

@@ -241,6 +241,8 @@ test('Configuration contains keyboard focus and preserves active chat, scroll an
   await page.keyboard.press('Tab');
   await expect(appearance).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('checkbox', { name: /Use Codex goals/ })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(dialog.getByRole('textbox', { name: 'Startup default' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(copy).toBeFocused();

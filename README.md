@@ -3,6 +3,15 @@
 Mobile-first web relay for [Gestalt](https://dyne.org/gestalt) orchestrated
 development with durable Codex sessions.
 
+## Experimental Org Plan goals
+
+In **Configuration**, enable **Use Codex goals for new Org Plan supervision**.
+Execute a plan normally. When its supervisor publishes the supervision start,
+Mobile sets a native Codex thread goal for that plan. The chat and session
+controls show the goal status and let you pause or resume it. You can also
+start a goal for an attached plan using the same control. Existing supervised
+runs keep their driver. A Codex app-server with thread goal support is required.
+
 ## Prerequisites
 
 - Node.js 24 or newer.
