@@ -17,8 +17,9 @@ read `$GESTALT_HOME/org-plan-models.json` (normally `~/.gestalt/org-plan-models.
 }
 ```
 
-New plans record the selected pairs. Each explicit plan choice wins over its
-role default. Removing a role restores the built-in sol / medium choice.
+Save each role separately. To reset one, select **Default (sol / medium)**
+and save that role. New plans record the selected pairs. An explicit choice
+in a plan takes precedence over later changes to its role default.
 
 ## Experimental Org Plan goals
 
