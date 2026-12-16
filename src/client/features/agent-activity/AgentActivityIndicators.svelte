@@ -140,11 +140,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     const summary = details.querySelector('summary')!;
     const placement = popupPlacement;
     const viewport = window.visualViewport;
+    const navigation = details.closest('main')?.querySelector('.bottom-navigation');
     function update() {
       if (!details.open) return;
       const rect = summary.getBoundingClientRect();
       let viewportTop = viewport?.offsetTop ?? 0;
       let viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
+      if (navigation?.getClientRects().length) {
+        viewportBottom = Math.min(viewportBottom, navigation.getBoundingClientRect().top);
+      }
       // A desktop sidebar can scroll independently of the page. Fit inside
       // its clipping bounds as well as the visual viewport.
       for (let parent = details.parentElement; parent; parent = parent.parentElement) {
@@ -164,6 +168,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     observer?.observe(summary);
     observer?.observe(list);
+    if (navigation) observer?.observe(navigation);
     details.addEventListener('toggle', update);
     window.addEventListener('resize', update);
     window.addEventListener('scroll', update, true);

@@ -240,6 +240,7 @@ async function install(
       : {}),
   };
   await mockAuthenticatedStatus(page);
+  await page.route('**/api/skill-profiles', (route) => route.fulfill({ json: { profiles: [] } }));
   await page.route('**/api/bootstrap', (route) =>
     route.fulfill({
       contentType: 'application/json',
@@ -633,9 +634,15 @@ for (const viewport of [...viewports, { name: 'desktop', width: 1280, height: 80
   test(`Agents popup follows available space at ${viewport.name}`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
     await install(page, 'monitoring', undefined, false, undefined, true);
+    // At the smallest size an inline error leaves less room below the trigger.
+    if (viewport.width === 320) {
+      await page.route('**/api/skill-profiles', (route) => route.fulfill({ status: 503 }));
+    }
     await page.goto('/');
     await page.getByRole('button', { name: 'Chat' }).click();
     const chatActivity = page.getByLabel('Chat controls').getByLabel('Agent activity');
+    if (viewport.width === 320)
+      await expect(page.getByRole('alert')).toContainText('Could not load saved skill profiles.');
     const chatButton = chatActivity.locator('summary');
     await chatButton.focus();
     await page.keyboard.press('Enter');
@@ -645,7 +652,8 @@ for (const viewport of [...viewports, { name: 'desktop', width: 1280, height: 80
       const button = (await chatButton.boundingBox())!;
       const list = (await chatList.boundingBox())!;
       expect(list.y).toBeGreaterThan(button.y + button.height);
-      expect(list.y + list.height).toBeLessThanOrEqual(viewport.height - 7);
+      const nav = (await page.getByRole('navigation', { name: 'Primary' }).boundingBox())!;
+      expect(list.y + list.height).toBeLessThanOrEqual(nav.y - 7);
     }).toPass();
     await page.screenshot({ path: testInfo.outputPath('agents-chat.png') });
 

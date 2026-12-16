@@ -130,8 +130,33 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .host-status {
     container-type: inline-size;
     display: grid;
+    min-inline-size: 0;
+    border-block-start: 1px solid var(--theme-divider);
+    padding-block-start: 1.25rem;
     gap: 1rem;
     font-variant-numeric: tabular-nums;
+  }
+
+  @media (min-width: 60rem) {
+    .host-status {
+      border-block-start: 0;
+      padding-block-start: 0;
+      border-inline-start: 1px solid var(--theme-divider);
+      padding-inline-start: 1.5rem;
+    }
+  }
+
+  @media (min-width: 60rem) and (min-height: 40rem) {
+    .host-status {
+      position: sticky;
+      inset-block-start: var(--configuration-padding);
+    }
+  }
+
+  .observation,
+  .storage-path,
+  dt {
+    color: var(--theme-text-muted);
   }
 
   .host-heading {

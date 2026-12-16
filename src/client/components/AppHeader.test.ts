@@ -75,7 +75,7 @@ describe('AppHeader', () => {
       expect(row.textContent).toBe('0.0.85');
     },
   );
-  it('places Clean TMP before Upgrade without a confirmation dialog', async () => {
+  it('offers one cleanup action and waits for confirmation before starting it', async () => {
     const oncleantmp = vi.fn(async () => {});
     render(AppHeader, { theme: 'dyne-org', onthemechange: () => {}, oncleantmp });
     const menu = within(document.getElementById('header-menu')!);
@@ -83,7 +83,13 @@ describe('AppHeader', () => {
     const upgrade = menu.getByRole('button', { name: 'Upgrade', hidden: true });
     expect(action.compareDocumentPosition(upgrade) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await fireEvent.click(action);
-    expect(oncleantmp).toHaveBeenCalledExactlyOnceWith(false);
+    expect(menu.queryByRole('button', { name: /Clear Closed/, hidden: true })).toBeNull();
+    expect(oncleantmp).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: 'Clean temporary files?' });
+    const confirm = within(dialog).getByRole('button', { name: 'Delete Temporary Files' });
+    confirm.click();
+    confirm.click();
+    expect(oncleantmp).toHaveBeenCalledOnce();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -103,7 +109,7 @@ describe('AppHeader', () => {
     );
     action.click();
     expect(oncleantmp).not.toHaveBeenCalled();
-    for (const name of ['Clear Closed Session Files', 'Upgrade', 'Quit'])
+    for (const name of ['Upgrade', 'Quit'])
       expect((menu.getByRole('button', { name, hidden: true }) as HTMLButtonElement).disabled).toBe(
         true,
       );
@@ -115,6 +121,7 @@ describe('AppHeader', () => {
     expect(action.disabled).toBe(false);
     expect(menu.queryByRole('status', { hidden: true })).toBeNull();
     action.click();
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete Temporary Files' }));
     expect(oncleantmp).toHaveBeenCalledOnce();
   });
   it('confirms upgrade, prevents duplicate requests, and allows retry after failure', async () => {

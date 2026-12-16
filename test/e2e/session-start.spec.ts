@@ -161,6 +161,8 @@ test('saves session defaults and restores them after reload with Advanced settin
   await expect(page.getByLabel('Approval policy')).toHaveValue('untrusted');
   await expect(page.getByLabel('Model thinking')).toHaveValue('high');
   const modelBox = await page.locator('#model').boundingBox();
+  const skillsBox = (await page.locator('#skills-profile').boundingBox())!;
+  const refreshBox = (await page.getByRole('button', { name: 'Refresh models' }).boundingBox())!;
   const thinkingBox = await page.locator('#model-thinking').boundingBox();
   await expect(page.getByLabel('Executor model')).toHaveCount(0);
   const createBox = await page.getByRole('button', { name: 'Create session' }).boundingBox();
@@ -169,14 +171,17 @@ test('saves session defaults and restores them after reload with Advanced settin
   const sandboxBox = await page.locator('#sandbox').boundingBox();
   const approvalBox = await page.locator('#approval-policy').boundingBox();
   expect(modelBox).not.toBeNull();
+  expect(modelBox!.y).toBeCloseTo(skillsBox.y, 1);
+  expect(modelBox!.y).toBeCloseTo(refreshBox.y, 1);
+  expect(modelBox!.x + modelBox!.width).toBeLessThan(refreshBox.x);
   expect(createBox!.x).toBeCloseTo(modelBox!.x, 1);
-  expect(createBox!.width).toBeCloseTo(modelBox!.width, 1);
+  expect(createBox!.width).toBeCloseTo(skillsBox.width, 1);
   expect(createBox!.height).toBeGreaterThan(modelBox!.height);
   expect(saveBox!.x).toBeGreaterThanOrEqual(modelBox!.x);
-  expect(saveBox!.x + saveBox!.width).toBeCloseTo(modelBox!.x + modelBox!.width, 1);
+  expect(saveBox!.x + saveBox!.width).toBeCloseTo(refreshBox.x + refreshBox.width, 1);
   expect(sandboxBox!.y).toBeGreaterThan(thinkingBox!.y + thinkingBox!.height);
   expect(sandboxBox!.width).toBeCloseTo(approvalBox!.width, 1);
-  expect(approvalBox!.x + approvalBox!.width).toBeCloseTo(modelBox!.x + modelBox!.width, 1);
+  expect(approvalBox!.x + approvalBox!.width).toBeCloseTo(refreshBox.x + refreshBox.width, 1);
   await page.screenshot({
     path: 'test-results/session-settings-advanced-desktop.png',
     fullPage: true,
@@ -186,6 +191,14 @@ test('saves session defaults and restores them after reload with Advanced settin
     .locator('.advanced-model-settings')
     .evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length);
   expect(mobileColumns).toBe(1);
+  const mobileSandbox = (await page.getByLabel('Sandbox').boundingBox())!;
+  const mobileApproval = (await page.getByLabel('Approval policy').boundingBox())!;
+  expect(mobileApproval.y).toBeGreaterThan(mobileSandbox.y + mobileSandbox.height);
+  expect(mobileApproval.width).toBeCloseTo(mobileSandbox.width, 1);
+  for (const name of ['Manage skill profiles', 'Save as defaults']) {
+    const button = (await page.getByRole('button', { name }).boundingBox())!;
+    expect(button.width).toBeCloseTo(mobileApproval.width, 1);
+  }
   await page.screenshot({
     path: 'test-results/session-settings-advanced-mobile.png',
     fullPage: true,
@@ -2337,7 +2350,6 @@ test('ignores retired progress payloads while configuration remains usable', asy
       'Authorized devices',
       'Lock Gestalt Mobile',
       'Clean TMP',
-      'Clear Closed Session Files',
       'Upgrade',
       'Quit',
     ]) {

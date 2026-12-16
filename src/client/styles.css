@@ -107,7 +107,7 @@ main {
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  flex: 0 0 auto;
+  min-inline-size: 0;
   margin-inline-start: auto;
 }
 
@@ -167,17 +167,18 @@ main {
 }
 
 .header-menu {
+  --menu-inset: min(0.75rem, 3vw);
   position: fixed;
-  inset: calc(3.875rem + env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) auto
-    auto;
+  inset: calc(3.875rem + env(safe-area-inset-top))
+    max(var(--menu-inset), env(safe-area-inset-right)) auto auto;
   margin: 0;
   box-sizing: border-box;
   inline-size: min(
     21rem,
-    calc(100vw - 1.5rem - env(safe-area-inset-right) - env(safe-area-inset-left))
+    calc(100vw - 2 * var(--menu-inset) - env(safe-area-inset-right) - env(safe-area-inset-left))
   );
   max-block-size: calc(100dvh - 4.625rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  padding: 0.75rem;
+  padding: var(--menu-inset);
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;

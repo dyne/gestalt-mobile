@@ -18,6 +18,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     | 'download'
     | 'refresh'
     | 'menu'
+    | 'settings'
     | 'bell'
     | 'note'
     | 'devices'

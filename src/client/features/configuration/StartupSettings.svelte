@@ -114,7 +114,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 {/snippet}
 
 {#if snapshot}
-  <section class="workspace-root" aria-labelledby="configuration-workspace-root">
+  <section class="settings-section" aria-labelledby="configuration-workspace-root">
     <h4 id="configuration-workspace-root">Workspace root</h4>
     <dl>
       <div>
@@ -143,17 +143,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         value={candidate}
         oninput={(event) => (draft = event.currentTarget.value)}
         aria-describedby="configuration-startup-default-help"></textarea>
-      <div class="save-row">
+      <div class="settings-actions">
         <p id="configuration-startup-default-help" class="hint">
           Enter an absolute path on the relay host.
         </p>
         <button type="submit" class="save" disabled={!canSave || saving}>
-          {saving ? 'Saving…' : 'Save'}
+          {saving ? 'Saving…' : 'Save workspace'}
         </button>
       </div>
     </form>
   </section>
-  <section class="data-directory" aria-labelledby="configuration-data-directory">
+  <section class="settings-section data-directory" aria-labelledby="configuration-data-directory">
     <h4 id="configuration-data-directory">Data directory</h4>
     <button type="button" aria-label="Copy data directory" onclick={copyDataDir}>Copy</button>
     <p>{@render pathText(snapshot.effectiveDataDir)}</p>
@@ -166,57 +166,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 {/if}
 
 <style>
-  .workspace-root,
-  .data-directory {
-    display: grid;
-    gap: 0.625rem;
-    min-inline-size: 0;
-    margin-block-start: 1rem;
-    padding-block-start: 1rem;
-    border-block-start: 1px solid var(--theme-divider);
-  }
-
   .data-directory {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     row-gap: 0.125rem;
-  }
-
-  h4,
-  p,
-  dl,
-  dd {
-    margin: 0;
-  }
-
-  h4 {
-    font-size: 1rem;
-    line-height: 1.3;
-  }
-
-  dl,
-  form {
-    display: grid;
-    gap: 0.5rem;
-  }
-
-  dt,
-  form label {
-    font-weight: 600;
-  }
-
-  dt,
-  dd,
-  .data-directory p,
-  .hint,
-  .startup-status {
-    font-size: 0.875rem;
-    line-height: 1.4;
-    overflow-wrap: anywhere;
-  }
-
-  dd {
-    margin-block-start: 0.125rem;
   }
 
   .data-directory p {
@@ -224,44 +177,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
 
   textarea {
-    min-inline-size: 0;
     min-block-size: 2lh;
     max-block-size: 7lh;
     field-sizing: content;
-    padding: 0.5rem 0.625rem;
-    font: 1rem / 1.4 var(--theme-font-code);
     overflow-wrap: anywhere;
     resize: vertical;
   }
 
-  .save-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem 0.75rem;
-  }
-
-  button {
-    padding-inline: 0.75rem;
-  }
-
-  .save {
-    margin-inline-start: auto;
-  }
-
-  .save:not(:disabled) {
-    border-color: var(--theme-accent);
-    background-color: var(--theme-accent);
-    color: var(--theme-accent-contrast);
-  }
-
-  .save:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--theme-accent), var(--theme-text) 12%);
-  }
-
-  .retry,
-  .startup-status {
-    margin-block-start: 0.75rem;
+  .startup-status,
+  .retry {
+    margin-block-start: 1rem;
   }
 </style>

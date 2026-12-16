@@ -61,7 +61,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     ondevices?: (trigger: HTMLButtonElement) => void;
     onnotifications?: () => void;
     onscratchpad?: () => void;
-    oncleantmp?: (includeClosedSessions?: boolean) => Promise<void>;
+    oncleantmp?: () => Promise<void>;
     cleanTmpPending?: boolean;
     onquit?: () => Promise<void>;
     onupgrade?: () => Promise<void>;
@@ -84,8 +84,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let upgradeCancel = $state<HTMLButtonElement | null>(null);
   let upgradePending = $state(false);
 
-  let closedTmpDialog = $state<HTMLDialogElement | null>(null);
-  let closedTmpCancel = $state<HTMLButtonElement | null>(null);
+  let cleanupDialog: HTMLDialogElement;
+  const maintenancePending = $derived(cleanTmpPending || upgradePending || quitPending);
 
   function openConfiguration(): void {
     headerMenu?.hidePopover?.();
@@ -93,20 +93,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     onconfigurationchange(true);
   }
 
-  function openClosedTmp(): void {
-    closedTmpDialog?.showModal();
-    queueMicrotask(() => closedTmpCancel?.focus());
-  }
-
-  async function cleanTmp(includeClosedSessions = false): Promise<void> {
-    if (closedTmpDialog?.open) closedTmpDialog.close();
-    await oncleantmp(includeClosedSessions);
-    // A completed notification must be visible outside the native top layer.
-    // Preserve the user's focus if they already left the menu while cleaning.
-    if (headerMenu?.hidePopover && headerMenu.matches(':popover-open')) {
-      headerMenu.hidePopover();
-      menuTrigger?.focus();
-    }
+  function confirmCleanup(): void {
+    if (!cleanupDialog.open || maintenancePending) return;
+    cleanupDialog.close();
+    void oncleantmp();
   }
 
   function openUpgrade(): void {
@@ -168,7 +158,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     </p>
   {/if}
   <div class="header-actions">
-    {#if weeklyQuotaRemaining !== null}
+    {#if cleanTmpPending}
+      <span class="cleanup-progress" role="status">Cleaning TMP…</span>
+    {:else if weeklyQuotaRemaining !== null}
       <span class="weekly-quota" aria-label="Weekly quota remaining"
         >{weeklyQuotaRemaining}% left</span
       >
@@ -214,7 +206,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     type="button"
     class="configuration-entry"
     aria-haspopup="dialog"
-    onclick={openConfiguration}>Configuration</button
+    onclick={openConfiguration}><Icon name="settings" />Configuration</button
   >
   <section class="menu-group">
     <h3>Workspace</h3>
@@ -268,6 +260,35 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       >
     </section>
   {/if}
+  <section class="menu-group">
+    <h3>Maintenance</h3>
+    <button
+      type="button"
+      popovertarget="header-menu"
+      popovertargetaction="hide"
+      aria-haspopup="dialog"
+      disabled={maintenancePending}
+      aria-busy={cleanTmpPending}
+      aria-describedby={cleanTmpPending ? 'clean-tmp-status' : undefined}
+      onclick={() => cleanupDialog.showModal()}><Icon name="clean" />Clean TMP</button
+    >
+    {#if cleanTmpPending}<p id="clean-tmp-status" role="status">Cleaning temporary files…</p>{/if}
+    <button
+      type="button"
+      popovertarget="header-menu"
+      popovertargetaction="hide"
+      disabled={maintenancePending}
+      onclick={openUpgrade}><Icon name="upgrade" />Upgrade</button
+    >
+    <button
+      type="button"
+      popovertarget="header-menu"
+      popovertargetaction="hide"
+      class="quit-relay"
+      disabled={maintenancePending}
+      onclick={openQuit}><Icon name="power" />Quit</button
+    >
+  </section>
   {#if retrieval !== undefined}<ToolReadiness
       status={retrieval}
       loading={readinessLoading}
@@ -290,39 +311,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </dl>
     </section>
   {/if}
-  <div class="maintenance-actions">
-    <h3>Maintenance</h3>
-    <button
-      type="button"
-      disabled={cleanTmpPending || upgradePending || quitPending}
-      aria-busy={cleanTmpPending}
-      aria-describedby={cleanTmpPending ? 'clean-tmp-status' : undefined}
-      onclick={() => void cleanTmp()}><Icon name="clean" />Clean TMP</button
-    >
-    <button
-      type="button"
-      popovertarget="header-menu"
-      popovertargetaction="hide"
-      disabled={cleanTmpPending || upgradePending || quitPending}
-      onclick={openClosedTmp}><Icon name="clean" />Clear Closed Session Files</button
-    >
-    {#if cleanTmpPending}<p id="clean-tmp-status" role="status">Cleaning temporary files…</p>{/if}
-    <button
-      type="button"
-      popovertarget="header-menu"
-      popovertargetaction="hide"
-      disabled={cleanTmpPending || upgradePending || quitPending}
-      onclick={openUpgrade}><Icon name="upgrade" />Upgrade</button
-    >
-    <button
-      type="button"
-      popovertarget="header-menu"
-      popovertargetaction="hide"
-      class="quit-relay"
-      disabled={cleanTmpPending || upgradePending}
-      onclick={openQuit}><Icon name="power" />Quit</button
-    >
-  </div>
 </section>
 
 <ConfigurationDialog
@@ -337,22 +325,25 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 />
 
 <dialog
-  bind:this={closedTmpDialog}
-  aria-labelledby="closed-tmp-title"
-  aria-describedby="closed-tmp-description"
+  bind:this={cleanupDialog}
+  aria-labelledby="cleanup-title"
+  aria-describedby="cleanup-description"
   onclose={restoreMenuFocus}
 >
-  <h2 id="closed-tmp-title">Clear temporary files from closed sessions?</h2>
-  <p id="closed-tmp-description">
-    This deletes temporary files from sessions whose runtimes have stopped, including temporary
-    checkouts and uncommitted changes stored there. Saved chats and files outside those temporary
-    folders are kept.
+  <h2 id="cleanup-title">Clean temporary files?</h2>
+  <p id="cleanup-description">
+    This removes unused temporary folders across all workspaces, including closed sessions’
+    temporary checkouts and any uncommitted changes in them. Active sessions and saved chats are
+    kept.
   </p>
   <div class="dialog-actions">
-    <button bind:this={closedTmpCancel} type="button" onclick={() => closedTmpDialog?.close()}>
-      Cancel
-    </button>
-    <button type="button" onclick={() => void cleanTmp(true)}>Delete Temporary Files</button>
+    <button type="button" onclick={() => cleanupDialog.close()}> Cancel </button>
+    <button
+      type="button"
+      class="confirm-cleanup"
+      disabled={maintenancePending}
+      onclick={confirmCleanup}>Delete Temporary Files</button
+    >
   </div>
 </dialog>
 
@@ -423,13 +414,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     letter-spacing: -0.025em;
     min-inline-size: 0;
   }
-  .menu-group {
+  .menu-group,
+  .component-versions {
     margin-block-start: 0.375rem;
     padding-block-start: 0.375rem;
     border-block-start: 1px solid var(--theme-divider);
   }
   .menu-group h3,
-  .maintenance-actions h3,
   .component-versions h2 {
     margin: 0 0 0.25rem;
     color: var(--theme-text-muted);
@@ -440,14 +431,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .menu-group button {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: var(--menu-inset);
     inline-size: 100%;
-    padding: 0.375rem 0.625rem;
+    padding: 0.375rem min(0.625rem, 2vw);
     text-align: start;
     background: transparent;
     border: 0;
   }
-  .maintenance-actions button:hover,
   .configuration-entry:hover,
   .menu-group button:hover {
     background: var(--theme-control-hover);
@@ -483,23 +473,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     border: 0;
   }
 
-  .maintenance-actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.125rem;
-    margin-block-start: 0.375rem;
-    padding-block-start: 0.375rem;
-    border-block-start: 1px solid var(--theme-divider);
-  }
-  .maintenance-actions h3,
-  .maintenance-actions p {
-    grid-column: 1 / -1;
-  }
-
-  .component-versions {
-    margin-block-start: 0.375rem;
-    padding-block-start: 0.375rem;
-    border-block-start: 1px solid var(--theme-divider);
+  .cleanup-progress,
+  #clean-tmp-status {
+    margin: 0;
+    color: var(--theme-text-muted);
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
   }
 
   .component-versions dl {
@@ -509,10 +488,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
 
   .component-versions dl > div {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(5rem, auto);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
     align-items: baseline;
-    gap: 0.75rem;
+    gap: 0 0.75rem;
   }
 
   .component-versions dt,
@@ -527,36 +507,21 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
 
   .component-versions dd {
-    overflow: hidden;
     font-family: var(--theme-font-code);
     font-variant-numeric: tabular-nums;
     text-align: end;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .maintenance-actions button {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    text-align: start;
-    padding-inline: 0.625rem;
-    border: 0;
-    background: transparent;
-    inline-size: 100%;
-    font-size: 0.875rem;
   }
 
   @media (min-width: 48rem) and (pointer: fine) {
     .configuration-entry,
-    .menu-group button,
-    .maintenance-actions button {
-      min-block-size: 1.875rem;
+    .menu-group button {
+      min-block-size: 2.125rem;
       padding-block: 0.125rem;
     }
   }
 
   .quit-relay,
+  .confirm-cleanup,
   .confirm-quit {
     color: var(--theme-error);
   }
@@ -564,7 +529,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   dialog {
     box-sizing: border-box;
     inline-size: min(28rem, calc(100vw - 2rem));
-    padding: 1.25rem;
+    padding: min(1.25rem, 5vw);
+    overflow-wrap: anywhere;
     color: var(--theme-text);
     background: var(--theme-surface);
     border: 1px solid var(--theme-border);
@@ -582,17 +548,31 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
   dialog p {
     margin-block: 0 1.25rem;
+    line-height: 1.45;
     color: var(--theme-text-muted);
   }
 
   .dialog-actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 0.75rem;
   }
 
+  .dialog-actions button {
+    max-inline-size: 100%;
+    padding-inline: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+
   .dialog-actions button:last-child {
     font-weight: 700;
+  }
+
+  @media (max-width: 28rem) {
+    .dialog-actions button {
+      flex: 1 1 100%;
+    }
   }
 
   @media (max-width: 34rem) {

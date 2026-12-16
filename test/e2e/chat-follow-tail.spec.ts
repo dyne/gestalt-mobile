@@ -5,6 +5,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { mockAuthenticatedStatus } from './auth-fixture.js';
+import { ChatRelayFixture } from './chat-relay-fixture.js';
 import { chatSnapshot } from './chat-snapshot-fixture.js';
 import { screenshotPath } from './screenshot-path.js';
 
@@ -22,6 +23,35 @@ async function waitForScrollToSettle(page: import('@playwright/test').Page): Pro
     }
   });
 }
+
+test('a refresh error leaves the desktop menu and Send accessible', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockAuthenticatedStatus(page);
+  await new ChatRelayFixture(page).install([
+    {
+      id: 'session-1',
+      state: 'ready',
+      threadId: 't',
+      workspaceId: 'w',
+      workspacePath: '/workspace',
+      profile: 'default',
+      activeTurnId: null,
+      pendingInteractions: [],
+    },
+  ]);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.route('**/api/sessions', (route) => route.fulfill({ status: 503 }));
+  await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+  const alert = page.getByRole('alert').filter({ hasText: 'Sessions could not be refreshed' });
+  await expect(alert).toBeVisible();
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Prompt' }).fill('Check controls');
+  await page.getByRole('button', { name: 'Send prompt' }).click({ trial: true, timeout: 2000 });
+  await page.getByRole('button', { name: 'Open menu' }).click({ timeout: 2000 });
+  await expect(page.getByRole('button', { name: 'Configuration', exact: true })).toBeVisible();
+  await expect(alert).toBeVisible();
+});
 
 test('rapid session switch replaces A timeline with B timeline', async ({ page }) => {
   await mockAuthenticatedStatus(page);

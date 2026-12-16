@@ -67,7 +67,9 @@ not a continuous browser health monitor.
 
 ### Configuration
 
-Open **Menu → Configuration** in the header after signing in. **Host status**
+Open **Menu → Configuration** in the header after signing in. On wide screens,
+**Host status** appears beside **Settings**. On narrow screens, scroll past
+the settings to see it. **Host status**
 reports the relay host's storage and load. Storage shows the GiB available to
 the Mobile account, total filesystem GiB, and the percentage free. When relay
 data and the active workspace are on the same filesystem, Mobile shows one
@@ -78,7 +80,7 @@ browser tab are visible. Load averages are the operating system's 1-, 5-, and
 In **Settings**, **Appearance** applies immediately in this browser. The
 workspace **Current** value is the root used by the running relay. To change
 the default for a future launch, enter an absolute directory path on the
-relay host and choose **Save**. Mobile shows **Saved for next start** when the
+relay host and choose **Save workspace**. Mobile shows **Saved for next start** when the
 saved root differs from **Current**. Saving keeps this relay and its sessions
 running. An explicit `--cwd` takes precedence for that launch. Start without
 `--cwd` to use the saved default. **Copy** beside **Data directory** copies
@@ -504,11 +506,6 @@ active turns. The command-line equivalent is
 `gestalt-mobile state compact --cwd <path> --apply` to compact. Use `--data-dir`
 for a custom state directory.
 
-**Clear Closed Session Files** in the maintenance menu can delete scratch owned
-by sessions with confirmed runtime release. Save any needed files from temporary
-checkouts first. Saved sessions can be reopened and will allocate new scratch
-as needed.
-
 Authorization is separate shared state at
 `~/.codex-gestalt/gestalt-mobile/auth.sqlite` (under the selected home). Its
 directory is created owner-only (`0700`); treat the database as sensitive and
@@ -560,13 +557,16 @@ defaults. Other explicit policy combinations are preserved.
 Use **Open** to relaunch a released, stopped, or attention-required
 relay session from the browser.
 
-Use **Clean TMP** in the configuration menu to remove eligible temporary folders
-across all known workspaces. You can keep using other sessions while it runs.
+Use **Menu → Maintenance → Clean TMP** to remove unused temporary folders
+across all known workspaces, including files from closed sessions whose runtimes
+have been released. **Save any needed files and uncommitted changes from temporary
+checkouts before confirming.** Saved chats remain available. Reopening a session
+allocates new temporary storage as needed. Other sessions stay usable during cleanup.
 The notification reports removed folders, protected or skipped folders, and any
 partial failures. An unavailable workspace or discovery failure means cleanup is
 incomplete; the notification does not claim those locations were checked.
 
-Running, open, stopped and saved/reopenable sessions keep their temporary files.
+Running and open sessions keep their temporary files.
 Only one session may run in each canonical selected workspace folder. Saved,
 stopped sessions may coexist; another running session blocks Start and Open and
 the interface offers **Open running session**. Different selected folders and Git

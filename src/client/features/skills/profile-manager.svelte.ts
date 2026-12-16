@@ -98,14 +98,14 @@ export class ProfileManager {
       const invalid = profiles.find((profile) => 'error' in profile);
       this.error = invalid && 'error' in invalid ? invalid.error.message : '';
       if (!this.profiles.some((profile) => profile.name === this.selected)) this.selected = '';
-    } catch (error) {
+    } catch {
       if (request.signal.aborted) return;
       this.profiles = [];
-      this.error = error instanceof Error ? error.message : 'Unable to load saved skill profiles.';
+      this.error = '';
       this.toast.enqueue({
         kind: 'error',
         code: 'SKILL_PROFILE_OPERATION_FAILED',
-        message: this.error,
+        message: 'Could not load saved skill profiles. Reload the page to try again.',
       });
     }
   }

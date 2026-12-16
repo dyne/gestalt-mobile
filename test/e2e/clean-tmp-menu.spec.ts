@@ -161,7 +161,7 @@ for (const viewport of [
       const settled: Promise<void>[] = [];
       await page.route('**/api/maintenance/clean-tmp', async (route) => {
         expect(route.request().method()).toBe('POST');
-        expect(route.request().postDataJSON()).toEqual({});
+        expect(route.request().postDataJSON()).toEqual({ includeClosedSessions: true });
         const result = deferred<{ status: number; body: unknown }>();
         const done = deferred<void>();
         requests.push(result);
@@ -203,7 +203,16 @@ for (const viewport of [
           focused: true,
         });
         await page.keyboard.press('Space');
+        const confirm = page.getByRole('button', { name: 'Delete Temporary Files' });
+        await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(confirm).toBeFocused();
+        await expect(confirm).toBeInViewport();
+        await page.screenshot({ path: testInfo.outputPath('clean-confirm.png') });
+        await page.keyboard.press('Enter');
         await expect.poll(() => requests.length).toBe(1);
+        await expect(page.getByRole('status').filter({ hasText: 'Cleaning TMP…' })).toBeVisible();
+        await page.getByRole('button', { name: 'Open menu' }).click();
         await expect(action).toBeDisabled();
         await expect(action).toHaveAttribute('aria-busy', 'true');
         const status = menu.getByRole('status');
@@ -271,6 +280,7 @@ for (const viewport of [
           await expect(retry).toBeEnabled();
           if (viewport.width === 390) await retry.tap();
           else await page.keyboard.press('Enter');
+          await confirm.click();
           const expected = outcomes.indexOf(outcome) + 2;
           await expect.poll(() => requests.length).toBe(expected);
           requests.at(-1)!.resolve({ status: outcome.status, body: outcome.body });
@@ -321,7 +331,7 @@ for (const viewport of [
   }
 }
 
-test('clearing closed-session scratch requires a separate confirmation', async ({ page }) => {
+test('one Clean TMP confirmation covers unused folders and closed sessions', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockAuthenticatedStatus(page);
   await new ChatRelayFixture(page).install([]);
@@ -339,13 +349,15 @@ test('clearing closed-session scratch requires a separate confirmation', async (
   });
   await page.goto('/');
   const menu = page.getByRole('button', { name: 'Open menu' });
-  const action = page.getByRole('button', { name: 'Clear Closed Session Files' });
-  const dialog = page.getByRole('dialog', { name: 'Clear temporary files from closed sessions?' });
+  const action = page.getByRole('button', { name: 'Clean TMP' });
+  const dialog = page.getByRole('dialog', { name: 'Clean temporary files?' });
   await menu.click();
+  await expect(page.getByRole('button', { name: /^(Clean|Clear)/ })).toHaveCount(1);
   await action.click();
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
+  await expect(menu).toBeFocused();
   expect(requests).toEqual([]);
 
   await menu.click();

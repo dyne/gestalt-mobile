@@ -1,0 +1,94 @@
+/*
+ * Copyright (C) 2026 Dyne.org foundation
+ * Designed by Denis Roio <jaromil@dyne.org>
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+.settings-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  min-inline-size: 0;
+  margin-block-start: 1rem;
+  padding-block-start: 1.25rem;
+  border-block-start: 1px solid var(--theme-divider);
+}
+
+.settings-section :is(h4, p, dl, dd) {
+  margin: 0;
+}
+
+.settings-section h4 {
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.settings-section :is(dl, form) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.settings-section :is(dl, p),
+.configuration-dialog .hint {
+  font-size: 0.875rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.settings-section dt,
+.configuration-dialog .hint {
+  color: var(--theme-text-muted);
+}
+
+.settings-section dt,
+.settings-section form label {
+  font-weight: 600;
+}
+
+.settings-section dd {
+  margin-block-start: 0.125rem;
+}
+
+.settings-section :is(input, textarea) {
+  min-inline-size: 0;
+  padding: 0.5rem 0.625rem;
+  font: 1rem / 1.4 var(--theme-font-code);
+}
+
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.settings-actions .hint {
+  flex: 1 1 14rem;
+}
+
+.configuration-dialog .settings button {
+  max-inline-size: 100%;
+  padding-inline: 0.875rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.configuration-dialog .save:enabled {
+  border-color: var(--theme-accent);
+  background-color: var(--theme-accent);
+  color: var(--theme-accent-contrast);
+}
+
+.configuration-dialog .save:hover:enabled {
+  background-color: color-mix(in srgb, var(--theme-accent), var(--theme-text) 12%);
+}
+
+@container (max-width: 24rem) {
+  .settings-actions > *,
+  .configuration-dialog .save {
+    flex-basis: 100%;
+    inline-size: 100%;
+  }
+}

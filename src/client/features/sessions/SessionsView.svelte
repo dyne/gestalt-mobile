@@ -578,12 +578,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </label>
         <div class="model-field">
           <label for="model">Model</label>
-          {#if onrefreshmodels}<AppControl
-              icon="refresh"
-              label="Refresh models"
-              disabled={modelsLoading}
-              onclick={onrefreshmodels}
-            />{/if}
           <select
             id="model"
             value={selectedModel}
@@ -594,6 +588,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             {:else if models.length === 0}<option value="">Choose automatically</option>{/if}
             {#each models as model (model)}<option value={model}>{model}</option>{/each}
           </select>
+          {#if onrefreshmodels}<AppControl
+              icon="refresh"
+              label="Refresh models"
+              disabled={modelsLoading}
+              onclick={onrefreshmodels}
+            />{/if}
         </div>
       </div>
       {#if skillProfileError}<p class="skills-profile-error" role="alert">
@@ -620,48 +620,50 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 </label>
               </fieldset>
             </div>
-            <div class="session-setting-labels">
-              <label for="sandbox">Sandbox</label>
-              <label for="approval-policy">Approval policy</label>
-            </div>
             <div class="session-setting-controls">
-              <select
-                id="sandbox"
-                value={sandbox}
-                onchange={(event) =>
-                  onsandboxchange(
-                    event.currentTarget.value as NonNullable<StartSessionSettings['sandbox']>,
-                  )}
-              >
-                <option value="workspace-git">workspace-git (Git writable)</option>
-                <option value="workspace-write">workspace-write</option>
-                <option value="read-only">read-only</option>
-                <option value="danger-full-access">danger-full-access</option>
-              </select>
-              <select
-                id="approval-policy"
-                value={approvalPolicy}
-                onchange={(event) =>
-                  onapprovalpolicychange(
-                    event.currentTarget.value as NonNullable<
-                      StartSessionSettings['approvalPolicy']
-                    >,
-                  )}
-              >
-                <option value="untrusted">Ask on all commands</option>
-                <option value="on-request">Ask out of workspace</option>
-                <option value="never">Never ask for approval</option>
-              </select>
+              <div>
+                <label for="sandbox">Sandbox</label>
+                <select
+                  id="sandbox"
+                  value={sandbox}
+                  onchange={(event) =>
+                    onsandboxchange(
+                      event.currentTarget.value as NonNullable<StartSessionSettings['sandbox']>,
+                    )}
+                >
+                  <option value="workspace-git">workspace-git (Git writable)</option>
+                  <option value="workspace-write">workspace-write</option>
+                  <option value="read-only">read-only</option>
+                  <option value="danger-full-access">danger-full-access</option>
+                </select>
+              </div>
+              <div>
+                <label for="approval-policy">Approval policy</label>
+                <select
+                  id="approval-policy"
+                  value={approvalPolicy}
+                  onchange={(event) =>
+                    onapprovalpolicychange(
+                      event.currentTarget.value as NonNullable<
+                        StartSessionSettings['approvalPolicy']
+                      >,
+                    )}
+                >
+                  <option value="untrusted">Ask on all commands</option>
+                  <option value="on-request">Ask out of workspace</option>
+                  <option value="never">Never ask for approval</option>
+                </select>
+              </div>
             </div>
             <div class="session-secondary-actions">
               <AppControl
-                class="manage-profiles-button"
+                full
                 id="manage-skill-profiles"
                 onclick={(event) => onmanageprofiles(event.currentTarget)}
                 >Manage skill profiles
               </AppControl>
               <AppControl
-                class="save-defaults-button"
+                full
                 disabled={savingDefaults || modelsLoading || !selectedModel}
                 onclick={onsavedefaults}
               >
@@ -940,6 +942,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     inline-size: auto;
   }
   form {
+    container-type: inline-size;
     margin-block: 1.75rem;
     padding: clamp(0.75rem, 3vw, 1.5rem);
     background: var(--theme-surface);
@@ -949,29 +952,42 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .new-session-title {
     margin: 0 0 1rem;
   }
-  .essential-settings {
+  .essential-settings,
+  .session-setting-controls,
+  .session-secondary-actions,
+  .create-session-actions {
     display: grid;
+    align-items: end;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem;
   }
-  .essential-settings label {
+  .essential-settings label,
+  .session-settings label {
     display: grid;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
     gap: 0.4rem;
     font-weight: 600;
   }
+  .session-setting-controls > div {
+    display: grid;
+    gap: 0.4rem;
+  }
   .model-field {
+    min-inline-size: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 0.4rem;
   }
   .model-field label {
-    align-self: center;
-  }
-  .model-field select {
     grid-column: 1 / -1;
   }
   select {
     min-inline-size: 0;
+    font-weight: 400;
+    padding-inline: 0.5rem;
+    text-overflow: ellipsis;
+    scroll-margin-block: var(--sticky-header-clearance) var(--bottom-navigation-clearance);
     inline-size: 100%;
     min-block-size: 44px;
   }
@@ -991,11 +1007,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
   .advanced-content {
     padding-block: 0.25rem 0.75rem;
-  }
-  .create-session-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem;
   }
   .create-session-actions :global(.new-session-button) {
     grid-column: 2;
@@ -1050,7 +1061,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 1rem;
-    margin-block-end: 0.75rem;
     min-inline-size: 0;
   }
 
@@ -1064,53 +1074,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     border-radius: 0.5rem;
   }
 
-  .session-settings label {
-    display: grid;
-    gap: 0.35rem;
-    min-inline-size: 0;
-  }
-
   .session-settings {
     display: grid;
-    gap: 0.5rem;
-    min-inline-size: 0;
-    margin-block-end: 0.75rem;
-  }
-
-  .session-setting-labels,
-  .session-setting-controls {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem;
     min-inline-size: 0;
-  }
-
-  .session-setting-labels label {
-    min-inline-size: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .session-setting-controls select {
-    inline-size: 100%;
-    max-inline-size: 100%;
-    min-inline-size: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .session-secondary-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: center;
-    gap: 1rem;
-    min-inline-size: 0;
-  }
-
-  .session-secondary-actions :global(.manage-profiles-button) {
-    justify-self: start;
-  }
-  .session-secondary-actions :global(.save-defaults-button) {
-    justify-self: end;
+    overflow-wrap: anywhere;
   }
 
   .skills-profile-error {
@@ -1122,13 +1093,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     color: var(--theme-error);
   }
 
-  @media (max-width: 28rem) {
-    .session-setting-labels,
-    .session-setting-controls {
-      gap: 0.5rem;
-    }
+  @container (max-width: 32rem) {
     .essential-settings,
-    .advanced-model-settings,
+    .session-setting-controls,
     .session-secondary-actions,
     .create-session-actions {
       grid-template-columns: minmax(0, 1fr);

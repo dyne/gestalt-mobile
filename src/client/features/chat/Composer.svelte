@@ -514,7 +514,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     resize: vertical;
   }
   textarea.new-empty {
-    block-size: min(75dvh, max(2.75rem, calc(100dvh - 16rem)));
+    block-size: min(
+      75dvh,
+      max(2.75rem, calc(100dvh - 16rem - var(--prompt-notification-space, 0px)))
+    );
   }
   .prompt-row > button,
   .prompt-action > button {

@@ -16,6 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12 m-5-5 5 5 5-5 M4 16v4h16v-4"/></symbol>
   <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 4v6h-6 M20 10a8 8 0 1 0-.6 6"/></symbol>
   <symbol id="menu" viewBox="0 0 24 24"><path d="M3 6h18 M3 12h18 M3 18h18"/></symbol>
+  <symbol id="settings" viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
   <symbol id="bell" viewBox="0 0 24 24"><path d="M5 17h14l-2-4v-3a5 5 0 0 0-10 0v3Z M10 20a2.5 2.5 0 0 0 4 0"/></symbol>
   <symbol id="note" viewBox="0 0 24 24"><path d="M5 3h14v12l-6 6H5Z M13 21v-6h6 M8 8h8 M8 12h5"/></symbol>
   <symbol id="devices" viewBox="0 0 24 24"><path d="M12 17H3V4h17v4 M7 20h5 M15 10h6v11h-6Z"/></symbol>
