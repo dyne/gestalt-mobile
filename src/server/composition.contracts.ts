@@ -8247,6 +8247,56 @@ describe('production composition', () => {
           (await app.inject({ method: 'PUT', url, payload: { enabled: true, goalPlan } })).json(),
         ).toEqual({ code: 'GOAL_CONFLICT' });
         expect(fixture.requests('thread/goal/set')).toHaveLength(2);
+        const link = (plan = goalPlan) =>
+          app.inject({
+            method: 'PUT',
+            url,
+            payload: { enabled: true, goalPlan: plan, linkActiveGoal: true },
+          });
+        expect((await link('a'.repeat(64))).statusCode).toBe(409);
+        let nativeGoal = { threadId, objective: 'independent goal', status: 'paused' };
+        handle.respond = (method, params) => {
+          if (method === 'thread/goal/get') return { goal: nativeGoal };
+          if (method === 'thread/goal/set') {
+            nativeGoal = { ...nativeGoal, ...(params as typeof nativeGoal) };
+            return { goal: nativeGoal };
+          }
+        };
+        expect((await link()).statusCode).toBe(409);
+        nativeGoal.status = 'active';
+        nativeGoal.threadId = 'different-thread';
+        expect((await link()).statusCode).toBe(409);
+        nativeGoal.threadId = threadId;
+        // Simulate the concurrent scheduler persisted by older supervisor takeovers.
+        fixture.database((db) => {
+          const store = new SqliteAutopilotStore(db);
+          store.save({ ...store.find(id)!, requestedEnabled: true, state: 'monitoring' });
+        });
+        expect((await link()).json()).toMatchObject({
+          autopilot: { enabled: false, goalStatus: 'active' },
+        });
+        expect(fixture.requests('thread/goal/set')).toHaveLength(2);
+        for (const enabled of [false, true]) {
+          const result = await app.inject({ method: 'PUT', url, payload: { enabled, goalPlan } });
+          expect(result.json()).toMatchObject({
+            autopilot: { enabled: false, goalStatus: enabled ? 'active' : 'paused' },
+          });
+          expect(fixture.requests('thread/goal/set').at(-1)?.params).not.toHaveProperty(
+            'objective',
+          );
+          expect(nativeGoal.objective).toBe('independent goal');
+        }
+        expect(fixture.requests('thread/goal/set')).toHaveLength(4);
+        handle.notify?.({ method: 'thread/goal/updated', params: { threadId, goal: nativeGoal } });
+        expect((await app.inject(`/api/sessions/${id}`)).json().autopilot.goalStatus).toBe(
+          'active',
+        );
+        handle.respond = (method) => (method === 'thread/goal/get' ? { goal: null } : undefined);
+        expect(
+          (await app.inject({ method: 'PUT', url, payload: { enabled: true, goalPlan } }))
+            .statusCode,
+        ).toBe(409);
+        expect(fixture.requests('thread/goal/set')).toHaveLength(4);
         expect(fixture.requests('turn/start')).toHaveLength(1);
       } finally {
         await app.close();

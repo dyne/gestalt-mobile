@@ -24,7 +24,7 @@ import type {
 import type { LlmProvider } from '../../../shared/contracts/llm-provider.js';
 import type { DebugConfirmation, SelfDebugSession } from '../../../shared/contracts/self-debug.js';
 import type { AgentActivitySnapshot } from '../agent-activity/contracts.js';
-import type { AutopilotSnapshot } from '../autopilot/contracts.js';
+import type { AutopilotAction, AutopilotSnapshot } from '../autopilot/contracts.js';
 import type { ProfileCapabilities } from '../../../shared/contracts/profile-capabilities.js';
 import type { PlaywrightDiagnostic } from '../../../shared/contracts/managed-playwright.js';
 
@@ -455,10 +455,13 @@ export function createRelayClient(fetcher: typeof fetch = fetch) {
       get<RelaySession>(`/api/sessions/${encodeURIComponent(sessionId)}`, signal),
     refreshActivity: (sessionId: string) =>
       request<void>(`/api/sessions/${encodeURIComponent(sessionId)}/activity/refresh`, {}),
-    setAutopilot: (sessionId: string, enabled: boolean, key?: string, goalPlan?: string) =>
+    setAutopilot: (sessionId: string, action: AutopilotAction, key?: string, goalPlan?: string) =>
       put<{ autopilot: AutopilotSnapshot }>(
         `/api/sessions/${encodeURIComponent(sessionId)}/autopilot`,
-        { enabled, ...(goalPlan ? { goalPlan } : {}) },
+        {
+          ...(action === 'link' ? { enabled: true, linkActiveGoal: true } : { enabled: action }),
+          ...(goalPlan ? { goalPlan } : {}),
+        },
         key ? { 'idempotency-key': key } : {},
       ),
     resolveAttention: (

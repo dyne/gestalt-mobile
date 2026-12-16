@@ -21,6 +21,24 @@ const snapshot = (
 });
 
 describe('AutopilotControl', () => {
+  it('requires confirmation to link the active goal after a conflict', async () => {
+    const ontoggle = vi.fn();
+    render(AutopilotControl, {
+      autopilot: { ...snapshot('monitoring'), goalStatus: 'conflict', goalPlan: 'a'.repeat(64) },
+      compact: true,
+      ontoggle,
+    });
+    const button = screen.getByRole('button', { name: 'Link active goal' });
+    const dialog = document.querySelector('dialog')!;
+    dialog.showModal = () => dialog.setAttribute('open', '');
+    dialog.close = () => dialog.removeAttribute('open');
+    await fireEvent.click(button);
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(ontoggle).not.toHaveBeenCalled();
+    await fireEvent.click(button);
+    await fireEvent.click(screen.getByRole('button', { name: 'Link goal' }));
+    expect(ontoggle).toHaveBeenCalledWith('link');
+  });
   it('uses a named, 44px pressable control and reports state in text', async () => {
     const ontoggle = vi.fn();
     render(AutopilotControl, { autopilot: snapshot('monitoring'), ontoggle });

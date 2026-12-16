@@ -23,6 +23,9 @@ export function registerAutopilotToggle(
     if (typeof enabled !== 'boolean')
       return reply.code(400).send({ code: 'AUTOPILOT_ENABLED_REQUIRED' });
     const goalPlan = (request.body as { goalPlan?: unknown }).goalPlan;
+    const linkActiveGoal = (request.body as { linkActiveGoal?: unknown }).linkActiveGoal;
+    if (linkActiveGoal !== undefined && (linkActiveGoal !== true || !enabled || !goalPlan))
+      return reply.code(400).send({ code: 'INVALID_GOAL_SELECTION' });
     if (
       goalPlan !== undefined &&
       (typeof goalPlan !== 'string' || !/^[a-f0-9]{64}$/.test(goalPlan))
@@ -35,7 +38,9 @@ export function registerAutopilotToggle(
       return reply.code(409).send({ code: 'AUTOPILOT_PROVIDER_UNSUPPORTED' });
     const scope = `autopilot-toggle:${sessionId}`;
     const fingerprint = createHash('sha256')
-      .update(goalPlan ? JSON.stringify([enabled, goalPlan]) : String(enabled))
+      .update(
+        goalPlan ? JSON.stringify([linkActiveGoal ? 'link' : enabled, goalPlan]) : String(enabled),
+      )
       .digest('hex');
     const requestId =
       typeof key === 'string' && key && idempotency ? JSON.stringify([scope, key]) : null;
@@ -61,7 +66,13 @@ export function registerAutopilotToggle(
       settle = receipt.resolve;
     }
     try {
-      const goal = coordinator.togglePlanGoal?.(sessionId, enabled, goalPlan);
+      const goal = coordinator.togglePlanGoal?.(
+        sessionId,
+        enabled,
+        goalPlan,
+        linkActiveGoal === true,
+      );
+      if (linkActiveGoal && !goal) return reply.code(409).send({ code: 'GOAL_UNAVAILABLE' });
       const result = goal
         ? await goal
         : enabled

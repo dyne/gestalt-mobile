@@ -30,6 +30,12 @@ controls show the goal status and let you pause or resume it. You can also
 start a goal for an attached plan using the same control. Existing supervised
 runs keep their driver. A Codex app-server with thread goal support is required.
 
+If another goal is active on the same thread, tap the plan goal button marked
+**!** in Chat or Sessions. Choose **Link goal** to control that goal from
+Mobile. Linking keeps the existing objective and progress and turns off the
+Mobile Autopilot scheduler for this plan. Cancel leaves both controls unchanged.
+If the goal is paused, resume it in Codex before linking.
+
 ## Prerequisites
 
 - Node.js 24 or newer.

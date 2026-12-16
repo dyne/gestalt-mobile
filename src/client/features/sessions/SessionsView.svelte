@@ -25,7 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import AgentActivityIndicators from '../agent-activity/AgentActivityIndicators.svelte';
   import type { AgentActivitySnapshot } from '../agent-activity/contracts.js';
   import AutopilotControl from '../autopilot/AutopilotControl.svelte';
-  import type { AutopilotSnapshot } from '../autopilot/contracts.js';
+  import type { AutopilotAction, AutopilotSnapshot } from '../autopilot/contracts.js';
   import type { OrgPlanAttention } from '../autopilot/contracts.js';
   import AutopilotAttention from '../autopilot/AutopilotAttention.svelte';
   import AutopilotSafetyStop from '../autopilot/AutopilotSafetyStop.svelte';
@@ -87,7 +87,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     onselectopen: (id: string) => void;
     onplan?: (id: string) => void;
     onclose: (id: string) => void;
-    onautopilottoggle?: (id: string, enabled: boolean) => void;
+    onautopilottoggle?: (id: string, action: AutopilotAction) => void;
     onactivityopen?: (id: string) => void;
     onautopilotresolve?: (
       id: string,

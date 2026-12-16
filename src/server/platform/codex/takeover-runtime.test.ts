@@ -471,6 +471,7 @@ describe('takeover writer quiescence', () => {
       context: () => ({
         session: sessions.find('new')!,
         state: states.find('new'),
+        usesGoal: false,
         plan,
         identity: 'plan',
         held: false,

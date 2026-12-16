@@ -17,7 +17,7 @@ import { SqliteAutopilotStore } from '../../../platform/persistence/sqlite-autop
 import { SqliteSupervisionTakeoverStore } from '../../../platform/persistence/sqlite-supervision-takeover-store.js';
 
 const now = '2026-10-29T16:00:00Z';
-function fixture() {
+function fixture(usesGoal = false) {
   const db = new DatabaseSync(':memory:');
   migrate(db);
   onTestFinished(() => db.close());
@@ -123,6 +123,7 @@ function fixture() {
       plan,
       identity: 'plan',
       state: states.find(id),
+      usesGoal,
       held,
       localExecutor,
       admission,
@@ -163,6 +164,17 @@ function fixture() {
 }
 
 describe('user-directed supervision takeover', () => {
+  it('keeps the scheduler off during native goal takeover', async () => {
+    const f = fixture(true);
+    expect(await f.takeover.takeOver('new', 'new-root', 'new-turn')).toMatchObject({
+      accepted: true,
+    });
+    expect(f.states.find('new')).toMatchObject({
+      requestedEnabled: false,
+      state: 'disabled',
+      executor: { replacement: { taskName: 'l1_g2' } },
+    });
+  });
   it('recovers after confirmed release and Forget across store reconstruction, preserving checkpoints and one replacement', async () => {
     const f = fixture();
     const old = f.states.find('old')!;
