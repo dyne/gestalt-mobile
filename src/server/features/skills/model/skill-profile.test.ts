@@ -12,11 +12,28 @@ import {
   isAlwaysAdvertisedSkill,
   isGestaltSkillName,
   compileSkillOverride,
+  reconcileSkillSelectionSnapshot,
   createSkillProfile,
   createSkillSelection,
   parseSkillProfileYaml,
   serializeSkillProfileYaml,
 } from './skill-profile.js';
+
+import cases from '../../../../../test/skill-profile-cases.json' with { type: 'json' };
+
+it.each(cases)('plugin reconciliation handles $label', ({ available, saved, enabled, missing }) => {
+  const skill = (version: string, enabled = true) => ({
+    name: 'example',
+    enabled,
+    path: `/plugins/cache/market/pkg/${version}/skills/example/SKILL.md`,
+  });
+  const result = reconcileSkillSelectionSnapshot(
+    available.map((v) => skill(v)),
+    saved.map((s) => skill(s.version, s.enabled)),
+  );
+  expect(result.skills.map((s) => s.enabled)).toEqual(enabled);
+  expect(result.missing).toEqual(missing.map((v) => skill(v, false)));
+});
 
 const alpha = { name: 'Alpha', path: '/skills/alpha/SKILL.md', enabled: true };
 const beta = { name: 'Beta', path: '/skills/beta/SKILL.md', enabled: false };

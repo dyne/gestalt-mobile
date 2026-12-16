@@ -7,6 +7,8 @@
 import { isAbsolute, normalize } from 'node:path';
 import { parseDocument, stringify } from 'yaml';
 import { z } from 'zod';
+import { pathKey, rebindPluginSkills } from '../../../../shared/plugin-skill-paths.js';
+import activation from './skill-activation.json' with { type: 'json' };
 import { SkillProfileError } from './errors.js';
 import {
   profileCapabilitiesSchema,
@@ -103,7 +105,7 @@ export function isAlwaysAdvertisedSkill(skill: Pick<AvailableSkill, 'name' | 'en
 
 /** Gestalt infrastructure remains available when all optional skills are off. */
 export function isMandatoryGestaltSkill(name: string): boolean {
-  return isGestaltSkillName(name) && !['gestalt:serena', 'gestalt:playwright'].includes(name);
+  return isGestaltSkillName(name) && !activation.conditional.includes(name);
 }
 
 export function isGestaltSkillName(name: string): boolean {
@@ -143,57 +145,27 @@ export function normalizeSkillProfileName(value: string): string {
     .trim()
     .toLowerCase()
     .replace(/[\s_]+/g, '-');
-  if (!profileNamePattern.test(normalized)) {
+  if (
+    !profileNamePattern.test(normalized) ||
+    (process.platform === 'win32' && /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(normalized))
+  ) {
     throw new SkillProfileError('INVALID_SKILL_PROFILE', 'Invalid skill profile name.');
   }
   return normalized;
 }
 
 function canonicalSkillPath(value: string): string {
-  if (!isAbsolute(value) || normalize(value) !== value) {
+  if (
+    !isAbsolute(value) ||
+    normalize(value) !== value ||
+    [...value].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
+  ) {
     throw new SkillProfileError(
       'INVALID_SKILL_PROFILE',
       'Skill paths must be canonical absolute paths.',
     );
   }
   return value;
-}
-
-/**
- * Return the durable identity of a skill inside Codex's versioned plugin cache.
- * The concrete version directory is installation state, while marketplace,
- * plugin, and skill-relative path remain stable across plugin upgrades.
- */
-function versionNeutralPluginSkillPath(value: string): string | undefined {
-  const match = value.match(
-    /^(.*[\\/]plugins[\\/]cache[\\/][^\\/]+[\\/][^\\/]+)[\\/][^\\/]+([\\/]skills[\\/].+[\\/]SKILL\.md)$/,
-  );
-  return match ? `${match[1]}${match[2]}` : undefined;
-}
-
-function rebindVersionedPluginSkills(
-  discovered: readonly AvailableSkill[],
-  selection: SkillSelection,
-): SkillSelection {
-  const discoveredPaths = new Set(discovered.map((skill) => canonicalSkillPath(skill.path)));
-  const discoveredByDurablePath = new Map<string, AvailableSkill[]>();
-  for (const skill of discovered) {
-    const durablePath = versionNeutralPluginSkillPath(canonicalSkillPath(skill.path));
-    if (durablePath === undefined) continue;
-    const matches = discoveredByDurablePath.get(durablePath) ?? [];
-    matches.push(skill);
-    discoveredByDurablePath.set(durablePath, matches);
-  }
-
-  return createSkillSelection(
-    selection.map((entry) => {
-      if (discoveredPaths.has(entry.path)) return entry;
-      const durablePath = versionNeutralPluginSkillPath(entry.path);
-      if (durablePath === undefined) return entry;
-      const matches = discoveredByDurablePath.get(durablePath) ?? [];
-      return matches.length === 1 ? { ...entry, path: matches[0].path } : entry;
-    }),
-  );
 }
 
 /**
@@ -209,10 +181,10 @@ export function createSkillSelection(entries: readonly SkillSelectionEntry[]): S
       throw new SkillProfileError('INVALID_SKILL_PROFILE', 'Invalid skill selection entry.');
     }
     const path = canonicalSkillPath(parsed.data.path);
-    if (paths.has(path)) {
+    if (paths.has(pathKey(path))) {
       throw new SkillProfileError('INVALID_SKILL_PROFILE', 'Duplicate skill selection path.');
     }
-    paths.add(path);
+    paths.add(pathKey(path));
     return { ...parsed.data, path };
   });
   return validated.sort((left, right) => left.path.localeCompare(right.path));
@@ -243,15 +215,15 @@ export function applySkillSelectionSnapshot(
     );
 
   const enabledByPath = new Map(
-    createSkillSelection(selection).map((entry) => [entry.path, entry.enabled]),
+    createSkillSelection(selection).map((entry) => [pathKey(entry.path), entry.enabled]),
   );
   return catalog.map((skill) => ({
     ...skill,
-    enabled: ['gestalt:serena', 'gestalt:playwright'].includes(skill.name)
+    enabled: activation.conditional.includes(skill.name)
       ? skill.enabled
       : isAlwaysAdvertisedSkill(skill)
         ? true
-        : (enabledByPath.get(skill.path) ?? false),
+        : (enabledByPath.get(pathKey(skill.path)) ?? false),
   }));
 }
 
@@ -299,7 +271,9 @@ export function reconcileSkillSelectionSnapshot(
       missing: [],
       warnings: [],
     };
-  const reboundSelection = rebindVersionedPluginSkills(discovered, selection);
+  const reboundSelection = createSkillSelection(
+    rebindPluginSkills(discovered, createSkillSelection(selection)),
+  );
   const discoveredPaths = new Set(discovered.map((skill) => canonicalSkillPath(skill.path)));
   const missing = createSkillSelection(
     reboundSelection

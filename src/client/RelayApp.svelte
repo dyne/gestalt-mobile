@@ -119,7 +119,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     type RelayGitSummary,
     type RecentSession,
     type RelaySession,
-    type RelaySkillProfile,
     type StartSessionSettings,
     type WorkspaceOrgPreview,
     type WorkspacePlanEntry,
@@ -162,7 +161,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     workspaceSessionConflict,
   } from './features/sessions/session-list.js';
   import SkillsView from './features/skills/SkillsView.svelte';
-  import { SkillsState } from './features/skills/skills-state.js';
+  import { ProfileManager } from './features/skills/profile-manager.svelte.js';
   import AuthorizedDevicesView from './features/auth/AuthorizedDevicesView.svelte';
   import { createDeviceClient } from './features/auth/device-client.js';
   import Scratchpad from './features/scratchpad/Scratchpad.svelte';
@@ -252,12 +251,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let providerCapabilities = $state.raw<ProviderAvailability | null>(null);
   let loadingSessionModels = $state(false);
   let codexProfiles = $state.raw<Array<{ name: string; state: string; status: string }>>([]);
-  let skillsState = $state<SkillsState | null>(null);
-  let skillsLoaded = false;
-  let sessionSubview = $state<'list' | 'profile-manager'>('list');
-  let sessionSkillProfiles = $state.raw<RelaySkillProfile[]>([]);
-  let selectedSessionSkillProfile = $state('');
-  let sessionSkillProfileError = $state('');
+
   let sessionWorkspaceId = $state('');
   let savingSessionDefaults = $state(false);
   let sessionAdvancedExpanded = $state(false);
@@ -745,6 +739,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   );
   const sessionCache = createSessionCache();
   const toastQueue = createToastQueue({ historyStorage: browserNotificationHistoryStorage() });
+  const profileManager = new ProfileManager(relay, toastQueue);
   const showCodexResets = createCodexResetFeedback(toastQueue, browserNotificationHistoryStorage());
   const codexResetUrl = '/api/codex/allowance/auto-reset';
   let useWhenOver = $state<boolean | null>(null);
@@ -958,7 +953,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           );
           sandbox = defaults.sandbox;
           approvalPolicy = defaults.approvalPolicy;
-          selectedSessionSkillProfile = defaults.skillProfile;
+          profileManager.selected = defaults.skillProfile;
           sessionReasoningEffort = defaults.reasoningEffort;
           selectedSessionModel = defaults.model;
           if (findTreeNode(bootstrap.workspaces, defaults.workspaceId))
@@ -991,7 +986,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       sessionWorkspaceId = readTreeSelection(workspaceTree, sessionWorkspaceId) ?? '';
       treeSelectionsLoaded = true;
       if (tab === 'git') restoreGitSelection();
-      if (!detachedSessionId) void refreshSkillProfiles();
+      if (!detachedSessionId) void profileManager.refresh();
       sessionExpandedIds = defaultExpandedIds(workspaceTree);
       gitExpandedIds = defaultExpandedIds(workspaceTree);
       const remembered = detachedSessionId ? null : await sessionCache.readSelectedSession();
@@ -1073,7 +1068,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     sessionPlanController.dispose();
     gitController.dispose();
     sessionStartController.dispose();
-    skillsState?.dispose();
+    profileManager.dispose();
   });
 
   async function refreshSessionModels(provider: LlmProvider, keepSelection = true): Promise<void> {
@@ -1121,8 +1116,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             reasoningEffort: sessionReasoningEffort,
           }
         : {}),
-      ...(selectedSessionSkillProfile
-        ? { skillProfile: selectedSessionSkillProfile }
+      ...(profileManager.selected
+        ? { skillProfile: profileManager.selected }
         : { mandatorySkillsOnly: true }),
     };
     await startSelectedSession(sessionWorkspaceId, settings);
@@ -1487,7 +1482,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           workspaceId: sessionWorkspaceId,
-          skillProfile: selectedSessionSkillProfile,
+          skillProfile: profileManager.selected,
           provider: activeSessionProvider,
           model: selectedSessionModel,
           reasoningEffort: sessionReasoningEffort,
@@ -1706,7 +1701,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       else if (sessionId) planController.refresh(sessionId);
     }
     if (next === 'sessions') {
-      if (sessionSubview === 'profile-manager') void closeProfileManager(false);
+      void profileManager.close(false);
       void refreshSessionLists();
       if (sessionId) planController.refresh(sessionId);
     }
@@ -1958,81 +1953,24 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     }
   }
 
-  async function loadSkills(workspaceId: string, profile: string): Promise<void> {
-    const next = new SkillsState(relay, (message) =>
-      toastQueue.enqueue({ kind: 'error', code: 'SKILL_PROFILE_OPERATION_FAILED', message }),
-    );
-    await next.load(workspaceId, profile);
-    skillsState = next;
-    skillsLoaded = true;
-  }
-
-  async function testPlaywright(workspaceId: string) {
-    try {
-      const result = await relay.testPlaywright(workspaceId);
-      if (
-        result.installation !== 'installed' ||
-        !result.readiness.ready ||
-        result.readiness.browserTest !== 'passed'
-      )
-        toastQueue.enqueue({
-          kind: 'error',
-          code: 'PLAYWRIGHT_TEST_FAILED',
-          message: 'The host browser did not pass the Playwright test. See the result below.',
-        });
-      return result;
-    } catch (error) {
-      toastQueue.enqueue({
-        kind: 'error',
-        code: 'PLAYWRIGHT_TEST_FAILED',
-        message: error instanceof Error ? error.message : 'The Playwright test could not complete.',
-      });
-      return null;
-    }
-  }
-
-  async function refreshSkillProfiles(): Promise<void> {
-    try {
-      const profiles = await relay.listSkillProfiles();
-      sessionSkillProfiles = profiles.profiles.filter(
-        (profile): profile is RelaySkillProfile => !('error' in profile),
-      );
-      const invalid = profiles.profiles.find((profile) => 'error' in profile);
-      sessionSkillProfileError = invalid && 'error' in invalid ? invalid.error.message : '';
-      if (!sessionSkillProfiles.some((profile) => profile.name === selectedSessionSkillProfile))
-        selectedSessionSkillProfile = '';
-    } catch (error) {
-      sessionSkillProfiles = [];
-      sessionSkillProfileError =
-        error instanceof Error ? error.message : 'Unable to load saved skill profiles.';
-    }
-  }
-
-  async function openProfileManager(_trigger: HTMLButtonElement): Promise<void> {
+  async function openProfileManager(): Promise<void> {
     const workspaceId = sessionWorkspaceId || workspaceTree[0]?.id || '';
     const profile = codexProfiles.find((item) => item.state === 'ok')?.name ?? '';
     if (!workspaceId || !profile) {
       shellStatus =
         'Choose a workspace and available Codex profile before managing skill profiles.';
+      toastQueue.enqueue({
+        kind: 'error',
+        code: 'SKILL_PROFILE_OPERATION_FAILED',
+        message: shellStatus,
+      });
       return;
     }
-    await loadSkills(workspaceId, profile);
-    sessionSubview = 'profile-manager';
+    await profileManager.open(workspaceId, profile);
   }
 
   function focusOnAttach(element: HTMLElement): void {
     queueMicrotask(() => element.focus());
-  }
-
-  async function closeProfileManager(returnFocus = true): Promise<void> {
-    sessionSubview = 'list';
-    await tick();
-    if (returnFocus) {
-      const trigger = document.getElementById('manage-skill-profiles');
-      const advanced = trigger?.closest<HTMLDetailsElement>('.advanced-settings');
-      if (advanced) advanced.open = true;
-      trigger?.focus();
-    }
   }
 
   function scrollTabIntoInitialPosition(target: Tab): void {
@@ -2471,9 +2409,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     onreasoningchange={(value) => (sessionReasoningEffort = value)}
     modelsLoading={loadingSessionModels}
     onrefreshmodels={() => void refreshSessionModels(activeSessionProvider)}
-    skillProfiles={sessionSkillProfiles}
-    selectedSkillProfile={selectedSessionSkillProfile}
-    skillProfileError={sessionSkillProfileError}
+    skillProfiles={profileManager.profiles}
+    selectedSkillProfile={profileManager.selected}
+    skillProfileError={profileManager.error}
     startingSession={startingSession || preparingReplacement}
     {replacingSession}
     {workspaceConflictSessionId}
@@ -2492,8 +2430,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     onsandboxchange={(value) => (sandbox = value)}
     onapprovalpolicychange={(value) => (approvalPolicy = value)}
     onmodelchange={(value) => (selectedSessionModel = value)}
-    onskillprofilechange={(value) => (selectedSessionSkillProfile = value)}
-    onmanageprofiles={(trigger) => void openProfileManager(trigger)}
+    onskillprofilechange={(value) => (profileManager.selected = value)}
+    onmanageprofiles={() => void openProfileManager()}
     onopen={openSession}
     onselectopen={openSession}
     onplan={openSessionPlanViewer}
@@ -2791,7 +2729,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           onclone={(address) => void cloneGitRepository(address)}
         />
       {:else}
-        {#if sessionSubview === 'profile-manager'}
+        {#if profileManager.editor}
           <section class="session-profile-manager" aria-labelledby="session-profile-manager-title">
             <div class="session-profile-manager-header">
               <h2 id="session-profile-manager-title" tabindex="-1" {@attach focusOnAttach}>
@@ -2802,20 +2740,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 class="close-profile-manager"
                 aria-label="Close skill profile editor"
                 title="Close skill profile editor"
-                onclick={() => void closeProfileManager()}><Icon name="close" /></button
+                onclick={() => void profileManager.close()}><Icon name="close" /></button
               >
             </div>
-            {#if skillsState}
-              <SkillsView
-                {skillsState}
-                ontestplaywright={testPlaywright}
-                onrefresh={(state) => state.refresh()}
-                onprofileschange={() => void refreshSkillProfiles()}
-                heading="Skill profile editor"
-              />
-            {:else}
-              <p>Loading skill profiles…</p>
-            {/if}
+            <SkillsView
+              skillsState={profileManager.editor}
+              ontestplaywright={profileManager.testPlaywright}
+              onrefresh={(state) => state.refresh()}
+              onprofileschange={() => void profileManager.refresh()}
+              heading="Skill profile editor"
+            />
           </section>
         {:else}
           {@render sessionSurface()}

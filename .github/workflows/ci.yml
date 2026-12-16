@@ -199,13 +199,11 @@ jobs:
       - run: npm ci
       - run: google-chrome --version
       - run: npm run test:e2e:evidence
-      - if: always() && hashFiles('test-results/browser-evidence/**', 'output/playwright/**') != ''
+      - if: always() && hashFiles('test-results/browser-evidence/**') != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: browser-evidence
-          path: |
-            test-results/browser-evidence/
-            output/playwright/
+          path: test-results/browser-evidence/
           retention-days: 14
 
   authorization-stress:

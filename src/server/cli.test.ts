@@ -42,6 +42,25 @@ afterEach(async () => {
 });
 
 describe('skills CLI commands', () => {
+  it('lists profiles from GESTALT_HOME when provided', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'gestalt-custom-cli-'));
+    temporaryDirectories.push(home);
+    const root = join(home, 'custom');
+    await mkdir(join(root, 'skill-profiles'), { recursive: true });
+    const file = join(root, 'skill-profiles', 'custom.yml');
+    await writeFile(file, 'version: 1\nname: custom\nskills: []\n');
+    const stdout = output();
+    expect(
+      await runCli({
+        args: ['--skills', 'list'],
+        homeDirectory: home,
+        environment: { GESTALT_HOME: root },
+        stdout: stdout.stream,
+      }),
+    ).toBe(0);
+    expect(stdout.value()).toContain(file);
+  });
+
   it('lists profiles deterministically without composing or probing Codex', async () => {
     const home = await mkdtemp(join(tmpdir(), 'gestalt-skills-cli-'));
     temporaryDirectories.push(home);

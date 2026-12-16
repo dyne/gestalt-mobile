@@ -224,7 +224,14 @@ Manual Off racing the takeover and unrelated pending interactions remain gates.
 
 ## Skill profiles
 
-Global profiles live in `~/.gestalt/skill-profiles/<name>.yml` and use version 1 YAML:
+The manager and relay use `$GESTALT_HOME/skill-profiles/<name>.yml` (by default
+`~/.gestalt/skill-profiles/`). An override selects a separate collection. To migrate,
+copy the desired YAML files into the selected directory after checking for name
+conflicts. Profiles are limited to 64 KiB. Exact paths win on upgrade. Only a
+unique old path and a unique installed replacement can inherit a saved choice.
+
+Version 1 stores the skill selection. Version 2 also records Mobile browser consent.
+The CLI checks its separate Codex `--profile` setting. A version 1 example follows.
 
 ```yaml
 version: 1

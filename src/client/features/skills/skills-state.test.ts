@@ -43,6 +43,29 @@ function client(overrides: Partial<SkillsClient> = {}): SkillsClient {
 }
 
 describe('SkillsState', () => {
+  it('retains the enabled plugin choice in the editor after an upgrade', async () => {
+    const path = (v: string) => `/plugins/cache/catalog/plugin/${v}/skills/example/SKILL.md`;
+    const saved = {
+      version: 1 as const,
+      name: 'work',
+      path: '/profiles/work.yml',
+      skills: [{ name: 'example', path: path('1'), enabled: true }],
+    };
+    const state = new SkillsState(
+      client({
+        listAvailableSkills: async () => ({
+          ...available,
+          skills: [{ ...available.skills[1], path: path('2') }],
+        }),
+        listSkillProfiles: async () => ({ profiles: [saved] }),
+      }),
+    );
+    await state.load('w', 'default');
+    state.selectProfile('work');
+    await state.refresh();
+    expect(state.missingSkills).toEqual([]);
+    expect(state.savePayload().skills).toMatchObject([{ path: path('2'), enabled: true }]);
+  });
   it('lists verified skills first while preserving discovery order within each group', async () => {
     const provenance = {
       kind: 'gestalt-verified' as const,

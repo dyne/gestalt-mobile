@@ -1,0 +1,81 @@
+[
+  {
+    "label": "unique upgrade",
+    "available": ["2"],
+    "saved": [
+      {
+        "version": "1",
+        "enabled": true
+      }
+    ],
+    "enabled": [true],
+    "missing": []
+  },
+  {
+    "label": "exact disabled wins",
+    "available": ["2"],
+    "saved": [
+      {
+        "version": "1",
+        "enabled": true
+      },
+      {
+        "version": "2",
+        "enabled": false
+      }
+    ],
+    "enabled": [false],
+    "missing": ["1"]
+  },
+  {
+    "label": "exact enabled wins",
+    "available": ["2"],
+    "saved": [
+      {
+        "version": "2",
+        "enabled": true
+      },
+      {
+        "version": "1",
+        "enabled": false
+      }
+    ],
+    "enabled": [true],
+    "missing": ["1"]
+  },
+  {
+    "label": "competing previous versions",
+    "available": ["3"],
+    "saved": [
+      {
+        "version": "1",
+        "enabled": true
+      },
+      {
+        "version": "2",
+        "enabled": false
+      }
+    ],
+    "enabled": [false],
+    "missing": ["1", "2"]
+  },
+  {
+    "label": "multiple installed versions",
+    "available": ["2", "3"],
+    "saved": [
+      {
+        "version": "1",
+        "enabled": true
+      }
+    ],
+    "enabled": [false, false],
+    "missing": ["1"]
+  },
+  {
+    "label": "empty snapshot",
+    "available": ["2"],
+    "saved": [],
+    "enabled": [false],
+    "missing": []
+  }
+]

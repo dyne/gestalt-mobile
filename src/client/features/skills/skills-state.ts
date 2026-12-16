@@ -11,6 +11,8 @@ import type {
   RelaySkillProfileList,
 } from '../sessions/relay-client.js';
 
+import { rebindPluginSkills } from '../../../shared/plugin-skill-paths.js';
+
 export type SkillsClient = {
   listAvailableSkills(
     workspaceId: string,
@@ -179,9 +181,10 @@ export class SkillsState {
     this.explicitCapabilities = selected.capabilities !== undefined;
     this.browserBaseline = this.playwrightEnabled;
     this.capabilitiesBaseline = this.explicitCapabilities;
-    const enabled = new Map(selected.skills.map((skill) => [skill.path, skill.enabled]));
+    const rebound = rebindPluginSkills(this.skills, selected.skills);
+    const enabled = new Map(rebound.map((skill) => [skill.path, skill.enabled]));
     const availablePaths = new Set(this.skills.map((skill) => skill.path));
-    const missing = selected.skills.filter((skill) => !availablePaths.has(skill.path));
+    const missing = rebound.filter((skill) => !availablePaths.has(skill.path));
     this.skills = this.skills.map((skill) => ({
       ...skill,
       enabled: enabled.get(skill.path) ?? false,
@@ -353,10 +356,7 @@ export class SkillsState {
     const selected = this.profiles.find(
       (profile) => !('error' in profile) && profile.name === this.selectedProfileName,
     );
-    const selectedSkills = selected && !('error' in selected) ? selected.skills : undefined;
-    const selectedByPath = selectedSkills
-      ? new Map(selectedSkills.map((skill) => [skill.path, skill.enabled]))
-      : undefined;
+
     this.source = available.source;
     this.defaultPlaywrightEnabled = available.capabilities?.playwright.enabled ?? false;
     this.defaultExplicitCapabilities = available.capabilities !== undefined;
@@ -378,6 +378,13 @@ export class SkillsState {
           Number(right.provenance?.kind === 'gestalt-verified') -
           Number(left.provenance?.kind === 'gestalt-verified'),
       );
+    const selectedSkills =
+      selected && !('error' in selected)
+        ? rebindPluginSkills(optionalSkills, selected.skills)
+        : undefined;
+    const selectedByPath = selectedSkills
+      ? new Map(selectedSkills.map((skill) => [skill.path, skill.enabled]))
+      : undefined;
     this.skills = optionalSkills.map((skill) => ({
       ...skill,
       enabled:

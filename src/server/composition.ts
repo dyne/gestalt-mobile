@@ -51,6 +51,7 @@ import {
   debugExecutionSettings,
 } from './features/self-debug/create-session.js';
 import { startSession } from './features/sessions/start-session/use-case.js';
+import { IdleReplacements } from './features/sessions/application/idle-replacement.js';
 import {
   createSessionReplacement,
   sessionHandoffMessage,
@@ -149,7 +150,10 @@ import {
   isValidQuizInteractionResponse,
 } from './features/sessions/interaction/response-validator.js';
 import { promoteRecentThread } from './features/sessions/promote-recent-thread/use-case.js';
-import { FilesystemSkillProfileStore } from './platform/skills/filesystem-skill-profile-store.js';
+import {
+  FilesystemSkillProfileStore,
+  profileHome,
+} from './platform/skills/filesystem-skill-profile-store.js';
 import { CodexSkillCatalog } from './platform/skills/codex-skill-catalog.js';
 import { CachedSkillCatalog } from './platform/skills/cached-skill-catalog.js';
 import { ManagedSkillProvenance } from './platform/skills/managed-skill-provenance.js';
@@ -374,15 +378,12 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   const orgPlanLaunches = new SqliteOrgPlanLaunchStore(database);
   // Admission spans asynchronous provider calls so Execute cannot reserve a workspace mid-start.
   const workspaceAdmissions = new Map<string, number>();
-  const replacingWorkspaceSessions = new Map<
-    string,
-    { sessionId: string; closing: boolean; successorId?: string }
-  >();
+  const replacements = new IdleReplacements();
   const assertWorkspaceOwner = (session: Pick<RelaySessionSnapshot, 'id' | 'workspacePath'>) => {
-    const replacement = replacingWorkspaceSessions.size
-      ? replacingWorkspaceSessions.get(canonicalSessionWorkspace(session.workspacePath))
-      : undefined;
-    if (replacement && replacement.successorId !== session.id)
+    if (
+      replacements.active &&
+      !replacements.allows(canonicalSessionWorkspace(session.workspacePath), session.id)
+    )
       throw new WriterAcquisitionError('workspaceLocked');
     let owner = orgPlanLaunches.workspaceOwner(session.workspacePath);
     while (
@@ -932,7 +933,10 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     codex: options.installedCodexVersion === null ? { list: async () => [] } : codexModels,
   });
   const sessionModels = options.sessionModelCatalog ?? models;
-  const skillProfiles = new FilesystemSkillProfileStore(options.homeDirectory ?? homedir());
+  const skillProfiles = new FilesystemSkillProfileStore(
+    homeDirectory,
+    profileHome(options.homeDirectory, options.launchEnvironment),
+  );
   const sessionDefaults = new FilesystemSessionDefaults(options.homeDirectory ?? homedir());
   const sessionModelConfig = new SessionModelConfig(
     process.env.CODEX_HOME ?? join(options.homeDirectory ?? homedir(), '.codex-gestalt'),
@@ -2650,13 +2654,8 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       : null;
   };
   const workspaceSession = (workspacePath: string) => {
-    const replacing = replacingWorkspaceSessions.get(workspacePath);
-    if (replacing)
-      return {
-        sessionId: replacing.sessionId,
-        replaceAllowed: !replacing.closing,
-        retryClose: true as const,
-      };
+    const replacing = replacements.closing(workspacePath);
+    if (replacing) return replacing;
     const session = sessions
       .list()
       .find(
@@ -2711,57 +2710,19 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       relayMaintenance.schedule();
       orgPlanLaunches.releaseSession(id);
       takeoverStore.releaseSession(id);
-      if (replacingWorkspaceSessions.size) {
-        const workspacePath = canonicalSessionWorkspace(current.workspacePath);
-        const replacement = replacingWorkspaceSessions.get(workspacePath);
-        if (replacement?.sessionId === id && !replacement.successorId)
-          replacingWorkspaceSessions.delete(workspacePath);
-      }
+      if (replacements.active)
+        replacements.closed(canonicalSessionWorkspace(current.workspacePath), id);
     }
   };
-  const replaceIdleSession = async (
-    workspacePath: string,
-    id: string,
-    next?: { priorUpdatedAt: string; session: RelaySessionSnapshot },
-  ): Promise<boolean> => {
-    const initial = workspaceSession(workspacePath);
-    if (initial?.sessionId !== id || !initial.replaceAllowed) return false;
-    if (!initial.retryClose) await activity.refresh(id);
-    const occupant = workspaceSession(workspacePath);
-    const session = sessions.find(id);
-    if (
-      !session ||
-      (next && (occupant?.retryClose || session.updatedAt !== next.priorUpdatedAt)) ||
-      forgetOperations.find(id) ||
-      workspaceBusy(workspacePath, true) ||
-      occupant?.sessionId !== id ||
-      !occupant.replaceAllowed
-    )
-      return false;
-    // Recheck and mark the saved session as released before yielding to provider teardown.
-    const replacement = { sessionId: id, closing: true, successorId: next?.session.id };
-    replacingWorkspaceSessions.set(workspacePath, replacement);
-    try {
-      if (!occupant.retryClose) saveSession(releaseSessionSnapshot(session));
-      await closeReleasedSession(id);
-      if (next) {
-        try {
-          await publishSession(next.session);
-          return true;
-        } finally {
-          replacingWorkspaceSessions.delete(workspacePath);
-        }
-      }
-      return !replacingWorkspaceSessions.has(workspacePath);
-    } catch {
-      if (sessions.find(id)?.desiredState === 'active')
-        replacingWorkspaceSessions.delete(workspacePath);
-      replacement.successorId = undefined;
-      return false;
-    } finally {
-      replacement.closing = false;
-    }
-  };
+  const replaceIdleSession = replacements.bind({
+    occupant: workspaceSession,
+    refresh: (id) => activity.refresh(id),
+    find: (id) => sessions.find(id),
+    blocked: (path, id) => Boolean(forgetOperations.find(id) || workspaceBusy(path, true)),
+    release: (session) => saveSession(releaseSessionSnapshot(session)),
+    close: closeReleasedSession,
+    publish: publishSession,
+  });
   const replacementShutdown = new AbortController();
   const replaceOrdinarySession = createSessionReplacement({
     find: (id) => sessions.find(id),

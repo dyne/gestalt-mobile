@@ -6,7 +6,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, rename, rm, writeFile, lstat, readFile, realpath } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, parse, resolve } from 'node:path';
 import type { SkillProfileStore } from '../../features/skills/application/ports.js';
 import {
   normalizeSkillProfileName,
@@ -20,18 +20,32 @@ function missing(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
 }
 
-/** Filesystem adapter with injected home directory; no process-global home lookup. */
-export class FilesystemSkillProfileStore implements SkillProfileStore {
-  public constructor(private readonly homeDirectory: string) {}
+const maxProfileBytes = 64 * 1024;
+function checkSize(bytes: number) {
+  if (bytes > maxProfileBytes)
+    throw new SkillProfileError('INVALID_SKILL_PROFILE', 'The skill profile exceeds 64 KiB.');
+}
 
-  /** Absolute canonical location of one normalized global profile. */
+/** An injected home is isolated from ambient configuration unless an environment is supplied. */
+export function profileHome(home?: string, environment?: NodeJS.ProcessEnv): string | undefined {
+  const source = environment ?? (home === undefined ? process.env : undefined);
+  return source?.GESTALT_HOME || undefined;
+}
+export class FilesystemSkillProfileStore implements SkillProfileStore {
+  private readonly root: string;
+
+  constructor(homeDirectory: string, gestaltHome = join(homeDirectory, '.gestalt')) {
+    const home = resolve(gestaltHome);
+    if (!isAbsolute(gestaltHome) || home === parse(home).root || home === resolve(homeDirectory))
+      throw new SkillProfileError(
+        'INVALID_SKILL_PROFILE',
+        'Expected a separate absolute Gestalt home.',
+      );
+    this.root = join(home, 'skill-profiles');
+  }
+
   globalProfilePath(name: string): string {
-    return join(
-      resolve(this.homeDirectory),
-      '.gestalt',
-      'skill-profiles',
-      `${normalizeSkillProfileName(name)}.yml`,
-    );
+    return join(this.root, `${normalizeSkillProfileName(name)}.yml`);
   }
 
   async listGlobalProfileNames(): Promise<string[]> {
@@ -57,17 +71,26 @@ export class FilesystemSkillProfileStore implements SkillProfileStore {
 
   async readGlobalProfile(name: string): Promise<SkillProfile | undefined> {
     const path = this.globalProfilePath(name);
-    return this.readProfile(path);
+    await this.globalRoot();
+    const profile = await this.readProfile(path);
+    if (profile && profile.name !== normalizeSkillProfileName(name))
+      throw new SkillProfileError(
+        'INVALID_SKILL_PROFILE',
+        'Profile name differs from its filename.',
+      );
+    return profile;
   }
 
   async replaceGlobalProfile(profile: SkillProfile): Promise<void> {
     const name = normalizeSkillProfileName(profile.name);
     const root = await this.globalRoot();
+    const yaml = serializeSkillProfileYaml(profile);
+    checkSize(Buffer.byteLength(yaml));
     await mkdir(root, { recursive: true, mode: 0o700 });
     const destination = join(root, `${name}.yml`);
     const temporary = join(root, `.${name}.${randomUUID()}.tmp`);
     try {
-      await writeFile(temporary, serializeSkillProfileYaml(profile), {
+      await writeFile(temporary, yaml, {
         encoding: 'utf8',
         mode: 0o600,
         flag: 'wx',
@@ -105,11 +128,7 @@ export class FilesystemSkillProfileStore implements SkillProfileStore {
   }
 
   private async globalRoot(): Promise<string> {
-    const home = resolve(this.homeDirectory);
-    const root = resolve(home, '.gestalt', 'skill-profiles');
-    if (!root.startsWith(`${home}/`)) {
-      throw new SkillProfileError('INVALID_SKILL_PROFILE', 'Global profile root escaped home.');
-    }
+    const root = this.root;
     try {
       const stat = await lstat(root);
       if (stat.isSymbolicLink() || !stat.isDirectory()) {
@@ -130,7 +149,10 @@ export class FilesystemSkillProfileStore implements SkillProfileStore {
       if (stat.isSymbolicLink() || !stat.isFile()) {
         throw new SkillProfileError('INVALID_SKILL_PROFILE', 'Profile must be a regular file.');
       }
-      return parseSkillProfileYaml(await readFile(path, 'utf8'));
+      checkSize(stat.size);
+      const bytes = await readFile(path);
+      checkSize(bytes.length);
+      return parseSkillProfileYaml(bytes.toString('utf8'));
     } catch (error) {
       if (missing(error)) return undefined;
       throw error;
