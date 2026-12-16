@@ -8,7 +8,6 @@ import { isAbsolute, normalize } from 'node:path';
 import { parseDocument, stringify } from 'yaml';
 import { z } from 'zod';
 import { pathKey, rebindPluginSkills } from '../../../../shared/plugin-skill-paths.js';
-import activation from './skill-activation.json' with { type: 'json' };
 import { SkillProfileError } from './errors.js';
 import {
   profileCapabilitiesSchema,
@@ -85,6 +84,7 @@ export const availableSkillSchema = z
       .optional(),
     scope: z.string().optional(),
     provenance: skillProvenanceSchema.optional(),
+    conditional: z.literal(true).optional(),
   })
   .strict();
 
@@ -99,13 +99,24 @@ export type SkillCatalogResult = { skills: AvailableSkill[]; errors: SkillDiscov
  * Advertising does not load instructions or restrict Org Plan declarations:
  * executors load declared and other relevant skills on demand.
  */
-export function isAlwaysAdvertisedSkill(skill: Pick<AvailableSkill, 'name' | 'enabled'>): boolean {
-  return isMandatoryGestaltSkill(skill.name) || (isGestaltSkillName(skill.name) && skill.enabled);
+export function isAlwaysAdvertisedSkill(
+  skill: Pick<AvailableSkill, 'name' | 'enabled' | 'conditional'>,
+): boolean {
+  return (
+    isMandatoryGestaltSkill(skill.name, skill.conditional) ||
+    (isGestaltSkillName(skill.name) && skill.enabled)
+  );
 }
 
 /** Gestalt infrastructure remains available when all optional skills are off. */
-export function isMandatoryGestaltSkill(name: string): boolean {
-  return isGestaltSkillName(name) && !activation.conditional.includes(name);
+export function isMandatoryGestaltSkill(name: string, conditional = false): boolean {
+  // Older plugins have no declaration. These two adapters always require readiness.
+  return (
+    isGestaltSkillName(name) &&
+    !conditional &&
+    name !== 'gestalt:serena' &&
+    name !== 'gestalt:playwright'
+  );
 }
 
 export function isGestaltSkillName(name: string): boolean {
@@ -219,11 +230,9 @@ export function applySkillSelectionSnapshot(
   );
   return catalog.map((skill) => ({
     ...skill,
-    enabled: activation.conditional.includes(skill.name)
-      ? skill.enabled
-      : isAlwaysAdvertisedSkill(skill)
-        ? true
-        : (enabledByPath.get(pathKey(skill.path)) ?? false),
+    enabled: isGestaltSkillName(skill.name)
+      ? isAlwaysAdvertisedSkill(skill)
+      : (enabledByPath.get(pathKey(skill.path)) ?? false),
   }));
 }
 
@@ -302,9 +311,9 @@ export function compileSkillOverride(input: {
   if (input.mandatorySkillsOnly) {
     return {
       source: 'explicit',
-      skillsConfig: input.discovered.map(({ path, name }) => ({
+      skillsConfig: input.discovered.map(({ path, name, conditional }) => ({
         path,
-        enabled: isMandatoryGestaltSkill(name),
+        enabled: isMandatoryGestaltSkill(name, conditional),
       })),
       warnings: [],
     };

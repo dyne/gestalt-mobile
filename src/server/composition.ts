@@ -966,11 +966,14 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     };
   };
   const skillCatalog = (_provider: LlmProvider, profile: string) =>
-    new VerifiedSkillCatalog(new CodexSkillCatalog(profile, launchAppServer), skillProvenance);
+    new VerifiedSkillCatalog(
+      new CodexSkillCatalog(profile, launchAppServer, undefined, undefined, codexHome),
+      skillProvenance,
+    );
   const editorSkillCatalog = new CachedSkillCatalog(
     (_provider, profile, workspace) =>
       new VerifiedSkillCatalog(
-        new CodexSkillCatalog(profile, launchAppServer, 5_000, capabilities),
+        new CodexSkillCatalog(profile, launchAppServer, 5_000, capabilities, codexHome),
         skillProvenance,
       ).list(workspace),
     async (provider, _profile, workspace, result) => {
@@ -2084,6 +2087,8 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               session.profile,
               launchAppServer,
               Math.max(1, deadline - Date.now()),
+              undefined,
+              codexHome,
             ).list(session.workspacePath);
             const mandatorySkillsOnly = session.effectiveSkillSelection?.mandatorySkillsOnly;
             const project = mandatorySkillsOnly
@@ -2097,7 +2102,9 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               mandatorySkillsOnly,
             });
             const availableSkills = mandatorySkillsOnly
-              ? catalog.skills.filter(({ name }) => isMandatoryGestaltSkill(name))
+              ? catalog.skills.filter(({ name, conditional }) =>
+                  isMandatoryGestaltSkill(name, conditional),
+                )
               : catalog.skills;
             const state = await capabilities.prepare({
               cwd: session.workspacePath,

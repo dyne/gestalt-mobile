@@ -285,6 +285,9 @@ required preparation, not an exclusive allowlist: executors may load additional
 relevant skills when challenges arise without revising the plan. Skill use does
 not expand scope or authority, and plan declarations do not enable unavailable
 conditional tools. Agents owns validation and the execution-time loading rules.
+Discovery reads `skill-activation.json` from the exact installed Gestalt plugin
+version. A declaration can restrict activation. Only host readiness can enable
+a capability. Older installations still require readiness for Serena and Playwright.
 
 `gestalt:serena` provides automatic semantic navigation and editing for Codex sessions.
 It is hidden from skill profiles and loaded when the session readiness check succeeds.

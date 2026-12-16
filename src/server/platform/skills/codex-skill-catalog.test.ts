@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { compileSkillOverride } from '../../features/skills/model/skill-profile.js';
 import { describe, expect, it } from 'vitest';
 import { CodexSkillCatalog } from './codex-skill-catalog.js';
 import { SkillProfileError } from '../../features/skills/model/errors.js';
@@ -29,6 +33,43 @@ function fake(result: unknown) {
 }
 
 describe('CodexSkillCatalog', () => {
+  it('uses the discovered plugin version and never grants readiness from its metadata', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'gestalt-activation-'));
+    try {
+      const root = join(home, 'plugins/cache/dyne-gestalt-agents/gestalt/3.0.0');
+      await mkdir(root, { recursive: true });
+      const entry = (base: string, name: string) => ({
+        name: 'gestalt:' + name,
+        path: join(base, 'skills', name, 'SKILL.md'),
+        enabled: true,
+        description: name,
+      });
+      const declared = entry(root, 'future');
+      const outside = entry(home, 'coding');
+      const server = fake({ data: [{ cwd: home, errors: [], skills: [declared, outside] }] });
+      const catalog = new CodexSkillCatalog('default', server.launch, 5000, undefined, home);
+      const effective = async () =>
+        compileSkillOverride({
+          discovered: (await catalog.list(home)).skills,
+          mandatorySkillsOnly: true,
+        }).skillsConfig;
+      expect((await effective())[0].enabled).toBe(true);
+      const file = join(root, 'skill-activation.json');
+      await writeFile(
+        file,
+        JSON.stringify({ schemaVersion: 1, conditional: ['gestalt:future', 'gestalt:coding'] }),
+      );
+      expect(await effective()).toEqual([
+        { path: declared.path, enabled: false },
+        { path: outside.path, enabled: true },
+      ]);
+      expect((await catalog.list(home)).skills[0].enabled).toBe(false);
+      await writeFile(file, JSON.stringify({ schemaVersion: 2, conditional: [] }));
+      await expect(catalog.list(home)).rejects.toThrow(SkillProfileError);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
   it('does not advertise a retired managed skill from an older installation', async () => {
     const server = fake({
       data: [
