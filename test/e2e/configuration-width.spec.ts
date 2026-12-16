@@ -96,9 +96,23 @@ for (const { width, height, fontScale } of [
     await expect(dataMeter).toHaveAttribute('aria-valuetext', '25% free');
     await expect(workspaceMeter).toHaveAttribute('value', '50');
     await expect(workspaceMeter).toHaveAttribute('aria-valuetext', '50% free');
+    await expect(settings.getByLabel('Appearance')).toBeInViewport({ ratio: 1 });
+    const goal = settings.getByRole('checkbox', { name: /Use Codex goals/ });
+    await expect(goal).toBeInViewport({ ratio: 1 });
+    const goalBox = (await goal.boundingBox())!;
+    expect(goalBox.width).toBe(goalBox.height);
+    expect(goalBox.width).toBeLessThanOrEqual(40);
+    expect((await goal.locator('..').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    if (width === 1280) {
+      expect((await host.boundingBox())!.x).toBeGreaterThan((await settings.boundingBox())!.x);
+      await expect(dataMeter).toBeInViewport();
+    } else {
+      expect((await host.boundingBox())!.y).toBeGreaterThan((await settings.boundingBox())!.y);
+    }
     await page.screenshot({
       path: testInfo.outputPath(`configuration-${width}x${height}-font${fontScale}.png`),
     });
+    await host.evaluate((element) => element.scrollIntoView({ block: 'start' }));
     for (const text of ['25% free', '120 GiB', '480 GiB', hostStatusSample.storage.data.path])
       await expect(host.getByText(text, { exact: true })).toBeInViewport();
     if (fontScale === 200) {
@@ -309,10 +323,54 @@ test('Configuration scrolls Settings within a short viewport and keeps Close vis
   await expect(appearance).toBeFocused();
   await expect(appearance).toBeInViewport({ ratio: 1 });
   const content = dialog.locator('.configuration-content');
+  await dialog.getByRole('textbox', { name: 'Proxy URL' }).focus();
   await expect.poll(() => content.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   await expect(close).toBeInViewport();
   expect(await close.boundingBox()).toEqual(before);
 });
+
+for (const width of [320, 1280]) {
+  test(`Configuration keeps Org Plan controls usable at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 800 });
+    await mockAuthenticatedStatus(page);
+    await mockHostStatus(page);
+    await mockStartupSettings(page);
+    await page.route('**/api/configuration/org-plan-models', (route) => {
+      if (route.request().method() === 'GET') return route.fallback();
+      const { role, pair } = route.request().postDataJSON();
+      return route.fulfill({ json: { defaults: { [role]: pair } } });
+    });
+    await new ChatRelayFixture(page).install([]);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    await page.getByRole('button', { name: 'Configuration', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Configuration' });
+    const goal = dialog.getByRole('checkbox', { name: /Use Codex goals/ });
+    await dialog.getByText('Use Codex goals', { exact: false }).click();
+    await expect(goal).toBeChecked();
+    await dialog.getByText('Org Plan agents', { exact: true }).click();
+    const executor = dialog.getByRole('group', { name: 'L1 executor' });
+    const model = executor.getByRole('combobox', { name: 'Model' });
+    const depth = executor.getByRole('combobox', { name: 'Thinking depth' });
+    await model.selectOption('fixture-model');
+    await expect(depth).toBeEnabled();
+    const save = executor.getByRole('button', { name: 'Save L1 executor' });
+    await expect(save).toBeEnabled();
+    const modelBox = (await model.boundingBox())!;
+    const depthBox = (await depth.boundingBox())!;
+    if (width === 320) expect(depthBox.y).toBeGreaterThan(modelBox.y + modelBox.height);
+    else expect(depthBox.y).toBe(modelBox.y);
+    expect(
+      await dialog
+        .locator('.configuration-content')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`org-agents-${width}.png`) });
+    await save.click();
+    await expect(dialog.getByText('L1 executor settings saved.')).toBeVisible();
+    await expect(save).toBeDisabled();
+  });
+}
 
 test('Configuration keeps the past sample and one shared notification during an outage', async ({
   page,

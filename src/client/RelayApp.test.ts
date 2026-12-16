@@ -452,6 +452,12 @@ describe('RelayApp chat controller composition', () => {
     }
   });
   function cleanupFixture() {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+    };
     let release!: (value: Response) => void;
     const replies: Promise<Response>[] = [];
     const defer = () =>
@@ -500,6 +506,7 @@ describe('RelayApp chat controller composition', () => {
         hidden: true,
       }) as HTMLButtonElement;
       action.click();
+      screen.getByRole('button', { name: 'Delete Temporary Files' }).click();
       action.click();
       await vi.waitFor(() => expect(action.disabled).toBe(true));
       expect(
@@ -555,6 +562,7 @@ describe('RelayApp chat controller composition', () => {
       hidden: true,
     }) as HTMLButtonElement;
     action.click();
+    screen.getByRole('button', { name: 'Delete Temporary Files' }).click();
     f.finish(
       new Response(
         JSON.stringify({ code: 'TMP_CLEANUP_UNAVAILABLE', detail: 'private filesystem details' }),
@@ -571,6 +579,7 @@ describe('RelayApp chat controller composition', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Dismiss error notification' }));
     f.defer();
     action.click();
+    screen.getByRole('button', { name: 'Delete Temporary Files' }).click();
     f.finish(
       new Response(
         JSON.stringify({

@@ -41,7 +41,7 @@ const exists = (path: string) =>
     .then(() => true)
     .catch(() => false);
 
-test('protects two workspace rosters, retains Stop scratch and waits for actual exit before Forget deletion', async ({
+test('Clean TMP removes orphan and closed-session files, protects active work and waits for exit on Forget', async ({
   request,
   page,
 }) => {
@@ -192,17 +192,18 @@ fs.writeFileSync(path.join(root,'ready'),'yes');setInterval(()=>{},1000);`;
         response.request().method() === 'POST',
     );
     await page.getByRole('button', { name: 'Clean TMP', exact: true }).click();
+    await page.getByRole('button', { name: 'Delete Temporary Files' }).click();
     const cleaned = await cleanupReply;
     expect(cleaned.status()).toBe(200);
     const cleanupResult: unknown = await cleaned.json();
     expect(cleanupResult, JSON.stringify(cleanupResult)?.slice(0, 1200)).toMatchObject({
       status: 'complete',
-      folders: { removed: 2, skipped: 2, failed: 0 },
+      folders: { removed: 3, skipped: 1, failed: 0 },
       workspaces: { removed: 2, failed: 0, unavailable: 0 },
       reasons: { unsafe: 0, unavailable: 0, io: 0 },
     });
     expect((cleanupResult as CleanTmpResult).reasons).toEqual({
-      protected: 2,
+      protected: 1,
       busy: 0,
       lease: 0,
       unrecognized: 0,
@@ -215,10 +216,11 @@ fs.writeFileSync(path.join(root,'ready'),'yes');setInterval(()=>{},1000);`;
     expect(await exists(orphan.environment.TMPDIR!)).toBe(false);
     expect(await exists(firstOrphan.environment.TMPDIR!)).toBe(false);
     await expect(page.locator('.toast')).toContainText(
-      'Removed 2 temporary folders in 2 workspaces. Kept 2 protected folders.',
+      'Removed 3 temporary folders in 2 workspaces. Kept 1 protected folder.',
     );
     expect(await readFile(join(firstRuntime, 'payload'), 'utf8')).toBe('first');
-    expect(await readFile(join(secondRuntime, 'payload'), 'utf8')).toBe('second');
+    expect(await exists(secondDirectory)).toBe(false);
+    expect(await exists(secondRuntime)).toBe(false);
 
     // Exercise the shipped client against production HTTP composition and a
     // genuinely held owned child, rather than replacing the operation with a UI mock.
@@ -259,7 +261,7 @@ fs.writeFileSync(path.join(root,'ready'),'yes');setInterval(()=>{},1000);`;
     expect((await request.get(`${url}/api/sessions/${first.id}`)).status()).toBe(404);
     await expect(firstFrame).toHaveCount(0);
     await expect(page.getByRole('list', { name: 'Recent sessions' })).toContainText('/first');
-    expect(await readFile(join(secondRuntime, 'payload'), 'utf8')).toBe('second');
+    expect(await exists(secondRuntime)).toBe(false);
   } finally {
     await page.close();
     await Promise.allSettled(

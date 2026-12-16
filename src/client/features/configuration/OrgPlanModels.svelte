@@ -25,7 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let saved = $state<RoleDefaults>({});
   let drafts = $state<RoleDefaults>({});
   let ready = $state(false);
-  let busy = $state(false);
+  let saving = $state<PlanRole | null>(null);
 
   async function load(signal: AbortSignal) {
     try {
@@ -65,7 +65,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     return a?.model === b?.model && a?.reasoningEffort === b?.reasoningEffort;
   }
   async function save(role: PlanRole) {
-    busy = true;
+    if (saving || !ready) return;
+    saving = role;
     try {
       const response = await fetch(endpoint, {
         method: 'PUT',
@@ -74,6 +75,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       });
       if (!response.ok) throw new Error();
       saved = roleDefaults.parse((await response.json()).defaults);
+      toastQueue?.enqueue({
+        kind: 'success',
+        message:
+          role === 'executor' ? 'L1 executor settings saved.' : 'Terminal reviewer settings saved.',
+      });
     } catch {
       toastQueue?.enqueue({
         kind: 'error',
@@ -81,17 +87,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           'Org Plan setting was not saved. Check that the model and thinking depth are still available.',
       });
     } finally {
-      busy = false;
+      saving = null;
     }
   }
 </script>
 
 <div>
-  <p>Plans with explicit model settings take precedence.</p>
+  <p class="hint">Plans with explicit model settings take precedence.</p>
   {#each roles as { key, label } (key)}
     {@const selection = drafts[key]}
     {@const available = selection && resolvePolicyModel(selection.model, models)}
-    <fieldset disabled={!ready || busy}>
+    <fieldset disabled={!ready || saving !== null}>
       <legend>{label}</legend>
       <label
         >Model
@@ -123,8 +129,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             >{/each}
         </select>
       </label>
-      <button type="button" disabled={same(selection, saved[key])} onclick={() => save(key)}
-        >Save {label.toLowerCase()}</button
+      <button
+        class="save"
+        type="button"
+        disabled={same(selection, saved[key])}
+        onclick={() => save(key)}
+        >{saving === key
+          ? 'Saving…'
+          : key === 'executor'
+            ? 'Save L1 executor'
+            : 'Save terminal reviewer'}</button
       >
     </fieldset>
   {/each}
@@ -132,23 +146,39 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <style>
   fieldset {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    gap: 0.6rem;
-    margin: 0.6rem 0;
-    min-width: 0;
-    border: 1px solid var(--theme-border);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+    margin: 1rem 0 0;
+    padding: 0;
+    min-inline-size: 0;
+    border: 0;
+  }
+  legend {
+    padding: 0 0 0.5rem;
+    font-weight: 600;
   }
   label {
     display: grid;
-    gap: 0.25rem;
-    max-width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: end;
+    gap: 0.375rem;
+    font-size: 0.875rem;
   }
   select {
-    max-width: 100%;
+    min-inline-size: 0;
+    padding-inline: 0.625rem;
+  }
+  button {
+    grid-column: 1 / -1;
+    justify-self: end;
   }
   p {
-    margin: 0.4rem 0;
+    margin: 0;
+  }
+  @container (min-width: 26rem) {
+    fieldset {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
   }
 </style>

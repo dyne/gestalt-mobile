@@ -86,6 +86,24 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     display: none;
   }
 
+  /* Keep the header accessible. Use the gutter beside the main column
+     when there is room, otherwise stay above the bottom navigation. */
+  @media (width > 30rem) {
+    :global(.swipe-surface) > .toast-viewport {
+      inset-block: auto var(--bottom-navigation-clearance);
+      max-block-size: calc(
+        100dvh - var(--sticky-header-clearance) - var(--bottom-navigation-clearance)
+      );
+    }
+  }
+
+  @media (min-width: 78rem) {
+    :global(.swipe-surface) > .toast-viewport {
+      inset-block: var(--sticky-header-clearance) auto;
+      inline-size: clamp(16rem, calc(50vw - 22.5rem), 24rem);
+    }
+  }
+
   .toast {
     box-sizing: border-box;
     display: grid;

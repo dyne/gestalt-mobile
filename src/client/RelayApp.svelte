@@ -852,15 +852,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
 
   let cleanTmpPending = $state(false);
-  async function cleanTmp(includeClosedSessions = false): Promise<void> {
+  async function cleanTmp(): Promise<void> {
     if (cleanTmpPending) return;
     cleanTmpPending = true;
     try {
-      toastQueue.enqueue(
-        cleanTmpFeedback(
-          await relay.cleanTmp(includeClosedSessions ? { includeClosedSessions } : {}),
-        ),
-      );
+      toastQueue.enqueue(cleanTmpFeedback(await relay.cleanTmp({ includeClosedSessions: true })));
     } catch (error) {
       reportRelayError(error, 'TMP_CLEANUP_UNAVAILABLE');
     } finally {
@@ -2808,7 +2804,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
       {#if planOverlayOrigin}
         <PlanOverlay onclose={closePlanOverlay}>
-          <ToastViewport queue={toastQueue} />
+          <ToastViewport queue={toastQueue} inline />
           {#if overlayPlanState.kind === 'loading' || overlayPlanState.kind === 'unavailable' || (overlayPlanState.kind === 'error' && !overlayPlanState.plan)}
             <AppControl onclick={closePlanOverlay}>Close plan</AppControl>
           {/if}
@@ -2946,6 +2942,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
   .chat-composer {
     margin-block-end: 1rem;
+  }
+
+  @media (max-width: 30rem) {
+    .swipe-surface:has(> :global(.toast-viewport:not(:empty))) .chat-composer {
+      --prompt-notification-space: 5.75rem;
+    }
   }
 
   .chat-controls {

@@ -178,7 +178,7 @@ The launcher implements CLI allocation before cleanup may recognize CLI owners.
 
 Mobile's durable roster is its authority, covering running, open and saved/
 reopenable sessions even without a runtime, browser connection or active turn.
-Stop/release keeps scratch. The explicit **Clear Closed Session Files** action
+Stop/release keeps scratch. Confirming **Clean TMP** in the header menu
 can retire a closed session's scratch while preserving its roster and history,
 when the saved thread has a durable runtime-release receipt and the same
 ownership, containment and lease checks succeed. Reopening allocates fresh
@@ -205,8 +205,8 @@ fails visibly and can be retried; it never repairs an unmarked collision.
 
 Cleanup takes an absent fence before validating the marker, every lease, and
 filesystem provenance. It then reads the durable roster again under that claim.
-Normal Clean TMP protects every roster state, including stopped/released
-entries. The explicit closed-session action rechecks the exact owner's release
+The default API request protects every roster state, including stopped/released
+entries. With `includeClosedSessions: true`, cleanup rechecks the exact owner's release
 authority under the same fences. History outside the roster does not protect
 scratch. Multiple instances sharing the durable
 repository observe committed roster changes before lazy runtime restoration.
@@ -289,7 +289,8 @@ for the producer revisions and limits. No general prefix sweep is permitted.
 
 ## Clean TMP API
 
-`POST /api/maintenance/clean-tmp` accepts an empty body and no query options under
+`POST /api/maintenance/clean-tmp` accepts an empty body or a JSON object with an
+optional boolean `includeClosedSessions` and no query options under
 the existing passkey and exact-origin policy. It scans all durable known workspace
 associations and catalog workspaces, deduplicating canonical aliases. A failure
 in one discovery source preserves the other source's scope and reports a partial
@@ -314,8 +315,9 @@ scans. The response can also name failed managed folders using the
 workspace's base name and the folder path relative to that workspace. Absolute
 paths, directory listings and filesystem diagnostics stay on the server.
 Missing cleanup support or an unexpected operation failure returns a bounded 503;
-the response is not cached. The configuration menu's **Clean TMP** action calls
-this endpoint without a path or workspace option. The backend's complete durable
+the response is not cached. The header menu's **Clean TMP** action asks for
+confirmation before sending one request with `{ "includeClosedSessions": true }`.
+Cancel sends no request. The backend's complete durable
 discovery scope applies regardless of the selected browser session or tab.
 
 ### Menu feedback and component responsibilities
@@ -324,8 +326,8 @@ Clean TMP remains labeled exactly that while pending, with a disabled button and
 the status “Cleaning temporary files…”. Repeated activation joins no new request.
 Other sessions remain usable. Upgrade and Quit are unavailable from the menu
 during cleanup; cleanup is unavailable while those maintenance operations run.
-No extra confirmation dialog is required. The native menu can be closed while
-the request runs; a completion never takes focus away from another session.
+The menu closes for confirmation. The header shows progress while the request
+runs and completion leaves focus in the user's current session.
 
 Shared notifications distinguish complete, empty, protected-only and partial
 results. Protected folders are a subset of skipped folders; the UI reports other
@@ -349,7 +351,7 @@ Org task and plan completion do not establish filesystem ownership or release a 
 
 | Component                                             | Allocation and execution responsibility                                                                                                                                                       | Cleanup authority and limits                                                                                                                                                                                                                  |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mobile                                                | Canonical selected workspace, stable relay owner, explicit provider associations; durable workspace locators and roster; process/service leases                                               | Clean TMP scans all durable/catalog workspaces under fences. Every roster state protects its owner. Forget releases actual owned work before attributed deletion and roster retirement.                                                       |
+| Mobile                                                | Canonical selected workspace, stable relay owner, explicit provider associations; durable workspace locators and roster; process/service leases                                               | Clean TMP scans all durable/catalog workspaces under fences. Only confirmed releases are eligible for closed-session cleanup. Forget releases actual owned work before attributed deletion and roster retirement.                             |
 | Launcher (`5f36e7abe81cabd29ad9e14d6b3e0a698199c025`) | Validates inherited Mobile context; allocates standalone CLI/service UUID owners and publishes leases before native work; forwards context to managed children and scrubs unrelated discovery | Releases only proven stopped consumers; unknown/crashed leases stay protected. Allocation, borrower metadata and a prefix alone never grant deletion authority. See Launcher `docs/session-scratch.md`.                                       |
 | Agents (`c159a5a181a05971532efa734f4d9cd7dcec88cc`)   | Validates the same context; generated scripts and transient execution use isolated `.ctx-mode-*` children inside that owner; foreground completion removes only its invocation child          | Does not allocate or retire session ownership. Background/crash leftovers remain attributed to their owner until authoritative cleanup. Persistent context-mode state keeps its existing storage rules. See Agents `docs/session-scratch.md`. |
 

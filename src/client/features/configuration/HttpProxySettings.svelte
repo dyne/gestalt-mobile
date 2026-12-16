@@ -103,7 +103,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   {/if}
 {/snippet}
 
-<section class="proxy-settings" aria-labelledby="configuration-http-proxy">
+<section class="settings-section" aria-labelledby="configuration-http-proxy">
   <h4 id="configuration-http-proxy">HTTP proxy</h4>
   {#if snapshot && !loadFailed}
     <dl aria-live="polite">
@@ -132,7 +132,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </dd>
       </div>
     </dl>
-    <p class="hint" role="status">
+    <p id="proxy-help" class="hint" role="status">
       {snapshot.pending
         ? 'Restart the relay to apply the saved change.'
         : 'Proxy changes take effect after a relay restart.'}
@@ -142,6 +142,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <input
         id="configuration-proxy-url"
         type="url"
+        aria-describedby="proxy-help"
         autocomplete="off"
         spellcheck="false"
         autocapitalize="off"
@@ -150,7 +151,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         oninput={(event) => (draft = event.currentTarget.value)}
         disabled={!canEdit}
       />
-      <div class="actions">
+      <div class="settings-actions">
         <button type="button" disabled={!canEdit || !snapshot.saved} onclick={() => update(null)}>
           {action === 'clear' ? 'Clearing…' : 'Clear saved proxy'}
         </button>
@@ -167,86 +168,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </section>
 
 <style>
-  .proxy-settings {
-    display: grid;
-    gap: 0.625rem;
-    min-inline-size: 0;
-    margin-block-start: 1rem;
-    padding-block-start: 1rem;
-    border-block-start: 1px solid var(--theme-divider);
-  }
-
-  h4,
-  p,
-  dl,
-  dd {
-    margin: 0;
-  }
-
-  h4 {
-    font-size: 1rem;
-    line-height: 1.3;
-  }
-
-  dl,
-  form {
-    display: grid;
-    gap: 0.5rem;
-    min-inline-size: 0;
-  }
-
-  dt,
-  form label {
-    font-weight: 600;
-  }
-
-  dt,
-  dd,
-  .hint {
-    font-size: 0.875rem;
-    line-height: 1.4;
-    overflow-wrap: anywhere;
-  }
-
-  dd {
-    margin-block-start: 0.125rem;
-  }
-
   .credentials {
     display: block;
   }
 
   dd code {
     word-break: break-all;
-  }
-
-  input {
-    min-inline-size: 0;
-    padding: 0.5rem 0.625rem;
-    font: 1rem / 1.4 var(--theme-font-code);
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0.5rem;
-  }
-
-  button {
-    max-inline-size: 100%;
-    padding-inline: 0.75rem;
-    white-space: normal;
-  }
-
-  .save:not(:disabled) {
-    border-color: var(--theme-accent);
-    background-color: var(--theme-accent);
-    color: var(--theme-accent-contrast);
-  }
-
-  .save:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--theme-accent), var(--theme-text) 12%);
   }
 
   .retry {

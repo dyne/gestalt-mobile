@@ -16,6 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import HttpProxySettings from './HttpProxySettings.svelte';
   import StartupSettings from './StartupSettings.svelte';
   import { startHostStatusPolling } from './host-status-polling.js';
+  import './settings.css';
 
   let {
     theme,
@@ -154,7 +155,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   {/if}
   <div class="configuration-content">
     <div class="configuration-sections">
-      <HostStatus {snapshot} {stale} {failed} />
       <section class="settings" aria-labelledby="configuration-settings-title">
         <h3 id="configuration-settings-title">Settings</h3>
         <label class="appearance-control">
@@ -168,7 +168,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             {/each}
           </select>
         </label>
-        <label
+        <label class="goal-control"
           ><input
             type="checkbox"
             checked={goalEnabled === true}
@@ -179,7 +179,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               void goalSetting(enabled);
             }}
           />
-          Use Codex goals for new Org Plan supervision (experimental)
+          <span>Use Codex goals for new Org Plan supervision <small>(experimental)</small></span>
         </label>
         <details bind:open={editingOrgModels}>
           <summary>Org Plan agents</summary>
@@ -188,6 +188,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <StartupSettings active={opened} {toastQueue} />
         <HttpProxySettings active={opened} {toastQueue} />
       </section>
+      <HostStatus {snapshot} {stale} {failed} />
     </div>
   </div>
 </dialog>
@@ -196,7 +197,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .configuration-dialog {
     --configuration-padding: min(1.25rem, 5vw);
     box-sizing: border-box;
-    inline-size: min(38rem, calc(100% - 2rem));
+    inline-size: min(42rem, calc(100% - 2rem));
     max-block-size: calc(100dvh - 2rem);
     padding: 0;
     overflow: clip;
@@ -215,9 +216,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     background: color-mix(in srgb, var(--theme-page) 58%, transparent);
   }
 
-  .configuration-heading,
   .configuration-sections {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
     padding-block: var(--configuration-padding);
+    overflow-wrap: anywhere;
   }
 
   .configuration-heading,
@@ -234,6 +238,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     justify-content: space-between;
     flex: none;
     gap: 0.75rem;
+    padding-block: 0.75rem;
     border-block-end: 1px solid var(--theme-divider);
   }
 
@@ -260,6 +265,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     min-block-size: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+    scroll-padding-block: 0.5rem;
   }
 
   .settings h3 {
@@ -268,23 +274,80 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
 
   .settings {
-    margin-block-start: 1.25rem;
-    padding-block-start: 1rem;
-    border-block-start: 1px solid var(--theme-divider);
+    min-inline-size: 0;
+    container-type: inline-size;
   }
 
   .appearance-control {
-    display: grid;
-    gap: 0.375rem;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    margin-block-end: 0.75rem;
   }
 
   .appearance-control span {
     font-weight: 600;
+    margin-inline-end: auto;
   }
 
   .appearance-control select {
+    flex: 0 1 13rem;
     min-inline-size: 0;
+    max-inline-size: 100%;
     padding-inline: 0.625rem;
+  }
+
+  @container (max-width: 21rem) {
+    .appearance-control select {
+      flex-basis: 100%;
+    }
+  }
+
+  .goal-control {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-block-size: 44px;
+    line-height: 1.4;
+    cursor: pointer;
+  }
+
+  .goal-control input {
+    flex: none;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    min-block-size: 0;
+    margin: 0;
+    cursor: inherit;
+  }
+
+  .goal-control small {
+    font-size: 0.875rem;
+    color: var(--theme-text-muted);
+  }
+
+  summary {
+    min-block-size: 44px;
+    box-sizing: border-box;
+    padding-block: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  summary:hover {
+    text-decoration: underline;
+  }
+
+  @media (min-width: 60rem) {
+    .configuration-dialog {
+      inline-size: min(64rem, calc(100% - 4rem));
+    }
+
+    .configuration-sections {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+      align-items: start;
+    }
   }
 
   :global(html:has(.configuration-dialog[open])) {
@@ -304,7 +367,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     }
 
     .configuration-heading {
-      padding-block-start: max(var(--configuration-padding), env(safe-area-inset-top));
+      padding-block-start: max(0.75rem, env(safe-area-inset-top));
     }
 
     .configuration-sections {

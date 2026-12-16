@@ -127,7 +127,7 @@ test('retains the startup draft after host polling and a failed save', async ({ 
   await page.clock.fastForward(15_000);
   await expect(hostStatus.locator('time')).toHaveAttribute('datetime', refreshedAt);
   await expect(input).toHaveValue(draft);
-  const save = dialog.getByRole('button', { name: 'Save', exact: true });
+  const save = dialog.getByRole('button', { name: 'Save workspace', exact: true });
   await save.click();
   const alert = dialog.getByRole('alert');
   await expect(alert).toContainText('Enter an absolute directory path the relay can read');
@@ -239,7 +239,7 @@ test('saves from the menu, retains a running turn and uses the workspace default
     const input = workspaceSettings.getByRole('textbox', { name: 'Startup default' });
     await expect(input).toHaveValue(root);
     await input.fill(nextRoot);
-    await workspaceSettings.getByRole('button', { name: 'Save', exact: true }).click();
+    await workspaceSettings.getByRole('button', { name: 'Save workspace', exact: true }).click();
     await expect(dialog.getByText('Workspace default saved for next start.')).toBeInViewport();
     await expect(workspaceSettings.getByText('Saved for next start')).toBeVisible();
     for (const path of [root, nextRoot])

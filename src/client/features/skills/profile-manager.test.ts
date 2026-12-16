@@ -33,6 +33,19 @@ it('does not reopen an editor closed during discovery', async () => {
   expect(manager.editor).toBeNull();
 });
 
+it('reports a profile load failure once without exposing the response in the picker', async () => {
+  const { manager, request, enqueue } = setup();
+  const refresh = manager.refresh();
+  request.reject(new SyntaxError('unexpected response body'));
+  await refresh;
+  expect(manager.error).toBe('');
+  expect(enqueue).toHaveBeenCalledExactlyOnceWith({
+    kind: 'error',
+    code: 'SKILL_PROFILE_OPERATION_FAILED',
+    message: 'Could not load saved skill profiles. Reload the page to try again.',
+  });
+});
+
 it('ignores a stale refresh failure after a newer list has arrived', async () => {
   const { manager, request, enqueue } = setup();
   const first = manager.refresh();
