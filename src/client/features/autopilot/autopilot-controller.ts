@@ -18,6 +18,7 @@ import {
   isOrgPlanAttentionEnvelope,
   toOrgPlanAttention,
   type AutopilotSnapshot,
+  type AutopilotAction,
   type OrgPlanAttention,
 } from './contracts.js';
 
@@ -31,7 +32,7 @@ type Relay = {
   getSession(id: string): Promise<AuthoritativeSession>;
   setAutopilot(
     id: string,
-    enabled: boolean,
+    action: AutopilotAction,
     key?: string,
     goalPlan?: string,
   ): Promise<{ autopilot: unknown }>;
@@ -46,7 +47,8 @@ const toggleErrorMessage = (error: unknown): string => {
   const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
   if (code === 'GOAL_SELECTION_CHANGED')
     return 'The selected plan or supervision mode changed. Refresh and retry.';
-  if (code === 'GOAL_CONFLICT') return 'Another goal owns this thread. Review it in Codex.';
+  if (code === 'GOAL_CONFLICT')
+    return 'Another goal owns this thread. Use the plan goal button to link the active Codex goal.';
   if (code === 'GOAL_UNAVAILABLE')
     return 'Check the plan and the supervisor’s Codex goal support, then retry.';
   if (code === 'AUTOPILOT_PLAN_REQUIRED')
@@ -204,7 +206,7 @@ export class AutopilotController {
     }
   }
 
-  async toggle(id: string, enabled: boolean): Promise<void> {
+  async toggle(id: string, action: AutopilotAction): Promise<void> {
     if (this.#disposed || !this.#wanted.has(id) || this.#pending.has(id)) return;
     const version = this.#versions.get(id) ?? 0;
     const revision = this.#revisions.get(id) ?? 0;
@@ -218,8 +220,8 @@ export class AutopilotController {
       const goalPlan = this.#snapshots.get(id)?.goalPlan;
       const key = this.createKey();
       const result = await (goalPlan
-        ? this.relay.setAutopilot(id, enabled, key, goalPlan)
-        : this.relay.setAutopilot(id, enabled, key));
+        ? this.relay.setAutopilot(id, action, key, goalPlan)
+        : this.relay.setAutopilot(id, action, key));
       if (this.#current(id, version) && this.#revisions.get(id) === revision) {
         this.#applySnapshot(id, result.autopilot);
         this.#revisions.set(id, revision + 1);

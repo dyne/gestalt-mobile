@@ -306,7 +306,32 @@ async function install(
     route.fulfill({ contentType: 'application/json', body: '[]' }),
   );
   await page.routeWebSocket(/\/api\/sessions\/session-1\/events/, (socket) => onsocket?.(socket));
+  return session;
 }
+
+test('links the active goal from Sessions without enabling the scheduler', async ({ page }) => {
+  const session = await install(page, 'monitoring');
+  const goalPlan = 'a'.repeat(64);
+  Object.assign(session.autopilot, { goalPlan, goalStatus: 'conflict' });
+  const requests: unknown[] = [];
+  await page.route('**/api/sessions/session-1/autopilot', (route) => {
+    requests.push(route.request().postDataJSON());
+    Object.assign(session.autopilot, autopilot('disabled'), { goalStatus: 'active' });
+    return route.fulfill({ json: { autopilot: session.autopilot } });
+  });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sessions' }).click();
+  await page.getByRole('button', { name: 'Link active goal' }).click();
+  await expect(page.getByRole('dialog', { name: 'Link active goal?' })).toBeVisible();
+  expect(requests).toEqual([]);
+  await page.getByRole('button', { name: 'Link goal' }).click();
+  await expect(page.getByRole('button', { name: 'Plan goal: active' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(requests).toEqual([{ enabled: true, linkActiveGoal: true, goalPlan }]);
+});
 
 test('pins pending attention and restores its explanation in history after resolution', async ({
   page,

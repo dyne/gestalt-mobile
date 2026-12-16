@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 <script lang="ts">
   import AppControl from '../../components/AppControl.svelte';
   import { checkpointHandoffRecoveryMessage } from '../../../shared/contracts/autopilot-recovery.js';
-  import type { AutopilotSnapshot } from './contracts.js';
+  import type { AutopilotAction, AutopilotSnapshot } from './contracts.js';
 
   let {
     autopilot,
@@ -20,7 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     controlId?: string;
     compact?: boolean;
     pending?: boolean;
-    ontoggle?: (enabled: boolean) => void;
+    ontoggle?: (action: AutopilotAction) => void;
   } = $props();
 
   const names: Record<AutopilotSnapshot['state'], string> = {
@@ -86,6 +86,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   );
   let liveStatus = $derived(`Autopilot status: ${status}. ${help}`);
   const goal = $derived(autopilot?.goalStatus);
+  let linkDialog = $state<HTMLDialogElement | null>(null);
+  function toggle() {
+    if (pending) return;
+    if (goal === 'conflict') linkDialog?.showModal();
+    else ontoggle(!enabled);
+  }
   const driver = $derived(goal ? 'Plan goal' : 'Autopilot');
   let enabled = $derived(goal ? goal === 'active' : (autopilot?.enabled ?? false));
   let hasError = $derived(
@@ -114,14 +120,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       icon={pending || autopilot?.state === 'backoff' ? 'waiting' : 'autopilot'}
       pressed={enabled}
       accentPressed
-      label={`${driver}: ${pending ? 'Updating' : (goal ?? status)}`}
+      label={goal === 'conflict' && !pending
+        ? 'Link active goal'
+        : `${driver}: ${pending ? 'Updating' : (goal ?? status)}`}
       describedby={`${controlId}-help`}
       ariaDisabled={pending}
-      onclick={() => {
-        if (!pending) ontoggle(!enabled);
-      }}
+      onclick={toggle}
     >
-      {#if hasError || autopilot?.state === 'attentionRequired'}<span
+      {#if goal === 'conflict' || hasError || autopilot?.state === 'attentionRequired'}<span
           class="state-mark"
           aria-hidden="true">!</span
         >{:else if enabled}<span class="enabled-mark" aria-hidden="true"></span>{/if}
@@ -137,17 +143,21 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         pressed={enabled}
         describedby={`${controlId}-help`}
         ariaDisabled={pending}
-        onclick={() => {
-          if (!pending) ontoggle(!enabled);
-        }}
+        onclick={toggle}
       >
-        {pending ? 'Updating…' : enabled ? 'Pause' : 'Enable'}
+        {pending
+          ? 'Updating…'
+          : goal === 'conflict'
+            ? 'Link active goal'
+            : enabled
+              ? 'Pause'
+              : 'Enable'}
       </AppControl>
     </div>
   {/if}
   <p id={`${controlId}-help`} class:visually-hidden={compact}>
     {goal === 'conflict'
-      ? 'Another goal owns this thread. Review it in Codex.'
+      ? 'Link this control to the active Codex goal in this session.'
       : goal === 'unavailable'
         ? 'Open the supervisor session, check goal support, and retry.'
         : goal
@@ -156,7 +166,52 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   </p>
 </section>
 
+{#if goal === 'conflict'}
+  {#key controlId + autopilot?.goalPlan}
+    <dialog bind:this={linkDialog} aria-labelledby={`${controlId}-link-title`}>
+      <h2 id={`${controlId}-link-title`}>Link active goal?</h2>
+      <p>
+        This button will pause and resume the active Codex goal in this session. Its objective and
+        progress will stay unchanged. Mobile will turn off Autopilot for this plan.
+      </p>
+      <div class="dialog-actions">
+        <AppControl onclick={() => linkDialog?.close()}>Cancel</AppControl>
+        <AppControl
+          primary
+          disabled={pending}
+          onclick={() => {
+            linkDialog?.close();
+            ontoggle('link');
+          }}>Link goal</AppControl
+        >
+      </div>
+    </dialog>
+  {/key}
+{/if}
+
 <style>
+  dialog {
+    max-inline-size: min(26rem, calc(100% - 2rem));
+    box-sizing: border-box;
+    padding: 1.5rem;
+    background: var(--theme-surface);
+    color: var(--theme-text);
+    border: 1px solid var(--theme-border);
+    border-radius: var(--theme-radius);
+    white-space: normal;
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 55%);
+  }
+  dialog h2 {
+    margin-block-start: 0;
+  }
+  .dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
   .has-error :global(button[aria-pressed]) {
     color: var(--theme-error);
     border-color: var(--theme-error);

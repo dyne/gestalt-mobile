@@ -6,6 +6,7 @@
 
 import { resolvePolicyModel } from '../../../shared/model-class.js';
 import { ORG_PLAN_CAPABILITIES } from '../plans/org-plan-capabilities.js';
+import { matchesGoal } from '../../features/plans/application/org-plan-goal.js';
 import { WorkspaceSessionConflict } from '../../features/sessions/application/workspace-conflict.js';
 import type { RuntimeReleaseStore } from '../../features/sessions/application/runtime-release-store.js';
 import { readExecutorConfiguration } from './executor-configuration.js';
@@ -1813,7 +1814,6 @@ export class CodexSessionRuntime {
     }
   }
 
-  /** Best-effort metadata only: failures never affect plan or session execution. */
   async updatePlanGoal(
     sessionId: string,
     threadId: string,
@@ -1821,6 +1821,7 @@ export class CodexSessionRuntime {
     status: 'active' | 'paused',
     automatic: boolean,
     admitted: () => boolean,
+    link?: (objective: string) => void,
   ): Promise<string> {
     const resource = this.sessions.get(sessionId);
     if (!resource?.active || resource.threadId !== threadId)
@@ -1829,8 +1830,7 @@ export class CodexSessionRuntime {
     const result = asRecord(await rpc.request('thread/goal/get', { threadId }));
     if (!result || !('goal' in result)) throw new Error('GOAL_UNAVAILABLE');
     const goal = asRecord(result.goal);
-    if (result.goal !== null && (goal?.objective !== objective || goal.threadId !== threadId))
-      throw new Error('GOAL_CONFLICT');
+    if (result.goal !== null && goal?.threadId !== threadId) throw new Error('GOAL_CONFLICT');
     if (
       !resource.active ||
       resource !== this.sessions.get(sessionId) ||
@@ -1838,12 +1838,20 @@ export class CodexSessionRuntime {
       !admitted()
     )
       throw new Error('GOAL_WRITER_UNAVAILABLE');
+    if (link) {
+      if (goal?.status !== 'active' || typeof goal.objective !== 'string' || !goal.objective.trim())
+        throw new Error('GOAL_UNAVAILABLE');
+      link(goal.objective);
+      return 'active';
+    }
+    if (goal && !matchesGoal(objective, goal.objective)) throw new Error('GOAL_CONFLICT');
     if (
       goal &&
       ((automatic && status === 'active') || goal.status === status || goal.status === 'complete')
     )
       return String(goal.status);
     if (!goal && status === 'paused') return 'paused';
+    if (!goal && objective.startsWith('sha256:')) throw new Error('GOAL_CONFLICT');
     const response = asRecord(
       await rpc.request('thread/goal/set', {
         threadId,
@@ -1855,7 +1863,7 @@ export class CodexSessionRuntime {
     const saved = asRecord(response?.goal);
     if (
       saved?.threadId !== threadId ||
-      saved.objective !== objective ||
+      !matchesGoal(objective, saved.objective) ||
       typeof saved.status !== 'string'
     )
       throw new Error('GOAL_UNAVAILABLE');

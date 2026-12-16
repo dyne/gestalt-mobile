@@ -95,7 +95,7 @@ export type ExecutorBindingReconciliation = Readonly<{
 
 export type AutopilotDependencies = Readonly<{
   planGoalStatus?(sessionId: string): string | undefined;
-  changePlanGoal?(sessionId: string, enabled: boolean): Promise<void>;
+  changePlanGoal?(sessionId: string, enabled: boolean, linkActiveGoal: boolean): Promise<void>;
   supervisorOwnership?(sessionId: string): 'owned' | 'replaced' | 'transferring';
   modelPolicyStatus?(
     sessionId: string,
@@ -864,7 +864,12 @@ export class AutopilotCoordinator {
       updatedAt: now,
     });
   }
-  togglePlanGoal(sessionId: string, enabled: boolean, expectedPlan?: string) {
+  togglePlanGoal(
+    sessionId: string,
+    enabled: boolean,
+    expectedPlan?: string,
+    linkActiveGoal = false,
+  ) {
     if (
       expectedPlan !== undefined &&
       (expectedPlan !== this.deps.plan(sessionId)?.identity ||
@@ -873,7 +878,7 @@ export class AutopilotCoordinator {
       return Promise.resolve({ code: 'GOAL_SELECTION_CHANGED' });
     if (!this.deps.planGoalStatus?.(sessionId) || !this.deps.changePlanGoal) return null;
     if (!expectedPlan) return Promise.resolve({ code: 'GOAL_SELECTION_CHANGED' });
-    return this.deps.changePlanGoal(sessionId, enabled).then(
+    return this.deps.changePlanGoal(sessionId, enabled, linkActiveGoal).then(
       () => this.snapshot(sessionId),
       (error: unknown) => ({
         code:

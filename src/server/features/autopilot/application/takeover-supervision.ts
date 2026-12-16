@@ -63,6 +63,7 @@ type Context = Readonly<{
   plan: SupervisedPlan;
   identity: string;
   state: AutopilotSession | null;
+  usesGoal: boolean;
   admission: boolean;
   held: boolean;
   localExecutor: boolean;
@@ -235,8 +236,8 @@ export class SupervisionTakeover {
     const now = this.deps.now();
     const state: AutopilotSession = {
       ...(current.state ?? disabledAutopilot(sessionId, now)),
-      requestedEnabled: true,
-      state: 'monitoring',
+      requestedEnabled: !current.usesGoal,
+      state: current.usesGoal ? 'disabled' : 'monitoring',
       stopReason: null,
       blocking: undefined,
       planIdentity: current.identity,

@@ -123,7 +123,7 @@ import {
 import { SupervisionTakeover } from './features/autopilot/application/takeover-supervision.js';
 import { SqliteSupervisionTakeoverStore } from './platform/persistence/sqlite-supervision-takeover-store.js';
 import { SqliteOrgGoals } from './platform/persistence/sqlite-org-goals.js';
-import { PlanGoalSupervision } from './features/plans/application/org-plan-goal.js';
+import { matchesGoal, PlanGoalSupervision } from './features/plans/application/org-plan-goal.js';
 import { SqliteRuntimeReleaseStore } from './platform/persistence/sqlite-runtime-release-store.js';
 import { isOrgPlanTakeoverCall } from '../shared/contracts/org-plan-takeover.js';
 import { parseOrgPlanReplaceExecutorCall } from '../shared/contracts/org-plan-replace-executor.js';
@@ -622,7 +622,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         ? { threadId: session.threadId, path, identity }
         : null;
     },
-    admit: (id, selection, enabled) => {
+    admit: (id, selection, enabled, linking) => {
       const session = sessions.find(id);
       if (closing || !runtime || session?.threadId !== selection.threadId)
         throw new Error('GOAL_UNAVAILABLE');
@@ -637,15 +637,27 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         supervisedPlans.identity(id) !== selection.identity ||
         blockingInteractions(id).length ||
         (orgPlanLaunches.forSession(id)?.canonicalPath ?? selection.path) !== selection.path ||
-        autopilotStore.find(id)?.requestedEnabled
+        (!linking && autopilotStore.find(id)?.requestedEnabled)
       )
         throw new Error('GOAL_UNAVAILABLE');
       requireOrgExecutionAdmission(id);
     },
-    bind: (id, identity) => autopilot.bindGoalPlan(id, identity),
-    update: (id, selection, objective, status, automatic, admitted) =>
+    bind: (id, identity, linking) => {
+      autopilot.bindGoalPlan(id, identity);
+      // Older takeovers could leave the scheduler enabled alongside a goal binding.
+      if (linking && autopilotStore.find(id)?.requestedEnabled) autopilot.disable(id);
+    },
+    update: (id, selection, objective, status, automatic, admitted, link) =>
       withWorkspaceAdmission(id, () =>
-        runtime!.updatePlanGoal(id, selection.threadId, objective, status, automatic, admitted),
+        runtime!.updatePlanGoal(
+          id,
+          selection.threadId,
+          objective,
+          status,
+          automatic,
+          admitted,
+          link,
+        ),
       ),
     publish: (id) => {
       if (!closing)
@@ -656,7 +668,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   });
   const autopilot = new AutopilotCoordinator({
     planGoalStatus: goalStatus,
-    changePlanGoal: (id, enabled) => planGoals.change(id, enabled),
+    changePlanGoal: (id, enabled, link) => planGoals.change(id, enabled, link ? 'link' : 'manual'),
     supervisorOwnership,
     pendingProcessResult: (sessionId) => hostTests?.hasUnreadResult(sessionId) ?? false,
     processResultState: (sessionId, runId) => hostTests?.resultState(sessionId, runId) ?? 'missing',
@@ -1230,6 +1242,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         plan,
         identity,
         state: autopilotStore.find(id),
+        usesGoal: Boolean(goalStatus(id)),
         admission: autopilot.snapshot(id).executionAdmission?.allowed !== false,
         held: blockingInteractions(id).length > 0,
         localExecutor: activity
@@ -1490,7 +1503,8 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       }
     }
     if (update.kind === 'updated' && update.reason === 'supervision-start') {
-      if (goalStatus(sessionId)) void planGoals.change(sessionId, true, true).catch(() => {});
+      if (goalStatus(sessionId))
+        void planGoals.change(sessionId, true, 'automatic').catch(() => {});
       else autopilot.supervisionStarted(sessionId);
     }
     autopilot.planStatusChanged(sessionId);
@@ -1515,7 +1529,8 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               const status =
                 notification.method === 'thread/goal/cleared'
                   ? 'off'
-                  : params.goal?.objective === binding.objective &&
+                  : params.goal &&
+                      matchesGoal(binding.objective, params.goal.objective) &&
                       typeof params.goal.status === 'string'
                     ? params.goal.status
                     : 'conflict';

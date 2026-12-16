@@ -48,6 +48,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     type AutopilotClientState,
   } from './features/autopilot/autopilot-controller.js';
   import AutopilotControl from './features/autopilot/AutopilotControl.svelte';
+  import type { AutopilotAction } from './features/autopilot/contracts.js';
   import AutopilotSafetyStop from './features/autopilot/AutopilotSafetyStop.svelte';
   import { reconciliationRecoveryMessage } from '../shared/contracts/autopilot-recovery.js';
   import { createAttentionToastDedupe } from './features/autopilot/attention-toast-dedupe.js';
@@ -1337,9 +1338,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     }
   }
 
-  async function toggleAutopilot(id: string, enabled: boolean): Promise<void> {
+  async function toggleAutopilot(id: string, action: AutopilotAction): Promise<void> {
     if (sessionForgetting.isBusy(id)) return;
-    await autopilotController.toggle(id, enabled);
+    await autopilotController.toggle(id, action);
     if (id === sessionId) void refreshSessions().catch(() => {});
   }
   async function recoverAutopilot(id: string): Promise<void> {
