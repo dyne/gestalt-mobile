@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-// Maintained in gestalt-mobile/src/shared/plugin-skill-paths.ts. The manager
-// takes a checked snapshot so either application can build independently.
 export function pathKey(path: string) {
   // A browser can edit profiles on a host with a different operating system.
   return /^(?:[a-z]:\\|\\\\)/i.test(path) ? path.toLowerCase() : path;

@@ -5,11 +5,13 @@
  */
 
 import { z } from 'zod';
-import { resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
+import { lstat, readFile } from 'node:fs/promises';
 import type { SkillCatalog } from '../../features/skills/application/ports.js';
 import {
   availableSkillSchema,
   type SkillCatalogResult,
+  type AvailableSkill,
 } from '../../features/skills/model/skill-profile.js';
 import { SkillProfileError } from '../../features/skills/model/errors.js';
 import { launchCodexAppServer, type CodexProcess } from '../codex/codex-process-launcher.js';
@@ -60,6 +62,54 @@ const resultSchema = z.object({
   ),
 });
 
+const activationSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    conditional: z
+      .array(z.string().regex(/^gestalt:[a-z0-9]+(?:-[a-z0-9]+)*$/))
+      .refine((names) => new Set(names).size === names.length),
+  })
+  .strict();
+
+/** Read each installed plugin's own declaration once per discovery. Never trust workspace metadata. */
+export async function applyInstalledActivation(home: string, skills: AvailableSkill[]) {
+  const cache = join(home, 'plugins', 'cache');
+  const policies = new Map<string, Set<string>>();
+  for (const skill of skills) {
+    if (!skill.name.startsWith('gestalt:')) continue;
+    const parts = relative(cache, skill.path).split(sep);
+    const [market, plugin, version, directory, name, file] = parts;
+    if (
+      parts.length !== 6 ||
+      market === '..' ||
+      plugin !== 'gestalt' ||
+      !/^\d+\.\d+\.\d+$/.test(version) ||
+      directory !== 'skills' ||
+      skill.name !== 'gestalt:' + name ||
+      file !== 'SKILL.md'
+    )
+      continue;
+    const path = join(cache, market, plugin, version, 'skill-activation.json');
+    if (!policies.has(path)) {
+      const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return undefined;
+        throw error;
+      });
+      if (info && (!info.isFile() || info.size > 16384))
+        throw new Error('Invalid Gestalt activation file');
+      const policy = info
+        ? activationSchema.parse(JSON.parse(await readFile(path, 'utf8')))
+        : undefined;
+      policies.set(path, new Set(policy?.conditional));
+    }
+    if (policies.get(path)?.has(skill.name)) {
+      skill.conditional = true;
+      // Only a supported host adapter can enable a conditional skill.
+      skill.enabled = false;
+    }
+  }
+}
+
 /** Short-lived Codex app-server adapter: initialize, discover, and always terminate. */
 export class CodexSkillCatalog implements SkillCatalog {
   public constructor(
@@ -67,6 +117,7 @@ export class CodexSkillCatalog implements SkillCatalog {
     private readonly launch: Launch = launchCodexAppServer,
     private readonly timeoutMs = 5_000,
     private readonly retrieval?: Pick<CodexCapabilities, 'prepare' | 'verify'>,
+    private readonly codexHome?: string,
   ) {}
 
   async list(workspace: string): Promise<SkillCatalogResult> {
@@ -108,6 +159,7 @@ export class CodexSkillCatalog implements SkillCatalog {
             ? { ...stable.data, enabled: false }
             : stable.data;
         });
+      if (this.codexHome) await applyInstalledActivation(this.codexHome, skills);
       if (this.retrieval && skills.some((skill) => skill.name === 'gestalt:serena')) {
         const state = await this.retrieval.prepare({
           cwd: canonicalWorkspace,
