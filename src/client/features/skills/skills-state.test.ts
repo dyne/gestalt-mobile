@@ -66,6 +66,27 @@ describe('SkillsState', () => {
     expect(state.missingSkills).toEqual([]);
     expect(state.savePayload().skills).toMatchObject([{ path: path('2'), enabled: true }]);
   });
+  it('preserves pending edits when the plugin is upgraded during refresh', async () => {
+    const path = (v: number) => `/plugins/cache/catalog/plugin/${v}/skills/example/SKILL.md`;
+    let version = 1;
+    const state = new SkillsState(
+      client({
+        listAvailableSkills: async () => ({
+          ...available,
+          skills: [{ ...available.skills[0], path: path(version) }],
+        }),
+      }),
+    );
+    await state.load('w', 'default');
+    state.toggle(path(1), false);
+    version++;
+    await state.refresh();
+    expect(state.savePayload().skills).toMatchObject([{ path: path(2), enabled: false }]);
+    expect(state.dirty).toBe(true);
+    state.reset();
+    expect(state.skills[0].enabled).toBe(true);
+  });
+
   it('lists verified skills first while preserving discovery order within each group', async () => {
     const provenance = {
       kind: 'gestalt-verified' as const,

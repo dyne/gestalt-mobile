@@ -87,6 +87,18 @@ afterEach(async () => {
 });
 
 describe('ManagedSkillProvenance', () => {
+  it('refuses oversized content even when the receipt and file digests match', async () => {
+    const f = await fixture();
+    const content = 'x'.repeat(4 * 1024 * 1024 + 1);
+    await writeFile(f.reference, content);
+    f.manifest.skills[0].files[1].sha256 = hash(content);
+    const bytes = JSON.stringify(f.manifest);
+    await writeFile(join(f.root, 'manifest.json'), bytes);
+    f.receipt.manifestSha256 = hash(bytes);
+    await f.saveReceipt();
+    expect(await f.verifier.verify([f.entry])).toEqual(new Map());
+  });
+
   it('verifies canonical entries and discovery/home aliases without changing path identity', async () => {
     const f = await fixture();
     const alias = join(f.discovery, 'nuklear-gui/SKILL.md');

@@ -13,6 +13,8 @@ import { z } from 'zod';
 import type { SkillProvenanceVerifier } from '../../features/skills/application/ports.js';
 import type { SkillProvenance } from '../../features/skills/model/skill-profile.js';
 
+const maxFileBytes = 4 * 1024 * 1024;
+const maxPayloadBytes = 64 * 1024 * 1024;
 const repository = 'dyne/gestalt-skills';
 const source = 'https://github.com/dyne/gestalt-skills';
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -62,7 +64,9 @@ function sha256(bytes: Uint8Array): string {
 async function ordinaryBytes(path: string, limit: number): Promise<Buffer> {
   const stat = await lstat(path);
   if (!stat.isFile() || stat.size > limit) throw new Error('Invalid managed file.');
-  return readFile(path);
+  const bytes = await readFile(path);
+  if (bytes.length > limit) throw new Error('Invalid managed file.');
+  return bytes;
 }
 
 function json(bytes: Buffer): unknown {
@@ -132,6 +136,7 @@ export class ManagedSkillProvenance implements SkillProvenanceVerifier {
         receipt.packageFiles[0].path !== 'LICENSE'
       )
         return verified;
+      let remaining = maxPayloadBytes;
       const expected: string[] = [];
       const entries = new Set<string>();
       const names = manifest.skills.map((skill) => skill.name);
@@ -150,16 +155,16 @@ export class ManagedSkillProvenance implements SkillProvenanceVerifier {
         for (const file of skill.files) {
           const path = bundledPath(root, file.path);
           if (!inside(skillRoot, path) || (await realpath(path)) !== path) return verified;
-          if (sha256(await ordinaryBytes(path, 16 * 1024 * 1024)) !== file.sha256) return verified;
+          const bytes = await ordinaryBytes(path, Math.min(remaining, maxFileBytes));
+          remaining -= bytes.length;
+          if (sha256(bytes) !== file.sha256) return verified;
           expected.push(path);
         }
       }
       if (JSON.stringify(await inventory(join(root, 'skills'))) !== JSON.stringify(expected.sort()))
         return verified;
       const license = receipt.packageFiles[0];
-      if (
-        sha256(await ordinaryBytes(join(root, license.path), 16 * 1024 * 1024)) !== license.sha256
-      )
+      if (sha256(await ordinaryBytes(join(root, license.path), maxFileBytes)) !== license.sha256)
         return verified;
       // Resolve aliases only after validating the trusted installation. The
       // returned map retains each provider's existing path identity.

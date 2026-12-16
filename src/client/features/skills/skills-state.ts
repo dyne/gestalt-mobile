@@ -347,11 +347,6 @@ export class SkillsState {
   }
 
   private applyAvailable(available: RelaySkillList): void {
-    const explicitEdits = new Map(
-      this.skills
-        .filter((skill) => this.baseline.get(skill.path) !== skill.enabled)
-        .map((skill) => [skill.path, skill.enabled]),
-    );
     const missingByPath = new Map(this.missingSkills.map((skill) => [skill.path, skill.enabled]));
     const selected = this.profiles.find(
       (profile) => !('error' in profile) && profile.name === this.selectedProfileName,
@@ -378,6 +373,16 @@ export class SkillsState {
           Number(right.provenance?.kind === 'gestalt-verified') -
           Number(left.provenance?.kind === 'gestalt-verified'),
       );
+    // Reserve all exact paths before carrying edits and their reset values to new versions.
+    const previous = rebindPluginSkills(
+      optionalSkills,
+      this.skills.map(({ path, enabled }) => ({
+        path,
+        enabled,
+        baseline: this.baseline.get(path),
+      })),
+    );
+    const previousByPath = new Map(previous.map((skill) => [skill.path, skill]));
     const selectedSkills =
       selected && !('error' in selected)
         ? rebindPluginSkills(optionalSkills, selected.skills)
@@ -385,17 +390,19 @@ export class SkillsState {
     const selectedByPath = selectedSkills
       ? new Map(selectedSkills.map((skill) => [skill.path, skill.enabled]))
       : undefined;
-    this.skills = optionalSkills.map((skill) => ({
-      ...skill,
-      enabled:
-        explicitEdits.get(skill.path) ??
-        missingByPath.get(skill.path) ??
-        (this.removedMissingPaths.has(skill.path)
-          ? false
-          : selectedByPath
-            ? (selectedByPath.get(skill.path) ?? false)
-            : !this.emptyDraft && skill.effectiveEnabled),
-    }));
+    this.skills = optionalSkills.map((skill) => {
+      const prior = previousByPath.get(skill.path);
+      const enabled =
+        prior && prior.enabled !== prior.baseline
+          ? prior.enabled
+          : (missingByPath.get(skill.path) ??
+            (this.removedMissingPaths.has(skill.path)
+              ? false
+              : selectedByPath
+                ? (selectedByPath.get(skill.path) ?? false)
+                : !this.emptyDraft && skill.effectiveEnabled));
+      return { ...skill, enabled };
+    });
     const availablePaths = new Set(optionalSkills.map((skill) => skill.path));
     this.missingSkills = selectedSkills
       ? selectedSkills
@@ -411,7 +418,7 @@ export class SkillsState {
     this.baseline = new Map(
       optionalSkills.map((skill) => [
         skill.path,
-        this.baseline.get(skill.path) ??
+        previousByPath.get(skill.path)?.baseline ??
           (selectedByPath
             ? (selectedByPath.get(skill.path) ?? false)
             : !this.emptyDraft && skill.effectiveEnabled),
