@@ -64,7 +64,6 @@ import {
   consumeCheckpointBoundary,
   consumeObsoleteWait,
   consumeObservableWake,
-  consumeWaitDeadline,
   recordAutomaticContinuation,
   recoverSafetyPause,
   registerProactiveWait as registerProtocolWait,
@@ -83,6 +82,8 @@ import type {
   AutopilotTurnStarter,
   SupervisedExecutorController,
 } from './ports.js';
+
+import { WaitDeadlines, processWaitDecision } from './wait-deadlines.js';
 
 export type ExecutorBindingReconciliation = Readonly<{
   authorizesExecution: false;
@@ -136,7 +137,7 @@ export class AutopilotCoordinator {
   private readonly timers = new Map<string, () => void>();
   private readonly completionTimers = new Map<string, () => void>();
   private readonly executorTimers = new Map<string, () => void>();
-  private readonly waitTimers = new Map<string, () => void>();
+  private readonly waits: WaitDeadlines;
   private readonly publishedSnapshots = new Map<string, string>();
   private readonly planEventKeys = new Map<string, string>();
   private readonly activityEventKeys = new Map<string, string>();
@@ -147,7 +148,23 @@ export class AutopilotCoordinator {
   /** Serializes asynchronous watchdog and timer work per relay session. */
   private readonly operations = new Map<string, Promise<void>>();
   private readonly storeRecoveryAttempts = new Map<string, number>();
-  constructor(private readonly deps: AutopilotDependencies) {}
+  constructor(private readonly deps: AutopilotDependencies) {
+    this.waits = new WaitDeadlines({
+      now: () => deps.now(),
+      schedule: (callback, delay) => deps.schedule(callback, delay),
+      find: (id) => deps.store.find(id),
+      expire: (next, previous, event) => {
+        this.parkedSubscriptions.delete(next.sessionId);
+        this.persist(next, undefined, [
+          {
+            ...event,
+            payload: { ...this.wakeAttribution(previous), ...event.payload },
+          },
+        ]);
+        this.evaluate(next.sessionId);
+      },
+    });
+  }
 
   /** Observe ownership independently of execution permission. Never dispatches or clears attention. */
   reconcileExecutorBinding(sessionId: string): ExecutorBindingReconciliation {
@@ -501,7 +518,7 @@ export class AutopilotCoordinator {
           return;
         }
         if (state.supervision.waitLease.resumeAt)
-          this.armWaitDeadline(
+          this.waits.arm(
             sessionId,
             state.supervision.waitLease.id,
             state.supervision.waitLease.resumeAt,
@@ -551,7 +568,7 @@ export class AutopilotCoordinator {
   }
   dispose(sessionId: string): void {
     this.cancelTimer(sessionId);
-    this.cancelWaitTimer(sessionId);
+    this.waits.cancel(sessionId);
     this.planEventKeys.delete(sessionId);
     this.activityEventKeys.delete(sessionId);
     this.reconciling.delete(sessionId);
@@ -614,21 +631,12 @@ export class AutopilotCoordinator {
     const runState = report.runId
       ? this.deps.processResultState?.(sessionId, report.runId)
       : undefined;
+    const decision = processWaitDecision(report, runState, () =>
+      this.deps.pendingProcessResult?.(sessionId),
+    );
+    if (decision === 'reject') return false;
     if (
-      report.runId &&
-      (!runState ||
-        runState === 'missing' ||
-        !report.wakeConditions.some((condition) =>
-          ['processExited', 'processResultAvailable'].includes(condition),
-        ))
-    )
-      return false;
-    const processWakeSatisfied =
-      report.wakeConditions.some((condition) =>
-        ['processExited', 'processResultAvailable'].includes(condition),
-      ) && (report.runId ? runState === 'completed' : this.deps.pendingProcessResult?.(sessionId));
-    if (
-      processWakeSatisfied ||
+      decision === 'wake' ||
       this.executorWakeAlreadySatisfied(sessionId, state, report.wakeConditions)
     ) {
       // The requested edge is already visible. Fence every pending automatic
@@ -679,7 +687,7 @@ export class AutopilotCoordinator {
       },
       cancelled,
     );
-    this.armWaitDeadline(sessionId, report.leaseId, resumeAt);
+    this.waits.arm(sessionId, report.leaseId, resumeAt);
     return true;
   }
 
@@ -744,7 +752,7 @@ export class AutopilotCoordinator {
     if (!state?.requestedEnabled || !state.supervision) return false;
     const nextProtocol = consumeObservableWake(state.supervision, wake);
     if (nextProtocol === state.supervision) return false;
-    this.cancelWaitTimer(sessionId);
+    this.waits.cancel(sessionId);
     this.parkedSubscriptions.delete(sessionId);
     const now = this.deps.now();
     this.persist(
@@ -901,7 +909,7 @@ export class AutopilotCoordinator {
     const nextFingerprint = fingerprint(currentPlan.plan);
     const replacing = Boolean(prior.planIdentity && prior.planIdentity !== currentPlan.identity);
     if (replacing) {
-      this.cancelWaitTimer(sessionId);
+      this.waits.cancel(sessionId);
       this.parkedSubscriptions.delete(sessionId);
     }
     if (
@@ -1122,7 +1130,7 @@ export class AutopilotCoordinator {
     };
     this.persist(next, cancelled);
     this.cancelTimer(sessionId);
-    this.cancelWaitTimer(sessionId);
+    this.waits.cancel(sessionId);
     this.parkedSubscriptions.delete(sessionId);
     return this.snapshot(sessionId);
   }
@@ -1150,7 +1158,7 @@ export class AutopilotCoordinator {
       cancelled,
     );
     this.cancelTimer(sessionId);
-    this.cancelWaitTimer(sessionId);
+    this.waits.cancel(sessionId);
     this.parkedSubscriptions.delete(sessionId);
   }
   evaluate(sessionId: string): AutopilotSnapshot {
@@ -1414,7 +1422,7 @@ export class AutopilotCoordinator {
     }
     const cancelled = this.cancelScheduledControl(state, now);
     this.cancelTimer(sessionId);
-    this.cancelWaitTimer(sessionId);
+    this.waits.cancel(sessionId);
     const next: AutopilotSession = {
       ...(this.deps.store.find(sessionId) ?? state),
       state: 'safetyPaused',
@@ -1802,7 +1810,7 @@ export class AutopilotCoordinator {
     // Persistence and acknowledgement stay on the short checkpoint path. Any
     // pre-boundary lease is already obsolete, but continuation is deliberately
     // deferred until the matching root final closes the turn.
-    this.cancelWaitTimer(sessionId);
+    this.waits.cancel(sessionId);
     this.parkedSubscriptions.delete(sessionId);
     this.cancelTimer(sessionId);
     return 'recorded';
@@ -1998,7 +2006,7 @@ export class AutopilotCoordinator {
     const cancelled = replacing ? this.cancelScheduledControl(prior, now) : undefined;
     if (replacing) {
       this.cancelTimer(sessionId);
-      this.cancelWaitTimer(sessionId);
+      this.waits.cancel(sessionId);
       this.parkedSubscriptions.delete(sessionId);
     }
     const next: AutopilotSession = {
@@ -2150,7 +2158,7 @@ export class AutopilotCoordinator {
   }
   manualSend(sessionId: string): void {
     this.cancelTimer(sessionId);
-    this.cancelWaitTimer(sessionId);
+    this.waits.cancel(sessionId);
     this.parkedSubscriptions.delete(sessionId);
     const prior = this.deps.store.find(sessionId);
     if (prior?.providerRetry?.pending)
@@ -2573,73 +2581,6 @@ export class AutopilotCoordinator {
         },
         updatedAt: this.deps.now(),
       });
-  }
-
-  private cancelWaitTimer(sessionId: string): void {
-    this.waitTimers.get(sessionId)?.();
-    this.waitTimers.delete(sessionId);
-  }
-
-  private armWaitDeadline(sessionId: string, leaseId: string, resumeAt: string): void {
-    this.cancelWaitTimer(sessionId);
-    this.waitTimers.set(
-      sessionId,
-      this.deps.schedule(
-        () => {
-          this.waitTimers.delete(sessionId);
-          const state = this.deps.store.find(sessionId);
-          if (!state?.requestedEnabled || !state.supervision) return;
-          const lease = state.supervision.waitLease;
-          if (
-            state.supervision.outcome !== 'parked' ||
-            !lease ||
-            lease.id !== leaseId ||
-            lease.resumeAt !== resumeAt
-          )
-            return;
-          const protocol = consumeWaitDeadline(state.supervision, leaseId, this.deps.now());
-          if (protocol === state.supervision) {
-            this.armWaitDeadline(sessionId, leaseId, resumeAt);
-            return;
-          }
-          this.parkedSubscriptions.delete(sessionId);
-          const observedAt = this.deps.now();
-          this.persist(
-            {
-              ...state,
-              supervision: {
-                ...protocol,
-                wakeCause: {
-                  condition: 'deadline',
-                  leaseId,
-                  ...(lease.runId ? { runId: lease.runId } : {}),
-                },
-              },
-              updatedAt: observedAt,
-            },
-            undefined,
-            [
-              {
-                sessionId,
-                type: 'autopilot.wait-expired',
-                occurredAt: observedAt,
-                payload: {
-                  ...this.wakeAttribution(state),
-                  wakeReason: 'deadline',
-                  leaseId,
-                  ...(lease.runId ? { runId: lease.runId } : {}),
-                  reportId: state.supervision.lastReportId,
-                  resumeAt,
-                  observedAt,
-                },
-              },
-            ],
-          );
-          this.evaluate(sessionId);
-        },
-        Math.max(0, Date.parse(resumeAt) - Date.parse(this.deps.now())),
-      ),
-    );
   }
 
   private async enforceSupervisedLifecycle(
@@ -4096,7 +4037,7 @@ export class AutopilotCoordinator {
     const now = this.deps.now();
     const cancelled = this.cancelScheduledControl(prior, now);
     this.cancelTimer(sessionId);
-    this.cancelWaitTimer(sessionId);
+    this.waits.cancel(sessionId);
     this.parkedSubscriptions.delete(sessionId);
     const current = this.deps.store.find(sessionId) ?? prior;
     this.persist(
@@ -4514,7 +4455,7 @@ export class AutopilotCoordinator {
         // accepted work. Reinspection alone cannot resolve that uncertainty.
         // Give the root one diagnostic continuation through the normal gates
         // instead of mechanically retrying the same executor indefinitely.
-        this.cancelWaitTimer(sessionId);
+        this.waits.cancel(sessionId);
         this.parkedSubscriptions.delete(sessionId);
         this.evaluate(sessionId);
         if (this.timers.has(sessionId)) return;

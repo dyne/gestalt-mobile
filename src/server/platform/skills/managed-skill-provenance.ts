@@ -16,7 +16,7 @@ import type { SkillProvenance } from '../../features/skills/model/skill-profile.
 const repository = 'dyne/gestalt-skills';
 const source = 'https://github.com/dyne/gestalt-skills';
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const bundledFile = z.object({ path: z.string().min(1).max(512), sha256: digest }).strict();
+const bundledFile = z.object({ path: z.string().min(1).max(1024), sha256: digest }).strict();
 const collectionSkill = z
   .object({
     name: z
@@ -33,7 +33,11 @@ const manifestSchema = z
     repository: z.literal(repository),
     source: z.literal(source),
     version: z.string().regex(/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/),
-    skills: z.array(collectionSkill).min(1).max(256),
+    skills: z
+      .array(collectionSkill)
+      .min(1)
+      .max(256)
+      .refine((skills) => skills.reduce((total, skill) => total + skill.files.length, 0) <= 4096),
   })
   .strict();
 const receiptSchema = manifestSchema

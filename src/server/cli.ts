@@ -22,7 +22,10 @@ import {
   resetAuthorizationHostname,
 } from './platform/auth/sqlite-authorization-store.js';
 import { LauncherProfileCatalog } from './platform/catalog/launcher-profile-catalog.js';
-import { FilesystemSkillProfileStore } from './platform/skills/filesystem-skill-profile-store.js';
+import {
+  FilesystemSkillProfileStore,
+  profileHome,
+} from './platform/skills/filesystem-skill-profile-store.js';
 import { loadPwaIcon } from './platform/pwa/load-pwa-icon.js';
 import type { ComponentVersion } from '../shared/contracts/component-version.js';
 import {
@@ -428,7 +431,10 @@ export async function runCli(dependencies: CliDependencies = {}): Promise<number
       return 1;
     }
   }
-  const skillProfiles = new FilesystemSkillProfileStore(home);
+  const skillProfiles = new FilesystemSkillProfileStore(
+    home,
+    profileHome(dependencies.homeDirectory, dependencies.environment),
+  );
   if (invocation.command === 'list') return listSkillProfiles(skillProfiles, stdout, stderr);
 
   let config;

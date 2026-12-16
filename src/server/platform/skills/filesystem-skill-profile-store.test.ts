@@ -34,6 +34,38 @@ const profile = () =>
   });
 
 describe('FilesystemSkillProfileStore', () => {
+  it('keeps global profiles in the configured Gestalt home without merging defaults', async () => {
+    const home = await sandbox();
+    const custom = await sandbox();
+    const defaults = new FilesystemSkillProfileStore(home);
+    const selected = new FilesystemSkillProfileStore(home, custom);
+    await defaults.replaceGlobalProfile(profile());
+    expect(await selected.listGlobalProfileNames()).toEqual([]);
+    await selected.replaceGlobalProfile(createSkillProfile({ name: 'custom', skills: [] }));
+    expect(selected.globalProfilePath('custom')).toBe(join(custom, 'skill-profiles', 'custom.yml'));
+    expect(await selected.readGlobalProfile('custom')).toMatchObject({ name: 'custom' });
+    expect(await selected.readGlobalProfile('work')).toBeUndefined();
+    expect(await selected.deleteGlobalProfile('custom')).toBe(true);
+    expect(await defaults.listGlobalProfileNames()).toEqual(['work']);
+  });
+
+  it('refuses oversized YAML on both write and read', async () => {
+    const home = await sandbox();
+    const store = new FilesystemSkillProfileStore(home);
+    await store.replaceGlobalProfile(profile());
+    const huge = createSkillProfile({
+      name: 'work',
+      skills: [{ name: 'α'.repeat(33000), path: '/skill', enabled: true }],
+    });
+    await expect(store.replaceGlobalProfile(huge)).rejects.toThrow(/64 KiB/);
+    expect(await store.readGlobalProfile('work')).toEqual(profile());
+    await writeFile(
+      store.globalProfilePath('work'),
+      'version: 1\nname: work\nskills: []\n#' + 'x'.repeat(65536),
+    );
+    await expect(store.readGlobalProfile('work')).rejects.toThrow(/64 KiB/);
+  });
+
   it('returns missing global profiles, creates their private directory, and lists names deterministically', async () => {
     const home = await sandbox();
     const store = new FilesystemSkillProfileStore(home);
