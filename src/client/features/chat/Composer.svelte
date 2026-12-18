@@ -27,6 +27,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     retryable?: boolean;
     models?: string[];
     impeccable?: boolean;
+    planGoal?: boolean;
     onchange(value: string): void;
     onrevealprompt?(): void;
     onmodelselect?(model: string): void;
@@ -49,6 +50,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     retryable = false,
     models = [],
     impeccable = false,
+    planGoal = false,
     onchange,
     onrevealprompt = () => {},
     onmodelselect = () => {},
@@ -137,7 +139,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let selectedCommandIndex = $state(0);
   let dismissedCommandQuery = $state<string | null>(null);
   let actionMenuOpen = $state(false);
-  let commandMatches = $derived(matchingCommands(message, impeccable));
+  let commandMatches = $derived(matchingCommands(message, impeccable, planGoal));
   let currentCommandQuery = $derived(commandQuery(message));
   let commandMenuOpen = $derived(
     currentCommandQuery !== null &&

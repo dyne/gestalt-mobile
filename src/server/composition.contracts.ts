@@ -8254,7 +8254,7 @@ describe('production composition', () => {
             payload: { enabled: true, goalPlan: plan, linkActiveGoal: true },
           });
         expect((await link('a'.repeat(64))).statusCode).toBe(409);
-        let nativeGoal = { threadId, objective: 'independent goal', status: 'paused' };
+        let nativeGoal = { threadId, objective: 'independent goal', status: 'complete' };
         handle.respond = (method, params) => {
           if (method === 'thread/goal/get') return { goal: nativeGoal };
           if (method === 'thread/goal/set') {
@@ -8263,7 +8263,7 @@ describe('production composition', () => {
           }
         };
         expect((await link()).statusCode).toBe(409);
-        nativeGoal.status = 'active';
+        nativeGoal.status = 'blocked';
         nativeGoal.threadId = 'different-thread';
         expect((await link()).statusCode).toBe(409);
         nativeGoal.threadId = threadId;
@@ -8272,10 +8272,32 @@ describe('production composition', () => {
           const store = new SqliteAutopilotStore(db);
           store.save({ ...store.find(id)!, requestedEnabled: true, state: 'monitoring' });
         });
-        expect((await link()).json()).toMatchObject({
-          autopilot: { enabled: false, goalStatus: 'active' },
-        });
-        expect(fixture.requests('thread/goal/set')).toHaveLength(2);
+        for (const status of ['blocked', 'paused', 'active']) {
+          nativeGoal.status = status;
+          expect((await link()).json()).toMatchObject({
+            autopilot: { enabled: false, goalStatus: status },
+          });
+          expect(nativeGoal.status).toBe(status);
+          if (status !== 'active') {
+            const resumed = await app.inject({
+              method: 'PUT',
+              url,
+              payload: { enabled: true, goalPlan },
+            });
+            expect(resumed.json().autopilot.goalStatus).toBe('active');
+            expect(fixture.requests('thread/goal/set').at(-1)?.params).toEqual({
+              threadId,
+              status: 'active',
+              origin: 'user',
+            });
+            nativeGoal.objective += ' changed';
+            handle.notify?.({
+              method: 'thread/goal/updated',
+              params: { threadId, goal: nativeGoal },
+            });
+          }
+        }
+        expect(fixture.requests('thread/goal/set')).toHaveLength(4);
         for (const enabled of [false, true]) {
           const result = await app.inject({ method: 'PUT', url, payload: { enabled, goalPlan } });
           expect(result.json()).toMatchObject({
@@ -8284,9 +8306,9 @@ describe('production composition', () => {
           expect(fixture.requests('thread/goal/set').at(-1)?.params).not.toHaveProperty(
             'objective',
           );
-          expect(nativeGoal.objective).toBe('independent goal');
+          expect(nativeGoal.objective).toBe('independent goal changed changed');
         }
-        expect(fixture.requests('thread/goal/set')).toHaveLength(4);
+        expect(fixture.requests('thread/goal/set')).toHaveLength(6);
         handle.notify?.({ method: 'thread/goal/updated', params: { threadId, goal: nativeGoal } });
         expect((await app.inject(`/api/sessions/${id}`)).json().autopilot.goalStatus).toBe(
           'active',
@@ -8296,7 +8318,7 @@ describe('production composition', () => {
           (await app.inject({ method: 'PUT', url, payload: { enabled: true, goalPlan } }))
             .statusCode,
         ).toBe(409);
-        expect(fixture.requests('thread/goal/set')).toHaveLength(4);
+        expect(fixture.requests('thread/goal/set')).toHaveLength(6);
         expect(fixture.requests('turn/start')).toHaveLength(1);
       } finally {
         await app.close();

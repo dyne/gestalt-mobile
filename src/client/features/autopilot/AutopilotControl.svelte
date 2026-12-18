@@ -87,9 +87,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let liveStatus = $derived(`Autopilot status: ${status}. ${help}`);
   const goal = $derived(autopilot?.goalStatus);
   let linkDialog = $state<HTMLDialogElement | null>(null);
+  export function confirmGoalLink() {
+    if (!pending && goal === 'conflict') linkDialog?.showModal();
+  }
   function toggle() {
     if (pending) return;
-    if (goal === 'conflict') linkDialog?.showModal();
+    if (goal === 'conflict') confirmGoalLink();
     else ontoggle(!enabled);
   }
   const driver = $derived(goal ? 'Plan goal' : 'Autopilot');
@@ -121,7 +124,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       pressed={enabled}
       accentPressed
       label={goal === 'conflict' && !pending
-        ? 'Link active goal'
+        ? 'Link existing goal'
         : `${driver}: ${pending ? 'Updating' : (goal ?? status)}`}
       describedby={`${controlId}-help`}
       ariaDisabled={pending}
@@ -148,7 +151,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         {pending
           ? 'Updating…'
           : goal === 'conflict'
-            ? 'Link active goal'
+            ? 'Link existing goal'
             : enabled
               ? 'Pause'
               : 'Enable'}
@@ -157,7 +160,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   {/if}
   <p id={`${controlId}-help`} class:visually-hidden={compact}>
     {goal === 'conflict'
-      ? 'Link this control to the active Codex goal in this session.'
+      ? 'Link this control to the existing Codex goal in this session.'
       : goal === 'unavailable'
         ? 'Open the supervisor session, check goal support, and retry.'
         : goal
@@ -169,10 +172,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 {#if goal === 'conflict'}
   {#key controlId + autopilot?.goalPlan}
     <dialog bind:this={linkDialog} aria-labelledby={`${controlId}-link-title`}>
-      <h2 id={`${controlId}-link-title`}>Link active goal?</h2>
+      <h2 id={`${controlId}-link-title`}>Link existing goal?</h2>
       <p>
-        This button will pause and resume the active Codex goal in this session. Its objective and
-        progress will stay unchanged. Mobile will turn off Autopilot for this plan.
+        Mobile will control the Codex goal in this session and turn off Autopilot for this plan.
+        Linking keeps the objective, progress and current status. For a paused or blocked goal,
+        resolve any blockers and use /goal resume when ready.
       </p>
       <div class="dialog-actions">
         <AppControl onclick={() => linkDialog?.close()}>Cancel</AppControl>

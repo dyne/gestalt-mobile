@@ -68,6 +68,17 @@ function planRevision(plan: SupervisedPlan): string {
     .digest('hex');
 }
 
+const goalGuidance = new Map([
+  ['active', 'Follow the Org Plan review and checkpoint workflow. Codex owns goal continuation.'],
+  ['complete', 'The native goal is complete.'],
+  [
+    'conflict',
+    'Another goal owns this thread. Ask the user to confirm /goal link in Mobile if it belongs to this plan. Do not create a replacement goal.',
+  ],
+  ['blocked', 'Resolve outstanding blockers. The user can then use /goal resume in Mobile.'],
+  ['paused', 'Wait for the user to resume the goal with /goal resume in Mobile.'],
+]);
+
 export function nativeGoalControl(status: string) {
   return {
     driver: 'codexGoal' as const,
@@ -75,12 +86,7 @@ export function nativeGoalControl(status: string) {
     state: status,
     enabled: status === 'active',
     autopilotEnabled: false,
-    next:
-      status === 'active'
-        ? 'Follow the Org Plan review and checkpoint workflow. Codex owns goal continuation.'
-        : status === 'complete'
-          ? 'The native goal is complete.'
-          : 'Check the native goal status before continuing.',
+    next: goalGuidance.get(status) ?? 'Check the native goal status before continuing.',
   };
 }
 

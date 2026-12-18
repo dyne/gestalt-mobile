@@ -23,13 +23,14 @@ export function orgPlanGoal(path: string): string {
 }
 
 type Selection = { threadId: string; path: string; identity: string };
+type LinkableStatus = 'active' | 'paused' | 'blocked';
 type Binding = { threadId: string; path: string; objective: string; status: string };
 type Ports = {
   store: {
     binding(id: string): Binding | undefined;
     reserve(id: string, threadId: string, path: string, objective: string): boolean;
     status(id: string, status: string): void;
-    link(id: string, key: string): void;
+    link(id: string, key: string, status: LinkableStatus): void;
   };
   selection(id: string): Selection | null;
   admit(id: string, selection: Selection, enabled: boolean, linking: boolean): void;
@@ -41,7 +42,7 @@ type Ports = {
     status: 'active' | 'paused',
     automatic: boolean,
     admitted: () => boolean,
-    link?: (objective: string) => void,
+    link?: (objective: string, status: LinkableStatus) => void,
   ): Promise<string>;
   publish(id: string): void;
 };
@@ -90,10 +91,10 @@ export class PlanGoalSupervision {
             return true;
           },
           linking
-            ? (activeObjective) => {
+            ? (existingObjective, currentStatus) => {
                 if (store.binding(id)?.status !== 'conflict') throw new Error('GOAL_UNAVAILABLE');
                 this.ports.bind(id, selection.identity, true);
-                store.link(id, linkedGoalKey(activeObjective));
+                store.link(id, linkedGoalKey(existingObjective), currentStatus);
               }
             : undefined,
         );
