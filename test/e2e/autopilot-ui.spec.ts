@@ -322,8 +322,8 @@ test('links the active goal from Sessions without enabling the scheduler', async
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Sessions' }).click();
-  await page.getByRole('button', { name: 'Link active goal' }).click();
-  await expect(page.getByRole('dialog', { name: 'Link active goal?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Link existing goal' }).click();
+  await expect(page.getByRole('dialog', { name: 'Link existing goal?' })).toBeVisible();
   expect(requests).toEqual([]);
   await page.getByRole('button', { name: 'Link goal' }).click();
   await expect(page.getByRole('button', { name: 'Plan goal: active' })).toHaveAttribute(
@@ -331,6 +331,47 @@ test('links the active goal from Sessions without enabling the scheduler', async
     'true',
   );
   expect(requests).toEqual([{ enabled: true, linkActiveGoal: true, goalPlan }]);
+});
+
+test('links a blocked goal in Chat and waits for an explicit resume', async ({ page }) => {
+  const session = await install(page, 'disabled');
+  const goalPlan = 'b'.repeat(64);
+  Object.assign(session.autopilot, { goalPlan, goalStatus: 'conflict' });
+  const requests: unknown[] = [];
+  await page.route('**/api/sessions/session-1/autopilot', (route) => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    const goalStatus = body.linkActiveGoal ? 'blocked' : body.enabled ? 'active' : 'paused';
+    Object.assign(session.autopilot, { goalStatus });
+    return route.fulfill({ json: { autopilot: session.autopilot } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Chat' }).click();
+  const prompt = page.getByRole('textbox', { name: 'Prompt' });
+  const command = async (value: string) => {
+    await prompt.fill(value);
+    await prompt.press('Control+Enter');
+    await expect(prompt).toHaveValue('');
+  };
+  await prompt.fill('/goal abort');
+  await prompt.press('Control+Enter');
+  await expect(prompt).toHaveValue('/goal abort');
+  await expect(page.getByText(/Unknown goal command/).first()).toBeVisible();
+  await command('/goal link');
+  await expect(page.getByRole('dialog', { name: 'Link existing goal?' })).toBeVisible();
+  expect(requests).toEqual([]);
+  await page.getByRole('button', { name: 'Link goal' }).click();
+  await expect(page.getByRole('button', { name: 'Plan goal: blocked' })).toBeVisible();
+  await command('/goal status');
+  expect(requests).toEqual([{ enabled: true, linkActiveGoal: true, goalPlan }]);
+  await command('/goal resume');
+  await expect(page.getByRole('button', { name: 'Plan goal: active' })).toBeVisible();
+  await command('/goal pause');
+  await expect(page.getByRole('button', { name: 'Plan goal: paused' })).toBeVisible();
+  expect(requests.slice(1)).toEqual([
+    { enabled: true, goalPlan },
+    { enabled: false, goalPlan },
+  ]);
 });
 
 test('pins pending attention and restores its explanation in history after resolution', async ({

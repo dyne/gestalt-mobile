@@ -28,12 +28,12 @@ export class SqliteOrgGoals {
         .run(id, threadId, path, objective).changes === 1
     );
   }
-  link(id: string, key: string): void {
+  link(id: string, key: string, status: 'active' | 'paused' | 'blocked'): void {
     const result = this.db
       .prepare(
-        "UPDATE org_goal_sessions SET objective=?, status='active' WHERE session_id=? AND status='conflict'",
+        "UPDATE org_goal_sessions SET objective=?, status=? WHERE session_id=? AND status='conflict'",
       )
-      .run(key, id);
+      .run(key, status, id);
     if (!result.changes) throw new Error('GOAL_UNAVAILABLE');
   }
   status(id: string, status: string): void {

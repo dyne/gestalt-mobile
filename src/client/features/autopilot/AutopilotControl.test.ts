@@ -28,7 +28,7 @@ describe('AutopilotControl', () => {
       compact: true,
       ontoggle,
     });
-    const button = screen.getByRole('button', { name: 'Link active goal' });
+    const button = screen.getByRole('button', { name: 'Link existing goal' });
     const dialog = document.querySelector('dialog')!;
     dialog.showModal = () => dialog.setAttribute('open', '');
     dialog.close = () => dialog.removeAttribute('open');

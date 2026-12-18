@@ -34,11 +34,17 @@ function commands(impeccable: boolean): readonly ChatCommand[] {
   return impeccable ? [...CHAT_COMMANDS, impeccableCommand] : CHAT_COMMANDS;
 }
 
-export function matchingCommands(message: string, impeccable = false): ChatCommand[] {
+export function matchingCommands(
+  message: string,
+  impeccable = false,
+  planGoal = false,
+): ChatCommand[] {
   const query = commandQuery(message);
-  return query === null
-    ? []
-    : commands(impeccable).filter((command) => command.name.startsWith(query));
+  if (query === null) return [];
+  const available = [...commands(impeccable)];
+  if (planGoal)
+    available.push({ name: 'goal', description: 'Plan goal status, link, resume or pause' });
+  return available.filter((command) => command.name.startsWith(query));
 }
 
 export function argumentPickerFor(

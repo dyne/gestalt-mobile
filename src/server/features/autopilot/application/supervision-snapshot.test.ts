@@ -4,7 +4,11 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { expect, it } from 'vitest';
-import { compactSupervisionSnapshot, SupervisionSnapshots } from './supervision-snapshot.js';
+import {
+  compactSupervisionSnapshot,
+  nativeGoalControl,
+  SupervisionSnapshots,
+} from './supervision-snapshot.js';
 import { autopilotSnapshot, disabledAutopilot } from '../domain/autopilot-session.js';
 import { createAgentActivitySnapshot } from '../../agent-activity/model.js';
 import type { SupervisedPlan } from '../../plans/domain/supervised-plan.js';
@@ -20,6 +24,18 @@ const input = () => ({
   binding: null,
   modelPolicy: null,
   launch: null,
+});
+
+it.each([
+  ['conflict', '/goal link'],
+  ['blocked', '/goal resume'],
+  ['paused', '/goal resume'],
+])('reports the recovery command for a %s goal without enabling a scheduler', (status, command) => {
+  expect(nativeGoalControl(status)).toMatchObject({
+    enabled: false,
+    autopilotEnabled: false,
+    next: expect.stringContaining(command),
+  });
 });
 
 it.each(['active', 'paused'])('reports the native %s goal to the supervisor', (status) => {

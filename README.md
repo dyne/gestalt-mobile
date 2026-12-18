@@ -30,11 +30,17 @@ controls show the goal status and let you pause or resume it. You can also
 start a goal for an attached plan using the same control. Existing supervised
 runs keep their driver. A Codex app-server with thread goal support is required.
 
-If another goal is active on the same thread, tap the plan goal button marked
-**!** in Chat or Sessions. Choose **Link goal** to control that goal from
-Mobile. Linking keeps the existing objective and progress and turns off the
-Mobile Autopilot scheduler for this plan. Cancel leaves both controls unchanged.
-If the goal is paused, resume it in Codex before linking.
+If another goal exists on the same thread, tap the plan goal button marked
+**!** in Chat or Sessions, or send `/goal link` in Mobile Chat. Confirm **Link goal**
+only if that goal belongs to this plan. Linking preserves the objective, progress
+and active, paused or blocked status. It turns off the Mobile Autopilot scheduler
+for this plan. Cancel leaves both controls unchanged.
+
+Use `/goal` or `/goal status` to check the plan goal. Resolve any blockers before
+using `/goal resume`. During a conflict, resume opens the link dialog first.
+Send resume again after linking a paused or blocked goal. Use `/goal pause`
+to stop automatic continuation. These commands run locally in Mobile and do
+not delete goals or interrupt a running turn.
 
 ## Prerequisites
 

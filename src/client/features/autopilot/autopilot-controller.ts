@@ -48,7 +48,7 @@ const toggleErrorMessage = (error: unknown): string => {
   if (code === 'GOAL_SELECTION_CHANGED')
     return 'The selected plan or supervision mode changed. Refresh and retry.';
   if (code === 'GOAL_CONFLICT')
-    return 'Another goal owns this thread. Use the plan goal button to link the active Codex goal.';
+    return 'Another goal owns this thread. Use /goal link to connect the existing Codex goal.';
   if (code === 'GOAL_UNAVAILABLE')
     return 'Check the plan and the supervisor’s Codex goal support, then retry.';
   if (code === 'AUTOPILOT_PLAN_REQUIRED')

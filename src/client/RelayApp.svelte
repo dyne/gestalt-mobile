@@ -264,6 +264,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let selectedSessionForgetting = $derived(sessionId ? forgettingStates.get(sessionId) : undefined);
   let activitySnapshots = $state.raw<ReadonlyMap<string, AgentActivitySnapshot>>(new Map());
   let efficiencySnapshots = $state.raw<ReadonlyMap<string, ToolEfficiencySnapshot>>(new Map());
+  let chatGoalControl = $state<{ confirmGoalLink(): void }>();
   let autopilotState = $state.raw<AutopilotClientState>({
     snapshots: new Map(),
     attention: new Map(),
@@ -1525,6 +1526,42 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     }
   }
 
+  function runGoalCommand(id: string, action: string) {
+    const snapshot = autopilotState.snapshots.get(id);
+    const status = snapshot?.goalStatus;
+    if (!status || !snapshot.goalPlan || !chatGoalControl) {
+      toastQueue.enqueue({
+        kind: 'warning',
+        message: 'Select a Codex session with an attached plan goal.',
+      });
+      return;
+    }
+    if (autopilotState.pending.has(id)) {
+      toastQueue.enqueue({ kind: 'info', message: 'A plan goal update is in progress.' });
+      return;
+    }
+    if (!['status', 'link', 'resume', 'pause'].includes(action)) {
+      toastQueue.enqueue({
+        kind: 'warning',
+        message: 'Unknown goal command. Use /goal status, /goal link, /goal resume or /goal pause.',
+      });
+      return;
+    }
+    updateDraft('');
+    if (status === 'conflict' && (action === 'link' || action === 'resume')) {
+      chatGoalControl.confirmGoalLink();
+    } else if (action === 'resume' && (status === 'blocked' || status === 'paused')) {
+      void toggleAutopilot(id, true);
+    } else if (action === 'pause' && status === 'active') {
+      void toggleAutopilot(id, false);
+    } else {
+      toastQueue.enqueue({
+        kind: 'info',
+        message: `Plan goal: ${status}. Use /goal link for a conflict, /goal resume for a paused or blocked goal, or /goal pause for an active goal.`,
+      });
+    }
+  }
+
   async function submitDraft(kind: 'send' | 'queue' | 'interrupt-send'): Promise<void> {
     if (
       !sessionId ||
@@ -1533,6 +1570,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       !chatController.canSubmit(kind)
     )
       return;
+    const goal = message.trim().match(/^\/goal(?:\s+([\s\S]*))?$/i);
+    if (goal) {
+      runGoalCommand(sessionId, goal[1]?.toLowerCase() ?? 'status');
+      return;
+    }
     const command = impeccableEnabled ? parseImpeccableCommand(message) : null;
     if (command && !command.action) {
       if (message.trim().toLowerCase() !== '/impeccable')
@@ -2599,6 +2641,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                     sessions.find((session) => session.id === sessionId)?.provider ?? 'codex'
                   ]}
                   impeccable={impeccableEnabled}
+                  planGoal={Boolean(autopilotState.snapshots.get(sessionId)?.goalPlan)}
                   onchange={updateDraft}
                   onrevealprompt={revealChatPrompt}
                   onmodelselect={(model) => void selectSessionModel(model)}
@@ -2621,6 +2664,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                     {/if}
                     {#if (selectedSession?.provider ?? 'codex') === 'codex'}
                       <AutopilotControl
+                        bind:this={chatGoalControl}
                         compact
                         autopilot={autopilotState.snapshots.get(sessionId) ?? null}
                         controlId={`chat-autopilot-${sessionId}`}

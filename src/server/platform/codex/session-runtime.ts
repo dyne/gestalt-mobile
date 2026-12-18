@@ -1821,7 +1821,7 @@ export class CodexSessionRuntime {
     status: 'active' | 'paused',
     automatic: boolean,
     admitted: () => boolean,
-    link?: (objective: string) => void,
+    link?: (objective: string, status: 'active' | 'paused' | 'blocked') => void,
   ): Promise<string> {
     const resource = this.sessions.get(sessionId);
     if (!resource?.active || resource.threadId !== threadId)
@@ -1839,10 +1839,14 @@ export class CodexSessionRuntime {
     )
       throw new Error('GOAL_WRITER_UNAVAILABLE');
     if (link) {
-      if (goal?.status !== 'active' || typeof goal.objective !== 'string' || !goal.objective.trim())
+      if (
+        (goal?.status !== 'active' && goal?.status !== 'paused' && goal?.status !== 'blocked') ||
+        typeof goal.objective !== 'string' ||
+        !goal.objective.trim()
+      )
         throw new Error('GOAL_UNAVAILABLE');
-      link(goal.objective);
-      return 'active';
+      link(goal.objective, goal.status);
+      return goal.status;
     }
     if (goal && !matchesGoal(objective, goal.objective)) throw new Error('GOAL_CONFLICT');
     if (
