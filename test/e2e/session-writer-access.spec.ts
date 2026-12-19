@@ -47,6 +47,45 @@ test('keeps a failed prompt copyable and reports an unavailable workspace as a w
   await expect(warning).toHaveCount(0);
 });
 
+test('the send button submits the edited draft after recovering a failed operation', async ({
+  page,
+}) => {
+  await mockAuthenticatedStatus(page);
+  const fixture = new ChatRelayFixture(page);
+  await fixture.install([
+    {
+      id: 'draft-session',
+      state: 'ready',
+      threadId: 'draft-thread',
+      workspaceId: 'workspace-1',
+      workspacePath: '/workspace',
+      profile: 'default',
+      activeTurnId: null,
+    },
+  ]);
+  fixture.lockWriter('draft-session');
+  await page.goto('/');
+  const chat = page.getByRole('button', { name: 'Chat' });
+  const prompt = page.getByRole('textbox', { name: 'Prompt' });
+  await chat.click();
+  await prompt.fill('original draft');
+  await page.getByRole('button', { name: 'Send prompt' }).click();
+  await expect(page.getByRole('button', { name: 'Retry send' })).toBeVisible();
+  fixture.releaseWriter('draft-session');
+  await page.reload();
+  await chat.click();
+  await expect(prompt).toHaveValue('original draft');
+  await expect(page.getByRole('button', { name: 'Retry send' })).toBeVisible();
+  await prompt.fill('replacement draft');
+  const turn = fixture.deferTurn('draft-session');
+  turn.resolve({ kind: 'fulfill', status: 200, body: { activeTurnId: 'turn-1' } });
+  await page.getByRole('button', { name: /^(Send prompt|Retry send)$/ }).click();
+  await expect.poll(() => fixture.commands.length).toBe(2);
+  expect(fixture.commands[1]?.body).toEqual({ text: 'replacement draft' });
+  expect(fixture.commands[1]?.idempotencyKey).not.toBe(fixture.commands[0]?.idempotencyKey);
+  await expect(prompt).toHaveValue('');
+});
+
 for (const viewport of [
   { name: 'mobile-100', width: 320, height: 568, fontScale: 100 },
   { name: 'tablet-200', width: 768, height: 1024, fontScale: 200 },

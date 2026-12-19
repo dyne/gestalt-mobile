@@ -28,6 +28,7 @@ let submittedOperationId: string | null = null;
 let submittedSessionId: string | null = null;
 let submittedKind: 'send' | 'queue' | 'interrupt-send' | null = null;
 let rejectAcceptedDraftConsume = false;
+const canSubmit = vi.fn<(kind: string) => boolean>(() => true);
 const controllerCalls = vi.hoisted(() => ({ send: 0, queue: 0, interruptAndSend: 0 }));
 type CachedDraft = {
   text: string;
@@ -129,7 +130,7 @@ vi.mock('./features/chat/chat-controller.js', () => ({
       fakeController?.emit(id, view);
     };
     refresh = vi.fn();
-    canSubmit = vi.fn(() => true);
+    canSubmit = canSubmit;
     dispose = vi.fn();
     send = vi.fn((_text: string, operationId: string) => {
       controllerCalls.send += 1;
@@ -846,6 +847,7 @@ describe('RelayApp chat controller composition', () => {
     submittedSessionId = null;
     submittedKind = null;
     rejectAcceptedDraftConsume = false;
+    canSubmit.mockReset();
     controllerCalls.send = 0;
     controllerCalls.queue = 0;
     controllerCalls.interruptAndSend = 0;
@@ -932,6 +934,64 @@ describe('RelayApp chat controller composition', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Retry send' }));
     expect(controllerCalls.send).toBe(2);
     expect(submittedOperationId).toBe(operationId);
+  });
+  it('sends a new draft instead of retrying a stale queue operation after reload', async () => {
+    cachedDrafts.set('a', {
+      text: 'edited draft',
+      revision: 8,
+      pending: [{ operationId: 'old-queue', text: 'queued draft', revision: 7, kind: 'queue' }],
+    });
+    const prompt = await renderChat();
+    await vi.waitFor(() => expect(prompt.value).toBe('edited draft'));
+    await fireEvent.click(screen.getByRole('button', { name: /^(Send prompt|Retry send)$/ }));
+    expect(controllerCalls.queue).toBe(0);
+    expect(controllerCalls.send).toBe(1);
+    expect(submittedOperationId).not.toBe('old-queue');
+  });
+  it('explains an unavailable queue retry and lets an edit start a new send', async () => {
+    cachedDrafts.set('a', {
+      text: 'queued draft',
+      revision: 7,
+      pending: [{ operationId: 'old-queue', text: 'queued draft', revision: 7, kind: 'queue' }],
+    });
+    canSubmit.mockImplementation((kind) => kind === 'send');
+    const prompt = await renderChat();
+    await fireEvent.click(screen.getByRole('button', { name: 'Retry send' }));
+    expect(await screen.findByText(/The turn has changed/)).toBeTruthy();
+    expect(controllerCalls.queue).toBe(0);
+    expect(controllerCalls.send).toBe(0);
+    await fireEvent.input(prompt, { target: { value: 'edited draft' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Send prompt' }));
+    expect(controllerCalls.send).toBe(1);
+    expect(submittedOperationId).not.toBe('old-queue');
+  });
+  it('retries only the displayed revision with Ctrl+Enter when several operations are pending', async () => {
+    cachedDrafts.set('a', {
+      text: 'current draft',
+      revision: 8,
+      pending: [
+        { operationId: 'old', text: 'old draft', revision: 7, kind: 'send' },
+        { operationId: 'current', text: 'current draft', revision: 8, kind: 'send' },
+      ],
+    });
+    const prompt = await renderChat();
+    await vi.waitFor(() => expect(prompt.value).toBe('current draft'));
+    await fireEvent.keyDown(prompt, { key: 'Enter', ctrlKey: true });
+    expect(controllerCalls.send).toBe(1);
+    expect(submittedOperationId).toBe('current');
+  });
+  it('does not attach a late send failure to a newer edit', async () => {
+    const prompt = await renderChat();
+    await fireEvent.input(prompt, { target: { value: 'first draft' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Send prompt' }));
+    const first = submittedOperationId!;
+    await fireEvent.input(prompt, { target: { value: 'next draft' } });
+    fakeController?.failSend(new Error('offline'), first);
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('button', { name: 'Retry send' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Send prompt' }));
+    expect(controllerCalls.send).toBe(2);
+    expect(submittedOperationId).not.toBe(first);
   });
   it('restores a pending draft and accepts it from authoritative history without another relay call', async () => {
     cachedDrafts.set('a', {
