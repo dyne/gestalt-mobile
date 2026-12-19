@@ -455,7 +455,12 @@ export function createRelayClient(fetcher: typeof fetch = fetch) {
       get<RelaySession>(`/api/sessions/${encodeURIComponent(sessionId)}`, signal),
     refreshActivity: (sessionId: string) =>
       request<void>(`/api/sessions/${encodeURIComponent(sessionId)}/activity/refresh`, {}),
-    setAutopilot: (sessionId: string, action: AutopilotAction, key?: string, goalPlan?: string) =>
+    setAutopilot: (
+      sessionId: string,
+      action: Exclude<AutopilotAction, 'linkAndResume'>,
+      key?: string,
+      goalPlan?: string,
+    ) =>
       put<{ autopilot: AutopilotSnapshot }>(
         `/api/sessions/${encodeURIComponent(sessionId)}/autopilot`,
         {

@@ -635,7 +635,14 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         session.lastOrgPlan.path !== selection.path ||
         !supervisedPlans.findCurrent(id) ||
         supervisedPlans.identity(id) !== selection.identity ||
-        blockingInteractions(id).length ||
+        // Linking only records the existing goal. Keep every attention request
+        // in force, including on the separate request to resume execution.
+        blockingInteractions(id).some(
+          (interaction) =>
+            !linking ||
+            interaction.kind !== 'orgPlanAttention' ||
+            autopilotStore.find(id)?.requestedEnabled,
+        ) ||
         (orgPlanLaunches.forSession(id)?.canonicalPath ?? selection.path) !== selection.path ||
         (!linking && autopilotStore.find(id)?.requestedEnabled)
       )
@@ -1876,7 +1883,12 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               executorModelEvidence.read(sessionId),
               executorLaunchValidation.read(sessionId),
             ]);
-            const snapshot = autopilot.snapshot(sessionId);
+            const current = autopilot.snapshot(sessionId);
+            // Report the selected driver even before the plan has been signaled.
+            const snapshot =
+              !current.goalStatus && goalStatus(sessionId) === 'off'
+                ? { ...current, goalStatus: 'off' }
+                : current;
             const executorReplacement = autopilot.executorReplacement(sessionId, snapshot);
             const args = parseOrgPlanHealthArguments(toolCall?.arguments)!;
             const healthReport =
@@ -1974,7 +1986,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                     ...result,
                     instruction: result.boundaryFinalRequired
                       ? 'The previous root has a persisted checkpoint awaiting its mandatory report. Emit that boundary final now and end this root turn without launching an executor. The following root turn will receive the authorized executor identity through the normal checkpoint continuation.'
-                      : 'Mobile already stopped and retired the previous supervisors. This takeover is authorized by the user instruction. Do not follow up or interrupt old-root agent IDs. Consult this root’s native roster: resume the returned task name if present, otherwise launch it exactly once. ' +
+                      : 'Mobile confirmed ownership for this session. This takeover is authorized by the user instruction. Do not follow up or interrupt old-root agent IDs. Consult this root’s native roster: resume the returned task name if present, otherwise launch it exactly once. ' +
                         autopilotExecutorLaunchPrompt(
                           result.identity,
                           supervisedPlans.find(sessionId),

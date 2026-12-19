@@ -32,7 +32,7 @@ type Relay = {
   getSession(id: string): Promise<AuthoritativeSession>;
   setAutopilot(
     id: string,
-    action: AutopilotAction,
+    action: Exclude<AutopilotAction, 'linkAndResume'>,
     key?: string,
     goalPlan?: string,
   ): Promise<{ autopilot: unknown }>;
@@ -209,7 +209,7 @@ export class AutopilotController {
   async toggle(id: string, action: AutopilotAction): Promise<void> {
     if (this.#disposed || !this.#wanted.has(id) || this.#pending.has(id)) return;
     const version = this.#versions.get(id) ?? 0;
-    const revision = this.#revisions.get(id) ?? 0;
+    let revision = this.#revisions.get(id) ?? 0;
     this.#requestRevisions.set(id, (this.#requestRevisions.get(id) ?? 0) + 1);
     this.#mutationEpochs.set(id, (this.#mutationEpochs.get(id) ?? 0) + 1);
     this.#pending.add(id);
@@ -219,9 +219,33 @@ export class AutopilotController {
     try {
       const goalPlan = this.#snapshots.get(id)?.goalPlan;
       const key = this.createKey();
-      const result = await (goalPlan
-        ? this.relay.setAutopilot(id, action, key, goalPlan)
-        : this.relay.setAutopilot(id, action, key));
+      const request = action === 'linkAndResume' ? 'link' : action;
+      let result = await (goalPlan
+        ? this.relay.setAutopilot(id, request, key, goalPlan)
+        : this.relay.setAutopilot(id, request, key));
+      // Only a successful link for this same selection can authorize the second
+      // request. The relay rechecks the objective and admission before resuming.
+      if (
+        action === 'linkAndResume' &&
+        goalPlan &&
+        this.#current(id, version) &&
+        isAutopilotSnapshot(result.autopilot) &&
+        result.autopilot.goalPlan === goalPlan &&
+        (result.autopilot.goalStatus === 'paused' || result.autopilot.goalStatus === 'blocked') &&
+        result.autopilot.state !== 'attentionRequired' &&
+        !this.#attention.has(id)
+      ) {
+        const latest = this.#snapshots.get(id);
+        if (
+          latest?.goalPlan === goalPlan &&
+          latest.state !== 'attentionRequired' &&
+          (latest.goalStatus === 'conflict' || latest.goalStatus === result.autopilot.goalStatus)
+        ) {
+          this.#applySnapshot(id, result.autopilot);
+          revision = this.#revisions.get(id) ?? revision;
+          result = await this.relay.setAutopilot(id, true, this.createKey(), goalPlan);
+        }
+      }
       if (this.#current(id, version) && this.#revisions.get(id) === revision) {
         this.#applySnapshot(id, result.autopilot);
         this.#revisions.set(id, revision + 1);
@@ -229,7 +253,11 @@ export class AutopilotController {
         // The mutation response is an authoritative statement that the user
         // explicitly disabled the coordinator. Do not retain a stale alert
         // while waiting for its later journal resolution event.
-        if (isAutopilotSnapshot(result.autopilot) && !result.autopilot.enabled) {
+        if (
+          isAutopilotSnapshot(result.autopilot) &&
+          !result.autopilot.enabled &&
+          !result.autopilot.goalPlan
+        ) {
           this.#attention.delete(id);
         }
       }

@@ -11,7 +11,7 @@ import {
   type ProviderFailure,
 } from '../../../shared/contracts/provider-failure.js';
 
-export type AutopilotAction = boolean | 'link';
+export type AutopilotAction = boolean | 'link' | 'linkAndResume';
 
 export type AutopilotState =
   'disabled' | 'monitoring' | 'backoff' | 'attentionRequired' | 'completed' | 'safetyPaused';

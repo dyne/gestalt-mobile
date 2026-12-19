@@ -33,6 +33,7 @@ export type TakeoverRecoveryState = Pick<
 export type TakeoverRecovery = Readonly<{
   epoch: number | null;
   verified: boolean;
+  firstGoalOwner?: boolean;
   sessionIds: readonly string[];
   states: readonly TakeoverRecoveryState[];
 }>;
@@ -172,7 +173,19 @@ export class SupervisionTakeover {
       sessionId,
       ...previous.map((p) => p.session.id),
     ]);
-    if (!recovery.verified) return { accepted: false, code: 'PREVIOUS_WRITER_STATUS_UNKNOWN' };
+    const firstGoalOwner =
+      recovery.firstGoalOwner &&
+      before.usesGoal &&
+      before.state?.planIdentity === before.identity &&
+      before.state.state === 'disabled' &&
+      // The separate scheduler starts with manualDisabled even for an active goal.
+      (before.state.stopReason === null || before.state.stopReason === 'manualDisabled') &&
+      !before.state.executor &&
+      !before.state.checkpoints &&
+      !before.state.requestedEnabled &&
+      !before.state.blocking;
+    if (!recovery.verified && !firstGoalOwner)
+      return { accepted: false, code: 'PREVIOUS_WRITER_STATUS_UNKNOWN' };
     const fingerprint = planFingerprint(before.plan);
     const generation = before.state?.generation ?? 0;
     boundary('ownershipReservation');

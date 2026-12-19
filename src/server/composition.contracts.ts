@@ -8158,7 +8158,7 @@ describe('production composition', () => {
       }
     });
 
-    async function activeGoalFixture() {
+    async function activeGoalFixture(checkBeforeSignal = false) {
       const fixture = await orgPlanActivationFixture();
       const app = await fixture.open();
       try {
@@ -8175,6 +8175,25 @@ describe('production composition', () => {
         expect(launched.kind).toBe('started');
         const id = launched.session.id;
         const handle = fixture.handles.find((h) => h.calls.includes('turn/start'))!;
+        if (checkBeforeSignal) {
+          const current = (await app.inject(`/api/sessions/${id}`)).json();
+          const response = (await handle.request!({
+            id: 689,
+            method: 'item/tool/call',
+            params: {
+              threadId: current.threadId,
+              turnId: launched.bootstrap.turnId,
+              tool: 'gestalt_org_plan_health',
+              arguments: { view: 'compact' },
+            },
+          })) as { contentItems: Array<{ text: string }> };
+          expect(JSON.parse(response.contentItems[0]!.text).snapshot.control).toMatchObject({
+            driver: 'codexGoal',
+            enabled: false,
+            next: expect.stringContaining('supervision-start'),
+          });
+          expect(fixture.requests('thread/goal/set')).toHaveLength(0);
+        }
         let goal: { objective: string; threadId: string; status: string } | null = null;
         handle.respond = (method, params) => {
           if (method === 'thread/goal/get') return { goal };
@@ -8258,6 +8277,72 @@ describe('production composition', () => {
         }
       },
     );
+
+    it('links a blocked goal without clearing attention or resuming before the answer', async () => {
+      const { fixture, app, id, handle, session, url, goalPlan } = await activeGoalFixture();
+      try {
+        const goal = { threadId: session.threadId, objective: 'Imported work', status: 'blocked' };
+        handle.respond = (method, params) => {
+          if (method === 'thread/goal/set') Object.assign(goal, params);
+          if (method === 'thread/goal/get' || method === 'thread/goal/set') return { goal };
+        };
+        const toggle = (link = false) =>
+          app.inject({
+            method: 'PUT',
+            url,
+            payload: { enabled: true, goalPlan, ...(link ? { linkActiveGoal: true } : {}) },
+          });
+        expect((await toggle()).json()).toEqual({ code: 'GOAL_CONFLICT' });
+        await handle.request!(attentionCall(692));
+        expect((await toggle(true)).json()).toMatchObject({
+          autopilot: { state: 'attentionRequired', enabled: false, goalStatus: 'blocked' },
+        });
+        expect((await toggle()).statusCode).toBe(409);
+        expect(fixture.requests('thread/goal/set')).toHaveLength(1);
+        expect((await app.inject(`/api/sessions/${id}`)).json().pendingInteractions).toContainEqual(
+          expect.objectContaining({ requestId: '692' }),
+        );
+        const answer = await app.inject({
+          method: 'POST',
+          url: `/api/sessions/${id}/attention/692/resolve`,
+          payload: { action: 'resume', operationKey: 'answer-after-link' },
+        });
+        expect(answer.statusCode).toBe(202);
+        await vi.waitFor(() => expect(goal.status).toBe('active'));
+        expect(fixture.requests('thread/goal/set').at(-1)?.params).not.toHaveProperty('objective');
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('claims an imported goal plan with no previous local supervisor exactly once', async () => {
+      const { app, handle, session, launched, fixture } = await activeGoalFixture(true);
+      try {
+        expect(fixture.requests('thread/goal/set')).toHaveLength(1);
+        const claim = async (id: number) => {
+          const result = (await handle.request!({
+            id,
+            method: 'item/tool/call',
+            params: {
+              threadId: session.threadId,
+              turnId: launched.bootstrap.turnId,
+              tool: 'gestalt_org_plan_takeover',
+              arguments: { version: 1, reason: 'userDirectedTakeover' },
+            },
+          })) as { contentItems: Array<{ text: string }> };
+          return JSON.parse(result.contentItems[0]!.text);
+        };
+        const identity = { canonicalTaskName: 'l1', taskName: 'l1', generation: 1 };
+        expect(await claim(693)).toMatchObject({
+          accepted: true,
+          identity,
+          previousSessionIds: [],
+        });
+        expect(await claim(694)).toMatchObject({ accepted: true, alreadyOwner: true, identity });
+      } finally {
+        await app.close();
+      }
+    });
 
     it('repairs previously answered goal attention on Retry', async () => {
       const { fixture, app, id, url, goalPlan } = await activeGoalFixture();

@@ -174,20 +174,34 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <dialog bind:this={linkDialog} aria-labelledby={`${controlId}-link-title`}>
       <h2 id={`${controlId}-link-title`}>Link existing goal?</h2>
       <p>
-        Mobile will control the Codex goal in this session and turn off Autopilot for this plan.
-        Linking keeps the objective, progress and current status. For a paused or blocked goal,
-        resolve any blockers and use /goal resume when ready.
+        Confirm that this session’s goal belongs to the selected plan. Mobile will keep its
+        objective and progress and turn off the separate Autopilot scheduler.
+        {#if autopilot?.state === 'attentionRequired'}
+          Link the goal first. Then review the attention request and choose Resume when ready.
+        {:else}
+          Link goal keeps the current status. Link and resume also starts a paused or blocked goal.
+        {/if}
       </p>
       <div class="dialog-actions">
         <AppControl onclick={() => linkDialog?.close()}>Cancel</AppControl>
         <AppControl
-          primary
+          primary={autopilot?.state === 'attentionRequired'}
           disabled={pending}
           onclick={() => {
             linkDialog?.close();
             ontoggle('link');
           }}>Link goal</AppControl
         >
+        {#if autopilot?.state !== 'attentionRequired'}
+          <AppControl
+            primary
+            disabled={pending}
+            onclick={() => {
+              linkDialog?.close();
+              ontoggle('linkAndResume');
+            }}>Link and resume</AppControl
+          >
+        {/if}
       </div>
     </dialog>
   {/key}

@@ -164,6 +164,34 @@ function fixture(usesGoal = false) {
 }
 
 describe('user-directed supervision takeover', () => {
+  it.each(['missing writer', 'another attachment', 'paused goal', 'unbound thread'])(
+    'does not treat a goal with %s as a first supervisor',
+    async (condition) => {
+      const f = fixture(true);
+      f.sessions.remove('old');
+      const plan = JSON.stringify({ attached: true, path: '/w/import.org' });
+      f.db.prepare('UPDATE relay_sessions SET last_org_plan_json=? WHERE id=?').run(plan, 'new');
+      f.db
+        .prepare('INSERT INTO org_goal_sessions VALUES (?,?,?,?,?)')
+        .run(
+          'new',
+          condition === 'unbound thread' ? 'different' : 'new-root',
+          '/w/import.org',
+          'goal',
+          condition === 'paused goal' ? 'paused' : 'active',
+        );
+      if (condition === 'missing writer') f.owners.claim('plan', 'lost');
+      if (condition === 'another attachment')
+        f.db
+          .prepare('UPDATE relay_sessions SET last_org_plan_json=? WHERE id=?')
+          .run(plan, 'other');
+      expect(await f.takeover.takeOver('new', 'new-root', 'new-turn')).toEqual({
+        accepted: false,
+        code: 'PREVIOUS_WRITER_STATUS_UNKNOWN',
+      });
+      expect(f.stop).not.toHaveBeenCalled();
+    },
+  );
   it('keeps the scheduler off during native goal takeover', async () => {
     const f = fixture(true);
     expect(await f.takeover.takeOver('new', 'new-root', 'new-turn')).toMatchObject({

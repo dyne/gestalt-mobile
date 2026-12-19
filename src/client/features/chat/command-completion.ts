@@ -20,6 +20,7 @@ export const CHAT_COMMANDS: readonly ChatCommand[] = [
 ];
 
 export function commandQuery(message: string): string | null {
+  if (/^\/goal(?:\s+[a-z]*)?$/i.test(message)) return message.slice(1).toLowerCase();
   const match = message.match(/^\/([^\s]*)$/);
   return match ? match[1].toLowerCase() : null;
 }
@@ -41,6 +42,15 @@ export function matchingCommands(
 ): ChatCommand[] {
   const query = commandQuery(message);
   if (query === null) return [];
+  if (planGoal && /^goal(?:\s|$)/.test(query)) {
+    const prefix = query.slice(4).trimStart();
+    return [
+      { name: 'goal status', description: 'Check the plan goal' },
+      { name: 'goal link', description: 'Connect an existing goal' },
+      { name: 'goal resume', description: 'Start or resume this plan' },
+      { name: 'goal pause', description: 'Pause automatic continuation' },
+    ].filter((item) => item.name.slice(5).startsWith(prefix));
+  }
   const available = [...commands(impeccable)];
   if (planGoal)
     available.push({ name: 'goal', description: 'Plan goal status, link, resume or pause' });
