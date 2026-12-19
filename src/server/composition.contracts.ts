@@ -8158,7 +8158,7 @@ describe('production composition', () => {
       }
     });
 
-    it('uses the experimental thread goal for Execute and preserves a manual pause on repeated publication', async () => {
+    async function activeGoalFixture() {
       const fixture = await orgPlanActivationFixture();
       const app = await fixture.open();
       try {
@@ -8207,6 +8207,92 @@ describe('production composition', () => {
         expect(session).toMatchObject({
           autopilot: { enabled: false, goalStatus: 'active' },
         });
+        return { fixture, app, id, handle, launched, signal, session, url, goalPlan };
+      } catch (error) {
+        await app.close();
+        throw error;
+      }
+    }
+
+    it.each(['resume', 'disableAutopilot'] as const)(
+      'clears answered goal attention on %s without starting a second scheduler',
+      async (action) => {
+        const { fixture, app, id, handle, url, goalPlan } = await activeGoalFixture();
+        try {
+          const read = async () => (await app.inject(`/api/sessions/${id}`)).json();
+          await expect(handle.request!(attentionCall(691, 'permissionRequired'))).resolves.toEqual(
+            toOrgPlanAttentionAcknowledgement(),
+          );
+          await vi.waitFor(async () =>
+            expect((await read()).autopilot).toMatchObject({
+              state: 'attentionRequired',
+              goalStatus: 'paused',
+            }),
+          );
+          const retry = await app.inject({
+            method: 'PUT',
+            url,
+            payload: { enabled: true, goalPlan },
+          });
+          expect(retry.statusCode).toBe(409);
+          expect((await read()).sessionStatus.reason).toBe('needsYou');
+          const result = await app.inject({
+            method: 'POST',
+            url: `/api/sessions/${id}/attention/691/resolve`,
+            payload: { operationKey: 'answer-goal', action },
+          });
+          expect(result.statusCode).toBe(202);
+          await vi.waitFor(async () => {
+            const current = await read();
+            expect(current.autopilot).toMatchObject({
+              goalStatus: action === 'resume' ? 'active' : 'paused',
+              enabled: false,
+              state: 'disabled',
+            });
+            expect(current.autopilot).not.toHaveProperty('blocking');
+            expect(current.sessionStatus.reason).not.toBe('needsYou');
+          });
+          expect(fixture.requests('turn/start')).toHaveLength(1);
+        } finally {
+          await app.close();
+        }
+      },
+    );
+
+    it('repairs previously answered goal attention on Retry', async () => {
+      const { fixture, app, id, url, goalPlan } = await activeGoalFixture();
+      try {
+        fixture.database((db) => {
+          const store = new SqliteAutopilotStore(db);
+          store.save({
+            ...store.find(id)!,
+            state: 'attentionRequired',
+            stopReason: 'attentionRequired',
+            blocking: { reason: 'permissionRequired', resumeCondition: 'permissionGranted' },
+          });
+        });
+        const retry = await app.inject({
+          method: 'PUT',
+          url,
+          payload: { enabled: true, goalPlan },
+        });
+        expect(retry.json().autopilot).toMatchObject({
+          state: 'disabled',
+          enabled: false,
+          goalStatus: 'active',
+        });
+        const state = fixture.database((db) => new SqliteAutopilotStore(db).find(id));
+        expect(state?.blocking).toBeUndefined();
+        expect(state?.stopReason).not.toBe('attentionRequired');
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('uses the experimental thread goal for Execute and preserves a manual pause on repeated publication', async () => {
+      const { fixture, app, id, handle, launched, signal, session, url, goalPlan } =
+        await activeGoalFixture();
+      try {
         expect(
           (await app.inject({ method: 'PUT', url, payload: { enabled: false, goalPlan } })).json(),
         ).toMatchObject({ autopilot: { enabled: false, goalStatus: 'paused' } });

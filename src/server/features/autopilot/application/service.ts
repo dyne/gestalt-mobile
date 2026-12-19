@@ -864,6 +864,29 @@ export class AutopilotCoordinator {
       updatedAt: now,
     });
   }
+  /** Codex owns continuation here. Retire only the answered interaction, never enable a second driver. */
+  clearResolvedGoalAttention(sessionId: string): boolean {
+    const prior = this.deps.store.find(sessionId);
+    if (
+      prior?.state !== 'attentionRequired' ||
+      prior.stopReason !== 'attentionRequired' ||
+      !prior.blocking ||
+      prior.requestedEnabled ||
+      !this.deps.planGoalStatus?.(sessionId) ||
+      prior.planIdentity !== this.deps.plan(sessionId)?.identity ||
+      this.deps.attention?.(sessionId)
+    )
+      return false;
+    this.persist({
+      ...prior,
+      state: 'disabled',
+      stopReason: null,
+      blocking: undefined,
+      generation: prior.generation + 1,
+      updatedAt: this.deps.now(),
+    });
+    return true;
+  }
   togglePlanGoal(
     sessionId: string,
     enabled: boolean,
