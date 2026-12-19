@@ -63,6 +63,36 @@ describe('GET /api/sessions', () => {
     ]);
     await app.close();
   });
+  it.each([
+    ['working', 'idle', 'rootTurn'],
+    ['idle', 'working', 'agent'],
+    ['working', 'working', 'rootTurn'],
+  ] as const)(
+    'reports live Goal activity over retained attention with root %s and child %s',
+    async (root, child, reason) => {
+      const app = fastify();
+      registerListSessions(app, {
+        list: () => [{ id: 'session-1', state: 'ready' }] as never,
+        plan: () => ({ allDone: false }) as never,
+        autopilot: () =>
+          ({ state: 'attentionRequired', enabled: false, goalStatus: 'active' }) as never,
+        activity: () =>
+          ({
+            sessionId: 'session-1',
+            root: { state: root },
+            subagents: [{ id: 'child', state: child }],
+            confidence: 'fresh',
+          }) as never,
+      });
+      try {
+        expect((await app.inject('/api/sessions')).json()).toMatchObject([
+          { sessionStatus: { state: 'working', reason } },
+        ]);
+      } finally {
+        await app.close();
+      }
+    },
+  );
   it('reports an incomplete plan without healthy continuation as idle and degraded', async () => {
     const app = fastify();
     registerListSessions(app, {

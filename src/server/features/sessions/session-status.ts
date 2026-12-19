@@ -56,35 +56,36 @@ export function deriveSessionStatus(input: Input): SessionStatus {
     observedAt: input.observedAt,
     nextExpectedAction,
   });
-  if (input.pendingAttention || input.autopilot?.state === 'attentionRequired')
-    return base('idle', 'needsYou', 'Respond to the pending request.');
+  const fresh = input.activity?.confidence === 'fresh' ? input.activity : null;
+  const rootWorking = fresh?.root.state === 'working';
+  const childWorking = fresh?.subagents.some((agent) => agent.state === 'working');
+  // A turn can stay open while waiting for input. Only observed work establishes
+  // concurrent activity when an interaction is actually pending.
+  if (input.pendingAttention)
+    return base(
+      rootWorking || childWorking ? 'working' : 'idle',
+      'needsYou',
+      'Respond to the pending request.',
+    );
   if (input.session.state === 'stopped' && input.activity?.root.reason === 'processExited')
     return base('idle', 'processExited', 'Open the session from Saved sessions to continue.');
-  const activeProcess = input.activity?.subagents.some((agent) =>
+
+  // A retained coordinator stop can outlive the request while a native Goal runs.
+  if (input.session.activeTurnId || rootWorking)
+    return base('working', 'rootTurn', 'Wait for the active turn to settle.');
+  if (childWorking) return base('working', 'agent', 'Wait for the active agent to settle.');
+  if (input.autopilot?.state === 'attentionRequired')
+    return base('idle', 'needsYou', 'Respond to the pending request.');
+  if (fresh?.subagents.some((agent) => agent.state === 'awaitingAgent'))
+    return base('working', 'agent', 'Wait for the active agent to settle.');
+  const activeProcess = fresh?.subagents.some((agent) =>
     agent.ownedProcesses?.some(
       (process) => process.state === 'running' || process.state === 'detached-active',
     ),
   );
-  const rootWorking =
-    Boolean(input.session.activeTurnId) ||
-    (input.activity?.confidence === 'fresh' && input.activity.root.state === 'working');
-  const observedChildWorking = input.activity?.subagents.some(
-    (agent) => agent.state === 'working' || agent.state === 'awaitingAgent',
-  );
-  // A completed plan is authoritative.  Old child/process rows are historical
-  // unless their activity observation is fresh; an active root turn remains
-  // direct session evidence regardless of roster freshness.
-  const childWorking = input.activity?.confidence === 'fresh' ? observedChildWorking : false;
-  const currentProcess = input.activity?.confidence === 'fresh' ? activeProcess : false;
-  if (input.plan?.executionComplete || input.plan?.allDone) {
-    if (rootWorking) return base('working', 'rootTurn', 'Wait for the active turn to settle.');
-    if (childWorking) return base('working', 'agent', 'Wait for the active agent to settle.');
-    if (currentProcess) return base('working', 'process', 'Wait for the owned process result.');
+  if (activeProcess) return base('working', 'process', 'Wait for the owned process result.');
+  if (input.plan?.executionComplete || input.plan?.allDone)
     return base('idle', 'complete', 'No further plan action is required.');
-  }
-  if (rootWorking) return base('working', 'rootTurn', 'Wait for the supervisor turn to settle.');
-  if (childWorking) return base('working', 'agent', 'Wait for the active agent to settle.');
-  if (currentProcess) return base('working', 'process', 'Wait for the owned process result.');
   if (input.plan && input.autopilot?.health?.healthy)
     return base('working', 'autopilot', input.autopilot.health.nextExpectedAction);
   if (input.plan)

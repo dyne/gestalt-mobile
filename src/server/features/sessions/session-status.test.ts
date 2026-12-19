@@ -20,6 +20,42 @@ const base = {
 describe('deriveSessionStatus', () => {
   it.each([
     [{ ...base, pendingAttention: true }, 'idle', 'needsYou'],
+    [
+      {
+        ...base,
+        pendingAttention: true,
+        activity: {
+          confidence: 'fresh',
+          root: { state: 'awaitingHuman' },
+          subagents: [{ state: 'working' }],
+        },
+      },
+      'working',
+      'needsYou',
+    ],
+    [
+      {
+        ...base,
+        session: { state: 'turnActive', activeTurnId: 'turn' },
+        autopilot: { state: 'attentionRequired', goalStatus: 'active' },
+        activity: { confidence: 'stale', root: { state: 'working' }, subagents: [] },
+      },
+      'working',
+      'rootTurn',
+    ],
+    [
+      {
+        ...base,
+        autopilot: { state: 'attentionRequired', goalStatus: 'active' },
+        activity: {
+          confidence: 'stale',
+          root: { state: 'idle' },
+          subagents: [{ state: 'working' }],
+        },
+      },
+      'idle',
+      'needsYou',
+    ],
     [{ ...base, session: { state: 'ready', activeTurnId: 'turn' } }, 'working', 'rootTurn'],
     [
       {
