@@ -36,9 +36,12 @@ only if that goal belongs to this plan. Linking preserves the objective, progres
 and active, paused or blocked status. It turns off the Mobile Autopilot scheduler
 for this plan. Cancel leaves both controls unchanged.
 
-Use `/goal` or `/goal status` to check the plan goal. Resolve any blockers before
-using `/goal resume`. During a conflict, resume opens the link dialog first.
-Send resume again after linking a paused or blocked goal. Use `/goal pause`
+For an imported plan, start supervision in the new session. Mobile creates a
+goal on that thread when the plan attaches. Type `/goal` to see the actions or
+send `/goal status` to check the goal. Use `/goal resume` to start or resume it.
+If a goal already exists for the plan, choose **Link and resume**. If an
+attention request is open, choose **Link goal**, review the request and
+choose **Resume** when ready. Use `/goal pause`
 to stop automatic continuation. These commands run locally in Mobile and do
 not delete goals or interrupt a running turn.
 

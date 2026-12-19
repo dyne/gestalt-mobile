@@ -1348,6 +1348,22 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   async function toggleAutopilot(id: string, action: AutopilotAction): Promise<void> {
     if (sessionForgetting.isBusy(id)) return;
     await autopilotController.toggle(id, action);
+    if (
+      (action === 'link' || action === 'linkAndResume') &&
+      id === sessionId &&
+      !autopilotState.errors.has(id)
+    ) {
+      const status = autopilotState.snapshots.get(id)?.goalStatus;
+      if (status && ['active', 'paused', 'blocked'].includes(status))
+        toastQueue.enqueue({
+          kind: 'info',
+          message: autopilotState.attention.has(id)
+            ? 'Goal linked. Review the attention request and choose Resume when ready.'
+            : status === 'active'
+              ? 'Goal linked and active.'
+              : `Goal linked and ${status}. Use /goal resume when ready.`,
+        });
+    }
     if (id === sessionId) void refreshSessions().catch(() => {});
   }
   async function recoverAutopilot(id: string): Promise<void> {
@@ -1362,6 +1378,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     guidance?: string,
   ): Promise<void> {
     if (sessionForgetting.isBusy(id)) return;
+    if (action === 'resume' && autopilotState.snapshots.get(id)?.goalStatus === 'conflict') {
+      // Keep the request and its guidance intact until the goal is connected.
+      if (id === sessionId && chatGoalControl) chatGoalControl.confirmGoalLink();
+      else document.getElementById(`session-autopilot-${id}-button`)?.click();
+      return;
+    }
     await autopilotController.resolve(id, action, guidance);
     if (id === sessionId) void refreshSessions().catch(() => {});
   }
@@ -1556,14 +1578,22 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     updateDraft('');
     if (status === 'conflict' && (action === 'link' || action === 'resume')) {
       chatGoalControl.confirmGoalLink();
-    } else if (action === 'resume' && (status === 'blocked' || status === 'paused')) {
+    } else if (action === 'resume' && autopilotState.attention.has(id)) {
+      toastQueue.enqueue({
+        kind: 'info',
+        message: 'Review the attention request and choose Resume when ready.',
+      });
+    } else if (
+      action === 'resume' &&
+      ['off', 'unavailable', 'blocked', 'paused'].includes(status)
+    ) {
       void toggleAutopilot(id, true);
     } else if (action === 'pause' && status === 'active') {
       void toggleAutopilot(id, false);
     } else {
       toastQueue.enqueue({
         kind: 'info',
-        message: `Plan goal: ${status}. Use /goal link for a conflict, /goal resume for a paused or blocked goal, or /goal pause for an active goal.`,
+        message: `Plan goal: ${status}. Use /goal link for a conflict, /goal resume to start or resume, or /goal pause to pause.`,
       });
     }
   }

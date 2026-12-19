@@ -49,6 +49,53 @@ const deferred = <T>() => {
 };
 
 describe('AutopilotController', () => {
+  it('does not resume when attention arrives during goal linking', async () => {
+    const goal = { ...snapshot('disabled'), goalPlan: 'a'.repeat(64) };
+    const actions: unknown[] = [];
+    const controller = new AutopilotController(
+      {
+        getSession: async () => ({}),
+        setAutopilot: async (_, action) => {
+          actions.push(action);
+          controller.observe('a', {
+            sequence: 1,
+            type: 'autopilot.updated',
+            payload: { ...goal, goalStatus: 'blocked' },
+          });
+          controller.observe('a', {
+            sequence: 2,
+            type: 'org-plan.attention-required',
+            payload: attention,
+          });
+          return { autopilot: { ...goal, goalStatus: 'blocked' } };
+        },
+        resolveAttention: async () => ({}),
+      },
+      () => {},
+    );
+    controller.bootstrap([{ id: 'a', autopilot: { ...goal, goalStatus: 'conflict' } }]);
+    await controller.toggle('a', 'linkAndResume');
+    expect(actions).toEqual(['link']);
+  });
+
+  it('retains unresolved attention when a goal is linked with the scheduler off', async () => {
+    let published = capture();
+    const goal = { ...snapshot('attentionRequired'), goalPlan: 'a'.repeat(64) };
+    const controller = new AutopilotController(
+      {
+        getSession: async () => ({}),
+        setAutopilot: async () => ({ autopilot: { ...goal, goalStatus: 'blocked' } }),
+        resolveAttention: async () => ({}),
+      },
+      (state) => (published = capture(state)),
+    );
+    controller.bootstrap([
+      { id: 'a', autopilot: { ...goal, goalStatus: 'conflict' }, pendingInteractions: [attention] },
+    ]);
+    await controller.toggle('a', 'link');
+    expect(published.attention.get('a')?.requestId).toBe('attention-1');
+  });
+
   it('announces usage exhaustion through the shared notification pipeline and clears on resume', () => {
     let published = capture();
     const controller = new AutopilotController(

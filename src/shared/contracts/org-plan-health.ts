@@ -8,7 +8,7 @@ export const gestaltOrgPlanHealthDynamicTool = {
   type: 'function',
   name: 'gestalt_org_plan_health',
   description:
-    'Read Org health and reconcile observed executor ownership without starting work or enabling Autopilot. Prefer view:compact for combined plan, activity, executor, test-run and wait state. Supply its revision as sinceRevision to receive only changed sections or unchanged:true. A missing/expired revision returns a full compact snapshot. Omit view for detailed launch/model-policy evidence. Never changes the Org Plan or clears attention.',
+    'Read Org health and reconcile observed executor ownership without starting work or enabling Autopilot. In Codex goal mode, signal supervision-start and let Mobile create the plan goal. Do not create a separate thread goal. Prefer view:compact for combined plan, activity, executor, test-run and wait state. Supply its revision as sinceRevision to receive only changed sections or unchanged:true. A missing/expired revision returns a full compact snapshot. Omit view for detailed launch/model-policy evidence. Never changes the Org Plan or clears attention.',
   inputSchema: {
     type: 'object',
     additionalProperties: false,

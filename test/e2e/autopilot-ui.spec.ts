@@ -333,6 +333,57 @@ test('links the active goal from Sessions without enabling the scheduler', async
   expect(requests).toEqual([{ enabled: true, linkActiveGoal: true, goalPlan }]);
 });
 
+test('offers goal commands and links and resumes a blocked plan in one confirmation', async ({
+  page,
+}) => {
+  const session = await install(page, 'disabled');
+  const goalPlan = 'b'.repeat(64);
+  Object.assign(session.autopilot, { goalPlan, goalStatus: 'conflict' });
+  const requests: unknown[] = [];
+  await page.route('**/api/sessions/session-1/autopilot', (route) => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    Object.assign(session.autopilot, { goalStatus: body.linkActiveGoal ? 'blocked' : 'active' });
+    return route.fulfill({ json: { autopilot: session.autopilot } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Chat' }).click();
+  const prompt = page.getByRole('textbox', { name: 'Prompt' });
+  await prompt.fill('/goal');
+  await page.getByRole('button', { name: /\/goal resume/ }).click();
+  await prompt.press('Control+Enter');
+  expect(requests).toEqual([]);
+  await page.getByRole('button', { name: 'Link and resume' }).click();
+  await expect(page.getByRole('button', { name: 'Plan goal: active' })).toBeVisible();
+  expect(requests).toEqual([
+    { enabled: true, linkActiveGoal: true, goalPlan },
+    { enabled: true, goalPlan },
+  ]);
+});
+
+test('keeps goal attention visible after linking and requires a separate answer', async ({
+  page,
+}) => {
+  const session = await install(page, 'attentionRequired', 'attentionRequired');
+  const goalPlan = 'd'.repeat(64);
+  Object.assign(session.autopilot, { goalPlan, goalStatus: 'conflict' });
+  const requests: unknown[] = [];
+  await page.route('**/api/sessions/session-1/autopilot', (route) => {
+    requests.push(route.request().postDataJSON());
+    Object.assign(session.autopilot, { goalStatus: 'blocked' });
+    return route.fulfill({ json: { autopilot: session.autopilot } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Chat' }).click();
+  await page.getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Link existing goal?' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Link and resume' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Link goal' }).click();
+  await expect(page.getByRole('button', { name: 'Plan goal: blocked' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
+  expect(requests).toEqual([{ enabled: true, linkActiveGoal: true, goalPlan }]);
+});
+
 test('links a blocked goal in Chat and waits for an explicit resume', async ({ page }) => {
   const session = await install(page, 'disabled');
   const goalPlan = 'b'.repeat(64);

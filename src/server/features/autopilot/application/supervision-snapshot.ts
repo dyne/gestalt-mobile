@@ -69,6 +69,11 @@ function planRevision(plan: SupervisedPlan): string {
 }
 
 const goalGuidance = new Map([
+  [
+    'off',
+    'Signal supervision-start for the selected Org plan. Mobile creates the thread goal. Do not create a separate goal.',
+  ],
+  ['pending', 'Mobile is connecting the plan goal. Do not create a separate goal.'],
   ['active', 'Follow the Org Plan review and checkpoint workflow. Codex owns goal continuation.'],
   ['complete', 'The native goal is complete.'],
   [

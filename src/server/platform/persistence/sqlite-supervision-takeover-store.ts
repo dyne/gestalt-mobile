@@ -153,7 +153,29 @@ export class SqliteSupervisionTakeoverStore implements SupervisionTakeoverStore 
         });
       }
     }
-    return { epoch: retained?.epoch ?? null, verified, sessionIds, states };
+    // An imported plan can be new to this relay. Only the sole attached thread
+    // with an active plan goal can claim it without predecessor recovery.
+    const firstGoalOwner =
+      ids.size === 0 &&
+      knownSessionIds.length === 1 &&
+      Boolean(
+        this.db
+          .prepare(
+            `
+        SELECT 1 FROM org_goal_sessions g
+        JOIN relay_sessions r ON r.id=g.session_id AND r.thread_id=g.thread_id
+        WHERE r.id=? AND r.workspace_path=? AND g.status='active'
+          AND json_extract(r.last_org_plan_json,'$.attached')=1
+          AND json_extract(r.last_org_plan_json,'$.path')=g.plan_path
+          AND NOT EXISTS (SELECT 1 FROM autopilot_sessions WHERE plan_identity=? AND session_id!=r.id)
+          AND NOT EXISTS (SELECT 1 FROM org_goal_sessions WHERE plan_path=g.plan_path AND session_id!=r.id)
+          AND NOT EXISTS (SELECT 1 FROM org_plan_launches WHERE canonical_path=g.plan_path AND session_id!=r.id)
+          AND NOT EXISTS (SELECT 1 FROM relay_sessions WHERE id!=r.id AND json_extract(last_org_plan_json,'$.path')=g.plan_path)
+      `,
+          )
+          .get(knownSessionIds[0]!, workspacePath, planIdentity),
+      );
+    return { epoch: retained?.epoch ?? null, verified, sessionIds, states, firstGoalOwner };
   }
   retired(planIdentity: string, sessionId: string): boolean {
     return Boolean(
