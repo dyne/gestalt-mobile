@@ -27,6 +27,7 @@ import {
   promotePrompt,
   queueActivePrompt,
   queuePrompt,
+  replayBuffered,
   resolveInteraction,
   type ChatProjection,
   type ProjectionEvent,
@@ -85,6 +86,7 @@ export type ChatControllerOptions = Readonly<{
 }>;
 const noCache: ChatCache = { read: async () => null, write: async () => {} };
 const historyRetryDelays = [250, 750, 1_500] as const;
+const recentSessionLimit = 5;
 const object = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object';
 const isFileChangeSummary = (value: unknown): boolean =>
@@ -179,6 +181,9 @@ export const decodeChatSnapshot = (value: unknown): ChatSnapshot | null => {
 /** One selected-session transport owner. All async publications are generation scoped. */
 export class ChatController {
   #projection = createChatProjection();
+  // Only previously synchronized sessions can supply a replay cursor. Never persist this map.
+  #recent = new Map<string, ChatProjection>();
+  #preview: ChatProjection | null = null;
   #transport = { attempts: 0, coalesced: 0, resyncs: 0, socketOpens: 0 };
   /** Current selection only; no payloads, URLs, or exception text. */
   get transportDiagnostics() {
@@ -242,6 +247,7 @@ export class ChatController {
       !hasConversationContent(this.#projection);
     return Object.freeze({
       ...this.#projection,
+      messages: this.#preview?.messages ?? this.#projection.messages,
       status: this.#connectionInterrupted
         ? 'Connection interrupted. Reconnecting…'
         : loading
@@ -261,15 +267,45 @@ export class ChatController {
   }
   select(sessionId: string | null, options: ChatSelectionOptions = {}): void {
     if (this.#disposed || this.#sessionId === sessionId) return;
+    const recent =
+      sessionId && options.history !== 'empty' ? this.#recent.get(sessionId) : undefined;
+    if (sessionId) this.#recent.delete(sessionId);
+    this.#rememberSelection();
     this.#stop();
     this.#sessionId = sessionId;
     this.#readySince = null;
     if (sessionId && options.history === 'empty') this.#newEmptySessions.add(sessionId);
     this.#historyKnownEmpty = sessionId !== null && this.#newEmptySessions.has(sessionId);
     const generation = ++this.#generation;
-    this.#projection = createChatProjection(sessionId);
+    this.#projection = recent ?? createChatProjection(sessionId);
+    if (recent || this.#historyKnownEmpty) this.#authoritativeGeneration = generation;
+    this.#preview = recent ?? null;
     this.#publish();
     if (sessionId) void this.#hydrate(sessionId, generation);
+  }
+  forget(sessionId: string): void {
+    if (this.#sessionId === sessionId) this.select(null);
+    this.#recent.delete(sessionId);
+    this.#newEmptySessions.delete(sessionId);
+  }
+  #rememberSelection(): void {
+    const id = this.#sessionId;
+    if (!id || this.#historyKnownEmpty || this.#authoritativeGeneration !== this.#generation)
+      return;
+    // Keep contiguous events even if the user leaves during a refresh. Reacquire
+    // turn state and actionable interactions from the relay on the next visit.
+    const { cursor, messages, prompts, activities, autopilotAuditTruncated } =
+      this.#preview ?? replayBuffered(this.#projection);
+    this.#recent.set(id, {
+      ...createChatProjection(id),
+      cursor,
+      messages,
+      prompts,
+      activities,
+      autopilotAuditTruncated,
+    });
+    if (this.#recent.size > recentSessionLimit)
+      this.#recent.delete(this.#recent.keys().next().value!);
   }
   async send(text: string, operationId = this.#options.createKey()): Promise<void> {
     const id = this.#sessionId;
@@ -422,6 +458,7 @@ export class ChatController {
     if (this.#disposed) return;
     this.#disposed = true;
     this.#stop();
+    this.#recent.clear();
     this.#options.document.removeEventListener('visibilitychange', this.#foreground);
     this.#options.window.removeEventListener('focus', this.#foreground);
   }
@@ -432,9 +469,15 @@ export class ChatController {
     const historyKnownEmpty = this.#historyKnownEmpty;
     if (!historyKnownEmpty) void this.#takeSnapshot(id, generation);
     this.#open(id, generation, false);
-    if (historyKnownEmpty) return;
+    if (historyKnownEmpty || this.#authoritativeGeneration === generation) return;
     const cached = await this.#options.cache.read(id).catch(() => null);
-    if (!this.#current(id, generation) || this.#authoritativeGeneration === generation || !cached)
+    if (
+      !this.#current(id, generation) ||
+      this.#authoritativeGeneration === generation ||
+      hasConversationContent(this.#projection) ||
+      this.#projection.cursor > 0 ||
+      !cached
+    )
       return;
     this.#projection = {
       ...hydrateCache(id, cached),
@@ -547,6 +590,14 @@ export class ChatController {
     )
       this.#conversationStarted(id);
     const next = applyProjectionEvent(this.#projection, event);
+    // Display contiguous replay immediately during a warm read. The snapshot still
+    // reconciles against the original cut and drains the real buffer exactly once.
+    if (this.#preview) {
+      this.#preview =
+        this.#preview.snapshotting && event.sequence === this.#preview.cursor + 1
+          ? replayBuffered(next)
+          : applyProjectionEvent(this.#preview, event);
+    }
     this.#set(next);
     this.#options.onRelayEvent?.(event);
     if (
@@ -618,7 +669,7 @@ export class ChatController {
         const decoded = decodeChatSnapshot(history);
         if (!this.#current(id, generation)) return;
         if (!decoded) {
-          this.#set({ ...this.#projection, snapshotting: false, lifecycle: 'recoverable' });
+          this.#historyUnavailable();
           return;
         }
         // A request already in flight when resync arrived can legitimately
@@ -631,7 +682,12 @@ export class ChatController {
         if (this.#historyRetry) this.#options.clearTimeout(this.#historyRetry);
         this.#historyRetry = null;
         this.#authoritativeGeneration = generation;
-        this.#set(acceptSnapshot(this.#projection, decoded));
+        const base =
+          this.#preview && decoded.activeTurnId && !this.#projection.activeTurnId
+            ? { ...this.#projection, lifecycle: 'working' as const }
+            : this.#projection;
+        this.#preview = null;
+        this.#set(acceptSnapshot(base, decoded));
         for (const item of decoded.items)
           if (item.kind === 'user' && typeof item.operationId === 'string')
             this.#options.onHistoryPromptAccepted?.(id, item.operationId);
@@ -643,7 +699,7 @@ export class ChatController {
       })
       .catch((error: unknown) => {
         if (this.#current(id, generation)) {
-          this.#set({ ...this.#projection, snapshotting: false, lifecycle: 'recoverable' });
+          this.#historyUnavailable();
           const delay = historyRetryDelays[this.#historyFailures++];
           if (delay !== undefined) this.#scheduleHistoryRetry(id, generation, delay);
           else if (!this.#historyKnownEmpty && !this.#historyErrorReported) {
@@ -661,6 +717,11 @@ export class ChatController {
       });
     this.#snapshot = { id, generation, promise };
     return promise;
+  }
+  #historyUnavailable(): void {
+    const current = this.#preview ? replayBuffered(this.#projection) : this.#projection;
+    this.#preview = null;
+    this.#set({ ...current, snapshotting: false, lifecycle: 'recoverable' });
   }
   #scheduleHistoryRetry(id: string, generation: number, delay: number): void {
     if (this.#historyRetry) this.#options.clearTimeout(this.#historyRetry);
@@ -681,6 +742,9 @@ export class ChatController {
     this.#open(id, generation, false);
   }
   #set(next: ChatProjection): void {
+    // A local submission changed the timeline while the read was pending.
+    if (this.#preview && next.messages !== this.#projection.messages)
+      this.#preview = replayBuffered(next);
     if (this.#sessionId && hasConversationContent(next)) this.#conversationStarted(this.#sessionId);
     this.#projection = next;
     this.#publish();
@@ -728,6 +792,7 @@ export class ChatController {
     return new Promise((resolve) => this.#options.setTimeout(resolve, milliseconds));
   }
   #stop(): void {
+    this.#preview = null;
     this.#options.onConnectionChange?.(false);
     this.#connectionInterrupted = false;
     this.#transport = { attempts: 0, coalesced: 0, resyncs: 0, socketOpens: 0 };

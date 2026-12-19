@@ -27,6 +27,70 @@ async function persistedChat(page: Page): Promise<unknown> {
   );
 }
 
+test('switching back shows the last answer and live updates before history returns', async ({
+  page,
+}) => {
+  await mockAuthenticatedStatus(page);
+  const fixture = new ChatRelayFixture(page);
+  await fixture.install(
+    ['alpha', 'beta'].map((id) => ({
+      id,
+      state: 'ready',
+      threadId: id,
+      workspaceId: id,
+      workspacePath: '/' + id,
+      profile: 'default',
+      activeTurnId: null,
+    })),
+  );
+  const first = { id: 'first', kind: 'agent' as const, turnId: 't1', text: 'First answer' };
+  fixture.snapshot('alpha', chatSnapshot({ baseSequence: 10, items: [first] }));
+  fixture.snapshot(
+    'beta',
+    chatSnapshot({ items: [{ id: 'b', kind: 'user', text: 'Other session' }] }),
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  const timeline = page.getByLabel('Chat messages');
+  const open = async (id: string) => {
+    await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+    await page
+      .getByLabel('Open sessions')
+      .getByRole('listitem')
+      .filter({ hasText: '/' + id })
+      .getByRole('button', { name: 'Open' })
+      .click();
+  };
+  await expect(timeline.getByText('First answer')).toBeVisible();
+  const originalSocket = fixture.sockets.get('alpha');
+  await open('beta');
+  await expect(timeline.getByText('Other session')).toBeVisible();
+  const history = fixture.deferHistory('alpha');
+  const refreshed = chatSnapshot({
+    baseSequence: 11,
+    items: [first, { id: 'second', kind: 'user', text: 'Sent while away', turnId: 't2' }],
+  });
+  try {
+    await open('alpha');
+    await expect(timeline.getByText('First answer')).toBeVisible();
+    await expect(timeline.getByText('Other session')).toHaveCount(0);
+    await expect.poll(() => fixture.sockets.get('alpha') !== originalSocket).toBe(true);
+    fixture.event('alpha', 11, 'session.updated', { activeTurnId: 't2' });
+    fixture.duplicate('alpha', 12, 'agentMessageDelta', {
+      itemId: 'new',
+      turnId: 't2',
+      text: 'Live answer',
+    });
+    await expect(timeline.getByText('Live answer', { exact: true })).toBeVisible();
+    history.resolve(refreshed);
+    await expect(timeline.getByText('Sent while away')).toBeVisible();
+    await expect(timeline.getByText('Live answer', { exact: true })).toHaveCount(1);
+    await expect(timeline.getByRole('listitem')).toHaveCount(3);
+  } finally {
+    history.resolve(refreshed);
+  }
+});
+
 test(
   'upgrades v2 storage and restores redacted chat on reload before authoritative reconciliation',
   { tag: '@smoke' },

@@ -12,6 +12,17 @@ Autopilot audit records. IndexedDB is a presentation cache, never proof that a
 message was accepted or delivered. Removing a duplicate read does not remove a
 conversation item or a persisted event.
 
+Each browser tab keeps up to five recently visited conversations in memory
+besides the current selection. Returning to one displays its timeline immediately
+and resumes replay from its last contiguous sequence. A fresh history request
+still runs in the background. While it runs, the browser previews contiguous
+messages and buffers events for reconciliation with the response. It obtains
+turn controls and actionable interactions from the relay again. A delayed disk
+read cannot replace a restored conversation or a newly submitted prompt.
+
+Forgetting a session evicts its entry. Reloading the page clears the in-memory
+timelines. The existing IndexedDB cache still excludes assistant replies.
+
 The relay journal is an ordered recovery stream, not an indefinite conversation
 archive. Its existing retention policy is 48 hours. Snapshot audit selection is
 bounded and reports truncation. Diagnostic exports and browser caches are also
