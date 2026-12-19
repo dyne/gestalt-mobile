@@ -668,7 +668,12 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   });
   const autopilot = new AutopilotCoordinator({
     planGoalStatus: goalStatus,
-    changePlanGoal: (id, enabled, link) => planGoals.change(id, enabled, link ? 'link' : 'manual'),
+    changePlanGoal: async (id, enabled, link) => {
+      await planGoals.change(id, enabled, link ? 'link' : 'manual');
+      // Explicit retries also repair answered requests retained by earlier releases.
+      if (autopilot.clearResolvedGoalAttention(id))
+        publishSessionStatus(id, new Date().toISOString());
+    },
     supervisorOwnership,
     pendingProcessResult: (sessionId) => hostTests?.hasUnreadResult(sessionId) ?? false,
     processResultState: (sessionId, runId) => hostTests?.resultState(sessionId, runId) ?? 'missing',
@@ -1109,6 +1114,8 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   ) => {
     const remaining = blockingInteractions(sessionId);
     const attention = remaining.find((item) => item.kind === 'orgPlanAttention');
+    if (outcome === 'answered' && goals.binding(sessionId) && !attention)
+      autopilot.clearResolvedGoalAttention(sessionId);
     activity.observe({
       sessionId,
       occurredAt,
