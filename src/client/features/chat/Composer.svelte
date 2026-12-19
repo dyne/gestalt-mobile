@@ -158,6 +158,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let sendEnabled = $derived(!activeTurnId && !starting && !uploading && Boolean(message.trim()));
   let hasPrompt = $derived(Boolean(message.trim()));
   let retryFromPrompt = $derived(retryable && !retryMessage);
+  let submitPrompt = $derived(retryFromPrompt ? onretry : onsend);
 
   function chooseActiveAction(action: 'queue' | 'interrupt-send' | 'interrupt'): void {
     if (starting || uploading) return;
@@ -208,7 +209,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       }
       if (sendEnabled) {
         event.preventDefault();
-        onsend();
+        submitPrompt();
         return;
       }
     }
@@ -412,7 +413,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         type="button"
         aria-label={retryFromPrompt ? 'Retry send' : 'Send prompt'}
         disabled={!sendEnabled}
-        onclick={retryFromPrompt ? onretry : onsend}
+        onclick={submitPrompt}
       >
         <Icon name="send" size="1.35rem" />
       </button>

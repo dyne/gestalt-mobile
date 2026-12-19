@@ -649,8 +649,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         toastQueue.enqueue({ kind: 'warning', ...feedback });
         return;
       }
-      writerFeedback = feedback.message;
-      retryOperationId = feedback.retryable ? operationId : null;
+      const submitted = pendingDraftSubmissions.get(operationId);
+      if (
+        !submitted ||
+        (submitted.sessionId === sessionId && submitted.revision === draftRevision)
+      ) {
+        writerFeedback = feedback.message;
+        retryOperationId = feedback.retryable ? operationId : null;
+      }
       shellStatus = reportRelayError(error, 'MESSAGE_SEND_FAILED');
     },
     onSendAccepted: (acceptedSessionId, operationId) => {
@@ -1594,10 +1600,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       }
       if (id !== sessionId || revision !== draftRevision || !chatController.canSubmit(kind)) return;
     }
-    const duplicate = [...pendingDraftSubmissions.values()].some(
+    const duplicate = [...pendingDraftSubmissions.values()].find(
       (entry) => entry.sessionId === sessionId && entry.revision === draftRevision,
     );
-    if (duplicate) return;
+    if (duplicate) {
+      if (duplicate.operationId === retryOperationId && duplicate.kind === kind) await retrySend();
+      return;
+    }
     const operationId = createIdempotencyKey();
     const text = command?.action
       ? impeccablePrompt(command.action, command.target, remoteLive)
@@ -1652,9 +1661,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         sessionId: restoredSessionId,
         ...operation,
       });
-    if (restoredSessionId === sessionId && (pending?.length ?? 0) > 0) {
+    // Older operations can still be acknowledged, but cannot own the visible draft.
+    const current = pending?.find((operation) => operation.revision === draftRevision);
+    if (restoredSessionId === sessionId && current) {
       writerFeedback = null;
-      retryOperationId = pending![0]!.operationId;
+      retryOperationId = current.operationId;
       toastQueue.enqueue({
         kind: 'warning',
         code: `PROMPT_RECOVERY_${retryOperationId}`,
@@ -1666,8 +1677,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
   async function retrySend(): Promise<void> {
     if (!retryOperationId) return;
-    writerFeedback = null;
     const recovered = pendingDraftSubmissions.get(retryOperationId);
+    if (recovered && !chatController.canSubmit(recovered.kind)) {
+      toastQueue.enqueue({
+        kind: 'warning',
+        message:
+          'The turn has changed. Check the conversation and edit the draft to send it as a new message.',
+      });
+      return;
+    }
+    writerFeedback = null;
     if (!recovered) {
       await chatController.retryPrompt(retryOperationId);
       return;
@@ -2269,6 +2288,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
 
   function updateDraft(value: string) {
+    if (retryOperationId && pendingDraftSubmissions.has(retryOperationId)) {
+      retryOperationId = null;
+      writerFeedback = null;
+    }
     message = value;
     draftRevision += 1;
     const currentSessionId = sessionId;
