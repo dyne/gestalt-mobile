@@ -29,6 +29,7 @@ let submittedSessionId: string | null = null;
 let submittedKind: 'send' | 'queue' | 'interrupt-send' | null = null;
 let rejectAcceptedDraftConsume = false;
 const canSubmit = vi.fn<(kind: string) => boolean>(() => true);
+const forgetChat = vi.fn<(id: string) => void>();
 const controllerCalls = vi.hoisted(() => ({ send: 0, queue: 0, interruptAndSend: 0 }));
 type CachedDraft = {
   text: string;
@@ -125,6 +126,10 @@ vi.mock('./features/chat/chat-controller.js', () => ({
     select = (id: string | null) => {
       this.selected = id;
       fakeController?.select(id);
+    };
+    forget = (id: string) => {
+      forgetChat(id);
+      if (this.selected === id) this.select(null);
     };
     emit = (id: string, view: unknown) => {
       fakeController?.emit(id, view);
@@ -732,6 +737,8 @@ describe('RelayApp chat controller composition', () => {
       f.finish();
       await fireEvent.click(screen.getByRole('button', { name: /^Sessions$/ }));
       await vi.waitFor(() => expect(document.querySelector('[data-session-id="a"]')).toBeNull());
+      expect(forgetChat).toHaveBeenCalledWith('a');
+      expect(fakeController?.selected).toBe('b');
       expect(
         within(screen.getByRole('list', { name: 'Recent sessions' })).getByText('/forget-me'),
       ).toBeTruthy();
@@ -848,6 +855,7 @@ describe('RelayApp chat controller composition', () => {
     submittedKind = null;
     rejectAcceptedDraftConsume = false;
     canSubmit.mockReset();
+    forgetChat.mockClear();
     controllerCalls.send = 0;
     controllerCalls.queue = 0;
     controllerCalls.interruptAndSend = 0;

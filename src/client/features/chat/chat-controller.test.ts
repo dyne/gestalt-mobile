@@ -96,6 +96,156 @@ const environment = () => ({
   window: { addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as Window,
 });
 describe('ChatController', () => {
+  describe('in-memory history', () => {
+    const snapshot = (text: string, baseSequence = 10) => ({
+      baseSequence,
+      activeTurnId: null,
+      turns: [],
+      interactions: [],
+      items: [{ id: 'answer', kind: 'agent', text, turnId: 'turn' }],
+    });
+    function setup() {
+      const sockets: Socket[] = [];
+      const getHistory = vi.fn(async (id: string): Promise<unknown> => snapshot(id));
+      const read = vi.fn(async (): Promise<unknown> => null);
+      const websocket = vi.fn<(url: string) => WebSocket>(() => {
+        const socket = new Socket();
+        sockets.push(socket);
+        return socket as unknown as WebSocket;
+      });
+      const controller = new ChatController({
+        ...environment(),
+        relay: {
+          getHistory,
+          startTurn: vi.fn().mockResolvedValue({ activeTurnId: 'live' }),
+          interruptTurn: vi.fn(),
+          respondInteraction: vi.fn(),
+        },
+        cache: { read, write: async () => {} },
+        publish: vi.fn(),
+        websocket,
+      });
+      return { controller, getHistory, read, sockets, websocket };
+    }
+
+    it('restores synchronously across rapid switches and ignores both stale reads and old sockets', async () => {
+      const { controller, getHistory, read, sockets, websocket } = setup();
+      const disk = deferred<unknown>();
+      const slow = deferred<unknown>();
+      const latest = deferred<unknown>();
+      read.mockReturnValueOnce(disk.promise);
+      try {
+        controller.select('a');
+        await vi.waitFor(() => expect(controller.view.cursor).toBe(10));
+        controller.select('b', { history: 'empty' });
+        getHistory.mockReturnValueOnce(slow.promise);
+        controller.select('a');
+        expect(controller.view.messages[0]?.text).toBe('a');
+        expect(websocket.mock.calls.at(-1)?.[0]).toMatch(/after=10$/);
+        const old = sockets.at(-1)!;
+        const delta = (text: string, sequence: number) => ({
+          type: 'relay.event',
+          event: { sequence, type: 'agentMessageDelta', payload: { itemId: 'new', text } },
+        });
+        old.emit(delta('live', 11));
+        controller.select('b');
+        expect(controller.view.messages).toEqual([]);
+        getHistory.mockReturnValueOnce(latest.promise);
+        controller.select('a');
+        expect(controller.view.messages.map((item) => item.text)).toEqual(['a', 'live']);
+        expect(websocket.mock.calls.at(-1)?.[0]).toMatch(/after=11$/);
+        expect(read).toHaveBeenCalledTimes(1);
+        old.emit(delta('obsolete', 12));
+        slow.resolve(snapshot('old response', 99));
+        disk.resolve({ cursor: 120, messages: [], prompts: [], interactions: [] });
+        await Promise.all([slow.promise, disk.promise]);
+        expect(controller.view.messages.map((item) => item.text)).toEqual(['a', 'live']);
+        latest.resolve({ ...snapshot('fresh', 12), activeTurnId: 'active' });
+        await vi.waitFor(() => expect(controller.view.cursor).toBe(12));
+        expect(controller.view.messages.map((item) => item.text)).toEqual(['fresh', 'live']);
+        expect(controller.view.status).toBe('Codex is working…');
+      } finally {
+        controller.dispose();
+        disk.resolve(null);
+        slow.resolve(null);
+        latest.resolve(null);
+      }
+    });
+
+    it('keeps new prompts and contiguous replay when a return read fails', async () => {
+      const { controller, getHistory, sockets } = setup();
+      const slow = deferred<unknown>();
+      try {
+        controller.select('a');
+        await vi.waitFor(() => expect(controller.view.cursor).toBe(10));
+        controller.select(null);
+        getHistory.mockReturnValueOnce(slow.promise);
+        controller.select('a');
+        const socket = sockets.at(-1)!;
+        const delta = (sequence: number, text: string) =>
+          socket.emit({
+            type: 'relay.event',
+            event: { sequence, type: 'agentMessageDelta', payload: { itemId: 'new', text } },
+          });
+        delta(12, 'second');
+        expect(controller.view.messages).toHaveLength(1);
+        delta(11, 'first');
+        expect(controller.view.messages.at(-1)?.text).toBe('firstsecond');
+        await controller.send('local', 'op');
+        const texts = () => controller.view.messages.map((item) => item.text);
+        expect(texts()).toContain('local');
+        expect(texts()).toContain('firstsecond');
+        slow.reject(new Error('offline'));
+        await vi.waitFor(() => expect(controller.view.lifecycle).toBe('recoverable'));
+        expect(controller.view.cursor).toBe(12);
+        expect(texts()).toContain('local');
+        expect(texts()).toContain('firstsecond');
+      } finally {
+        controller.dispose();
+        slow.resolve(null);
+      }
+    });
+
+    it('never applies a slow disk read over a locally submitted message', async () => {
+      const { controller, read, getHistory } = setup();
+      const disk = deferred<unknown>();
+      const history = deferred<unknown>();
+      read.mockReturnValueOnce(disk.promise);
+      getHistory.mockReturnValueOnce(history.promise);
+      try {
+        controller.select('a');
+        await controller.send('local', 'op');
+        disk.resolve({ cursor: 10, messages: [], prompts: [], interactions: [] });
+        await disk.promise;
+        await Promise.resolve();
+        expect(controller.view.messages[0]?.text).toBe('local');
+      } finally {
+        controller.dispose();
+        history.resolve(null);
+        disk.resolve(null);
+      }
+    });
+
+    it('evicts the least recently used conversation and drops forgotten sessions', async () => {
+      const { controller, read } = setup();
+      try {
+        for (const id of ['a', 'b', 'c', 'd', 'e', 'f', 'a', 'g']) {
+          controller.select(id);
+          await vi.waitFor(() => expect(controller.view.snapshotting).toBe(false));
+        }
+        expect(read).toHaveBeenCalledTimes(7);
+        controller.select('b');
+        expect(controller.view.messages).toEqual([]);
+        controller.forget('a');
+        controller.select('a');
+        expect(controller.view.messages).toEqual([]);
+        expect(read).toHaveBeenCalledTimes(9);
+      } finally {
+        controller.dispose();
+      }
+    });
+  });
+
   it('accepts authoritative history below a provisional cached cursor', async () => {
     const history = deferred<unknown>();
     const controller = new ChatController({

@@ -544,9 +544,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       sessions = sessions.filter((session) => session.id !== id);
       sessionRosterRevision += 1;
       recentSessions = retainForgottenSession(recentSessions, forgottenSession);
+      chatController.forget(id);
       if (sessionId === id) {
         sessionPresentation.invalidate();
-        chatController.select(null);
         activityController.select(null);
         sessionId = null;
         tab = 'sessions';
