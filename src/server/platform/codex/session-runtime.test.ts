@@ -26,6 +26,72 @@ import { CodexJsonRpcError } from './json-rpc-client.js';
 import { CodexSessionRuntime } from './session-runtime.js';
 
 describe('CodexSessionRuntime', () => {
+  it('measures the latest root usage once without fetching turn history', async () => {
+    let notify: ((notification: { method: string; params: unknown }) => void) | undefined;
+    const calls: string[] = [];
+    const runtime = new CodexSessionRuntime(() => ({
+      rpc: {
+        request: async (method) => {
+          calls.push(method);
+          if (method === 'thread/start') return { thread: { id: 'root' } };
+          if (method === 'account/rateLimits/read')
+            return { rateLimits: { secondary: { windowDurationMins: 10080, usedPercent: 37 } } };
+          return {};
+        },
+        onNotification: (listener) => {
+          notify = listener;
+          return () => {};
+        },
+        onServerRequest: () => () => {},
+      },
+      close: () => {},
+    }));
+    try {
+      const session = await runtime.start(
+        RelaySession.create({
+          id: 'measurement',
+          provider: 'codex',
+          workspaceId: 'w',
+          workspacePath: '/w',
+          profile: 'default',
+          effectiveSkillSelection: { skills: [] },
+          now: 't',
+        }).snapshot,
+        't',
+      );
+      calls.length = 0;
+      const update = (threadId: string, inputTokens: number, cachedInputTokens: number) =>
+        notify?.({
+          method: 'thread/tokenUsage/updated',
+          params: {
+            threadId,
+            turnId: 'turn',
+            tokenUsage: {
+              total: {
+                inputTokens,
+                cachedInputTokens,
+                outputTokens: 50,
+                reasoningOutputTokens: 20,
+              },
+            },
+          },
+        });
+      expect((await runtime.readPlanMeasurement(session)).threadTokens).toBeNull();
+      update('root', 80, 0);
+      update('root', 120, 30);
+      update('child', 500, 300);
+      expect(await runtime.readPlanMeasurement(session)).toMatchObject({
+        threadTokens: 170,
+        weeklyRemainingPercent: 63,
+      });
+      update('root', 120, 121);
+      expect((await runtime.readPlanMeasurement(session)).threadTokens).toBeNull();
+      expect(calls).not.toContain('thread/read');
+    } finally {
+      runtime.stopAll();
+    }
+  });
+
   it('retains required startup evidence without suppressing failure or accepting upstream internal evidence', async () => {
     let notify: ((notification: { method: string; params: unknown }) => void) | undefined;
     const notifications = vi.fn();

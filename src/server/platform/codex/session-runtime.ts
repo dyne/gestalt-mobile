@@ -22,7 +22,7 @@ import {
   type RelaySessionSnapshot,
 } from '../../features/sessions/model/relay-session.js';
 import { randomUUID } from 'node:crypto';
-import { decodeWeeklyResetCandidate } from './codex-allowance.js';
+import { decodeWeeklyWindow, decodeWeeklyResetCandidate } from './codex-allowance.js';
 import type { WeeklyResetAccount } from '../../features/catalog/application/codex-auto-reset.js';
 import {
   createPlanMeasurementSnapshot,
@@ -166,6 +166,7 @@ class SessionResource {
   private explicitShutdown = false;
   readonly pendingRequests = new Map<string, PendingRequest>();
   threadId: string | undefined;
+  rootUsage?: { threadId: string; total: ThreadTokenBreakdown | undefined };
   /** Only locally created roots are known empty, until any root turn is attempted or observed. */
   historyKnownEmpty = false;
   pendingThreadName: string | undefined;
@@ -1114,18 +1115,22 @@ export class CodexSessionRuntime {
 
   async readPlanMeasurement(session: RelaySessionSnapshot) {
     const resource = this.sessions.get(session.id);
-    if (!resource || !session.threadId) throw new Error('CODEX_SESSION_NOT_RUNNING');
-    const [rateLimits, thread] = await Promise.all([
-      resource.process.rpc.request('account/rateLimits/read', {}),
-      resource.process.rpc.request('thread/read', {
-        threadId: session.threadId,
-        includeTurns: true,
-      }),
-    ]);
+    if (!resource?.active || !session.threadId || resource.threadId !== session.threadId)
+      throw new Error('CODEX_SESSION_NOT_RUNNING');
+    const rateLimits = await resource.process.rpc
+      .request('account/rateLimits/read', {})
+      .catch(() => undefined);
+    if (
+      !resource.active ||
+      this.sessions.get(session.id) !== resource ||
+      resource.threadId !== session.threadId
+    )
+      throw new Error('CODEX_SESSION_NOT_RUNNING');
     return createPlanMeasurementSnapshot({
       capturedAt: new Date().toISOString(),
-      rateLimits: rateLimitWindows(decodeRateLimits(rateLimits)),
-      tokenUsage: threadTokenUsage(thread),
+      rateLimits: rateLimitWindows(rateLimits),
+      tokenUsage:
+        resource.rootUsage?.threadId === session.threadId ? resource.rootUsage.total : undefined,
     });
   }
 
@@ -2087,6 +2092,16 @@ export class CodexSessionRuntime {
       }
       const notificationUnsubscribe = process.rpc.onNotification((notification) => {
         if (!resource.active) return;
+        // Codex publishes cumulative counters separately from turn history.
+        if (notification.method === 'thread/tokenUsage/updated') {
+          const params = asRecord(notification.params);
+          if (resource.threadId && params?.threadId === resource.threadId) {
+            resource.rootUsage = {
+              threadId: resource.threadId,
+              total: threadTokenUsage(asRecord(params.tokenUsage)?.total),
+            };
+          }
+        }
         if (
           notification.method === 'turn/started' &&
           asRecord(notification.params)?.threadId === resource.threadId
@@ -2471,20 +2486,9 @@ function classifyWriterAcquisitionFailure(error: unknown): WriterAcquisitionErro
 }
 
 function rateLimitWindows(value: unknown): readonly RateLimitWindow[] | undefined {
-  const limits = asRecord(value)?.rateLimits;
-  if (!Array.isArray(limits)) return undefined;
-  return limits.flatMap((limit) => {
-    const record = asRecord(limit);
-    const durationMinutes = record?.windowDurationMins;
-    const usedPercent = record?.usedPercent;
-    return typeof durationMinutes === 'number' && typeof usedPercent === 'number'
-      ? [{ durationSeconds: durationMinutes * 60, usedPercent }]
-      : [];
-  });
-}
-function decodeRateLimits(
-  value: unknown,
-): { rateLimits: Array<{ windowDurationMins: number; usedPercent: number }> } | undefined {
+  const weekly = decodeWeeklyWindow(value);
+  if (weekly) return [weekly];
+  // Older providers supplied a flat list of windows.
   const limits = asRecord(value)?.rateLimits;
   if (!Array.isArray(limits) || limits.length > 32) return undefined;
   const decoded = limits.flatMap((limit) => {
@@ -2493,30 +2497,22 @@ function decodeRateLimits(
       Number.isFinite(record.windowDurationMins) &&
       typeof record.usedPercent === 'number' &&
       Number.isFinite(record.usedPercent)
-      ? [{ windowDurationMins: record.windowDurationMins, usedPercent: record.usedPercent }]
+      ? [{ durationSeconds: record.windowDurationMins * 60, usedPercent: record.usedPercent }]
       : [];
   });
-  return decoded.length === limits.length ? { rateLimits: decoded } : undefined;
+  return decoded.length === limits.length ? decoded : undefined;
 }
 
 function threadTokenUsage(value: unknown): ThreadTokenBreakdown | undefined {
-  const turns = asRecord(asRecord(value)?.thread)?.turns;
-  if (!Array.isArray(turns)) return undefined;
-  let inputTokens = 0;
-  let cachedInputTokens = 0;
-  let outputTokens = 0;
-  for (const turn of turns) {
-    const usage = asRecord(asRecord(turn)?.tokenUsage);
-    if (!usage) return undefined;
-    const input = usage.inputTokens;
-    const cached = usage.cachedInputTokens;
-    const output = usage.outputTokens;
-    if (typeof input !== 'number' || typeof cached !== 'number' || typeof output !== 'number')
-      return undefined;
-    inputTokens += input;
-    cachedInputTokens += cached;
-    outputTokens += output;
-  }
+  const usage = asRecord(value);
+  if (!usage) return undefined;
+  const { inputTokens, cachedInputTokens, outputTokens } = usage;
+  if (
+    typeof inputTokens !== 'number' ||
+    typeof cachedInputTokens !== 'number' ||
+    typeof outputTokens !== 'number'
+  )
+    return undefined;
   return { inputTokens, cachedInputTokens, outputTokens };
 }
 
