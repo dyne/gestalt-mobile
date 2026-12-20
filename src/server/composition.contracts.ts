@@ -8319,6 +8319,14 @@ describe('production composition', () => {
       const { app, handle, session, launched, fixture } = await activeGoalFixture(true);
       try {
         expect(fixture.requests('thread/goal/set')).toHaveLength(1);
+        const objective = (fixture.requests('thread/goal/set')[0]!.params as { objective: string })
+          .objective;
+        expect(objective).toMatch(/active.*references\/codex-goal\.md/);
+        expect(objective).toMatch(/wait_agent.*stable handoff/);
+        expect(objective).toMatch(/Context Mode.*unchanged evidence.*changed sections/);
+        expect(objective).toMatch(/Batch findings.*same executor/);
+        expect(objective).toMatch(/verify each L2.*full L1/);
+        expect(objective).not.toContain('At each turn check');
         const claim = async (id: number) => {
           const result = (await handle.request!({
             id,

@@ -68,13 +68,17 @@ function planRevision(plan: SupervisedPlan): string {
     .digest('hex');
 }
 
+const activeGoalGuide = 'Use references/codex-goal.md from the Org Plan skill when bundled.';
 const goalGuidance = new Map([
   [
     'off',
     'Signal supervision-start for the selected Org plan. Mobile creates the thread goal. Do not create a separate goal.',
   ],
   ['pending', 'Mobile is connecting the plan goal. Do not create a separate goal.'],
-  ['active', 'Follow the Org Plan review and checkpoint workflow. Codex owns goal continuation.'],
+  [
+    'active',
+    `${activeGoalGuide} Verify stable handoffs, batch findings and preserve Org Plan checkpoints. Codex owns goal continuation.`,
+  ],
   ['complete', 'The native goal is complete.'],
   [
     'conflict',
@@ -92,6 +96,36 @@ export function nativeGoalControl(status: string) {
     enabled: status === 'active',
     autopilotEnabled: false,
     next: goalGuidance.get(status) ?? 'Check the native goal status before continuing.',
+  };
+}
+
+/** Advisory only. A matching live writer never grants a lease or permission to dispatch. */
+function compactGoalControl(status: string, input: Input) {
+  const control = nativeGoalControl(status);
+  const { executor, executionAdmission } = input.autopilot;
+  if (
+    !control.enabled ||
+    input.pendingInteractions ||
+    input.tests.unread ||
+    input.tests.running ||
+    input.activity.confidence !== 'fresh' ||
+    input.binding?.status !== 'ready' ||
+    executionAdmission?.allowed === false ||
+    input.executorReplacement ||
+    !executor ||
+    executor.blocking ||
+    executor.outcome !== 'partial' ||
+    executor.l1State !== 'WIP' ||
+    executor.ownedProcesses.some(
+      (p) => p.state === 'exited-awaiting-result' || p.state === 'terminated-for-budget',
+    )
+  )
+    return control;
+  const writer = input.activity.subagents.find((agent) => agent.threadId === executor.threadId);
+  if (writer?.state !== 'working' || writer.reason !== 'turnActive') return control;
+  return {
+    ...control,
+    next: `Writer active. If no decision is due, use wait_agent in this turn. Defer diff review and follow-ups until a stable handoff. ${activeGoalGuide}`,
   };
 }
 
@@ -116,7 +150,7 @@ export function compactSupervisionSnapshot(input: Input) {
   return {
     control: {
       ...(a.goalStatus
-        ? nativeGoalControl(a.goalStatus)
+        ? compactGoalControl(a.goalStatus, input)
         : {
             state: a.state,
             enabled: a.enabled,
