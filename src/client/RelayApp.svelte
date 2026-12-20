@@ -159,7 +159,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     displayWorkspacePath,
     hasAssignedOrgPlan,
     retainForgottenSession,
-    workspaceSessionConflict,
   } from './features/sessions/session-list.js';
   import SkillsView from './features/skills/SkillsView.svelte';
   import { ProfileManager } from './features/skills/profile-manager.svelte.js';
@@ -641,7 +640,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         typeof error.sessionId === 'string'
       ) {
         workspaceConflictSessionId = error.sessionId;
-        tab = 'sessions';
       }
       if (feedback.code === 'SESSION_WORKSPACE_UNAVAILABLE') {
         writerFeedback = null;
@@ -1426,16 +1424,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
   async function openSession(id: string) {
     if (sessionForgetting.isBusy(id)) return;
-    const conflict = workspaceSessionConflict(sessions, id);
-    if (conflict) {
-      workspaceConflictSessionId = conflict.id;
-      tab = 'sessions';
-      shellStatus = reportRelayError(
-        Object.assign(new Error('Workspace already running'), { code: 'SESSION_WORKSPACE_BUSY' }),
-        'SESSION_WORKSPACE_BUSY',
-      );
-      return;
-    }
+    // History is read-only. The relay checks workspace ownership when a turn starts.
     shellStatus = 'Opening session…';
     const opening = sessionPresentation.beginOpen(id);
     try {
@@ -2073,6 +2062,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
 
   function focusChatPrompt(): void {
+    // Avoid summoning a virtual keyboard when opening Chat to read.
+    if (!window.matchMedia?.('(pointer: fine) and (hover: hover)').matches) return;
     void tick().then(() => {
       if (tab === 'chat') document.getElementById('message')?.focus({ preventScroll: true });
     });

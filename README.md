@@ -569,8 +569,9 @@ first startup after upgrading, saved sessions that still use the former
 default pair (`workspace-write` with `on-request`) are migrated to the new
 defaults. Other explicit policy combinations are preserved.
 
-Use **Open** to relaunch a released, stopped, or attention-required
-relay session from the browser.
+Use **Open** to read a saved conversation, even while another session is
+running in the same workspace. Opening the conversation leaves its writer
+inactive. On touch devices, tap the prompt to bring up the keyboard.
 
 Use **Menu → Maintenance → Clean TMP** to remove unused temporary folders
 across all known workspaces, including files from closed sessions whose runtimes
@@ -582,10 +583,12 @@ partial failures. An unavailable workspace or discovery failure means cleanup is
 incomplete; the notification does not claim those locations were checked.
 
 Running and open sessions keep their temporary files.
-Only one session may run in each canonical selected workspace folder. Saved,
-stopped sessions may coexist; another running session blocks Start and Open and
-the interface offers **Open running session**. Different selected folders and Git
-worktrees remain independent. Agent children belong to their parent session.
+Only one session may run in each canonical selected workspace folder. The
+relay checks ownership when you start a session or send a prompt from a saved
+conversation. If another session owns the workspace, the conversation stays
+open with your draft intact. Stop the running session and choose **Retry send**
+to continue. Different selected folders and Git worktrees remain independent.
+Agent children belong to their parent session.
 
 **Stop** retains temporary data. **Forget** waits for owned work to stop and
 retires its saved entry. When the last known session for that workspace is
@@ -610,10 +613,10 @@ temporary directory. See the [shared session scratch contract](docs/session-scra
 and [legacy provenance limits](docs/legacy-scratch-provenance.md) for the complete
 allocation, ownership and cleanup rules across all three components.
 
-If an upgrade has removed the Codex rollout for a saved session, **Open** keeps
-the relay session and its settings but creates and binds a replacement Codex
-thread. The client shows that the earlier Codex history is unavailable; other
-restore failures leave the saved thread unchanged so Open can be retried.
+If an upgrade has removed the Codex rollout for a saved session, the earlier
+history may be unavailable. When reconnecting to send a prompt, the relay can
+bind a replacement Codex thread while keeping the session and its settings.
+Other restore failures leave the saved thread unchanged for a later retry.
 
 The relay keeps SQLite state under the supplied data directory, or
 under the root-hashed XDG state directory when `--data-dir` is
