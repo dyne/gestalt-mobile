@@ -52,6 +52,124 @@ it.each(['active', 'paused'])('reports the native %s goal to the supervisor', (s
   });
 });
 
+it.each([false, true])(
+  'preserves Autopilot (enabled=%s) and selects goal instructions only while active',
+  (enabled) => {
+    const original = input();
+    const a = autopilotSnapshot(
+      {
+        ...disabledAutopilot('s', '2026-10-28T00:00:00Z'),
+        requestedEnabled: enabled,
+        state: enabled ? 'monitoring' : 'disabled',
+      },
+      3,
+    );
+    const legacy = compactSupervisionSnapshot({ ...original, autopilot: a });
+    expect(legacy.control.enabled).toBe(enabled);
+    expect(legacy.control).toStrictEqual({
+      state: a.state,
+      enabled: a.enabled,
+      healthy: a.health.healthy,
+      phase: a.health.phase,
+      supervision: a.health.supervision,
+      reason: a.reason ?? null,
+      next: a.health.nextExpectedAction,
+      pendingInteractions: 0,
+    });
+    const cache = new SupervisionSnapshots();
+    let revision = cache.read('s', legacy).revision;
+    for (const status of [
+      'off',
+      'pending',
+      'active',
+      'paused',
+      'active',
+      'blocked',
+      'conflict',
+      'budgetLimited',
+      'usageLimited',
+      'complete',
+      'unavailable',
+    ]) {
+      const snapshot = compactSupervisionSnapshot({
+        ...original,
+        autopilot: { ...original.autopilot, goalStatus: status },
+      });
+      const result = cache.read('s', snapshot, revision);
+      expect(result.changes?.control).toEqual(snapshot.control);
+      expect(snapshot.control.next).toBe(nativeGoalControl(status).next);
+      expect(snapshot.control.next.includes('references/codex-goal.md')).toBe(status === 'active');
+      expect(snapshot.control).toMatchObject({ driver: 'codexGoal', autopilotEnabled: false });
+      revision = result.revision;
+    }
+    expect(cache.read('s', legacy, revision).changes?.control).toEqual(legacy.control);
+  },
+);
+
+it('advises an event wait only for a confirmed working goal executor and withdraws it on change', () => {
+  const original = input();
+  const worker = {
+    id: 'writer',
+    threadId: 'writer',
+    canonicalPosition: 'L1',
+    state: 'working',
+    reason: 'turnActive',
+    observedAt: 't',
+    lastActivityAt: 't',
+  } as const;
+  const active = {
+    ...original,
+    binding: { status: 'ready', code: 'BINDING_MATCH' },
+    activity: { ...original.activity, confidence: 'fresh', subagents: [worker] },
+    autopilot: {
+      ...original.autopilot,
+      goalStatus: 'active',
+      executor: {
+        canonicalPosition: 'L1',
+        canonicalTaskName: 'l1',
+        taskPath: '/root/l1',
+        threadId: 'writer',
+        l1State: 'WIP',
+        l2State: 'WIP',
+        lastActivityAt: 't',
+        ownedProcesses: [],
+        outcome: 'partial',
+        continuationGeneration: 1,
+        continuationCount: 0,
+      },
+    },
+  } as const;
+  const cache = new SupervisionSnapshots();
+  const working = compactSupervisionSnapshot(active);
+  expect(working.control.next).toContain('wait_agent');
+  expect(working.control.next).toContain('references/codex-goal.md');
+  const first = cache.read('s', working);
+  expect(cache.read('s', working, first.revision)).toEqual({
+    revision: first.revision,
+    unchanged: true,
+  });
+  const idle = compactSupervisionSnapshot({
+    ...active,
+    activity: {
+      ...active.activity,
+      subagents: [{ ...worker, state: 'idle', reason: 'turnCompleted' }],
+    },
+  });
+  const change = cache.read('s', idle, first.revision);
+  expect(change.changes?.control).toEqual(idle.control);
+  expect(idle.control.next).not.toContain('wait_agent');
+  for (const other of [
+    { ...active, pendingInteractions: 1 },
+    { ...active, tests: { ...active.tests, unread: 1 } },
+    { ...active, binding: null },
+    { ...active, activity: { ...active.activity, confidence: 'stale' as const } },
+    { ...active, activity: { ...active.activity, subagents: [{ ...worker, threadId: 'other' }] } },
+    { ...active, autopilot: { ...active.autopilot, goalStatus: 'paused' } },
+    { ...active, autopilot: { ...active.autopilot, goalStatus: undefined } },
+  ])
+    expect(compactSupervisionSnapshot(other).control.next).not.toContain('wait_agent');
+});
+
 it('publishes a durable replacement identity as a compact delta without exposing its evidence', () => {
   const cache = new SupervisionSnapshots();
   const original = input();
