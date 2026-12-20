@@ -25,7 +25,7 @@ describe('plan measurement snapshot', () => {
     expect(snapshot).toEqual({
       capturedAt: '2026-08-01T12:00:00Z',
       weeklyRemainingPercent: 63,
-      threadTokens: 200,
+      threadTokens: 170,
     });
   });
 
@@ -48,14 +48,25 @@ describe('plan measurement snapshot', () => {
   it('keeps unavailable rate-limit and token data independent', () => {
     const snapshot = createPlanMeasurementSnapshot({
       capturedAt: '2026-08-01T12:00:00Z',
-      tokenUsage: { inputTokens: 1, cachedInputTokens: 2, outputTokens: 3 },
+      tokenUsage: { inputTokens: 1, cachedInputTokens: 1, outputTokens: 3 },
     });
     expect(snapshot.weeklyRemainingPercent).toBeNull();
-    expect(snapshot.threadTokens).toBe(6);
+    expect(snapshot.threadTokens).toBe(4);
 
     expect(
       totalThreadTokens({ inputTokens: 1, cachedInputTokens: -1, outputTokens: 3 }),
     ).toBeNull();
     expect(totalThreadTokens(null)).toBeNull();
+  });
+
+  it('rejects impossible cache counts and unsafe totals', () => {
+    expect(totalThreadTokens({ inputTokens: 1, cachedInputTokens: 2, outputTokens: 3 })).toBeNull();
+    expect(
+      totalThreadTokens({
+        inputTokens: Number.MAX_SAFE_INTEGER,
+        cachedInputTokens: 0,
+        outputTokens: 1,
+      }),
+    ).toBeNull();
   });
 });

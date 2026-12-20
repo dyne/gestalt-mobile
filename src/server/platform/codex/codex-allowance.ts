@@ -37,6 +37,12 @@ function readCodexLimits(value: unknown) {
   };
 }
 
+export function decodeWeeklyWindow(value: unknown) {
+  const { weekly } = readCodexLimits(value);
+  if (!weekly) return undefined;
+  return { durationSeconds: weekly.windowDurationMins * 60, usedPercent: weekly.usedPercent };
+}
+
 /** Return only account-wide counters, never account identifiers or credit details. */
 export function decodeCodexAllowance(value: unknown): CodexAllowance {
   const { weekly, credits: rawCredits } = readCodexLimits(value);

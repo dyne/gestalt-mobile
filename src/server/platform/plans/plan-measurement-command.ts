@@ -21,12 +21,24 @@ export async function checkpointPlanMeasurement(
   stepId: string,
   snapshot: PlanMeasurementSnapshot,
 ): Promise<void> {
-  await execute(helperPath, ['measure', 'checkpoint', planPath, stepId, JSON.stringify(snapshot)], {
-    env: {
-      ...withoutSessionScratch(),
-      GESTALT_MOBILE_ORG_PLAN_CAPABILITIES: ORG_PLAN_CAPABILITIES,
+  const measurement = {
+    observedAt: snapshot.capturedAt,
+    weeklyRemaining:
+      snapshot.weeklyRemainingPercent === null
+        ? undefined
+        : Math.round(snapshot.weeklyRemainingPercent),
+    tokensUsed: snapshot.threadTokens ?? undefined,
+  };
+  await execute(
+    helperPath,
+    ['measure', 'checkpoint', planPath, stepId, JSON.stringify(measurement)],
+    {
+      env: {
+        ...withoutSessionScratch(),
+        GESTALT_MOBILE_ORG_PLAN_CAPABILITIES: ORG_PLAN_CAPABILITIES,
+      },
+      shell: false,
+      timeout: PLAN_MEASUREMENT_COMMAND_TIMEOUT_MS,
     },
-    shell: false,
-    timeout: PLAN_MEASUREMENT_COMMAND_TIMEOUT_MS,
-  });
+  );
 }

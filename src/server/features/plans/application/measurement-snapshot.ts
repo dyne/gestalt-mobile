@@ -20,11 +20,7 @@ export type RateLimitWindow = Readonly<{
   usedPercent: number;
 }>;
 
-/**
- * The token counters which contribute independently to the thread total.
- * Cached input is deliberately separate from input because Codex reports it
- * as a distinct cumulative counter; unsupported counters are not guessed.
- */
+/** Codex cumulative usage. Cached input is a subset of input. */
 export type ThreadTokenBreakdown = Readonly<{
   inputTokens: number;
   cachedInputTokens: number;
@@ -72,14 +68,16 @@ export function weeklyRemainingPercent(
   return weekly ? 100 - weekly.usedPercent : null;
 }
 
-/**
- * Adds only the three independent cumulative counters in the normalized
- * adapter contract. A missing or invalid counter makes token usage unavailable
- * instead of silently treating it as zero.
- */
+/** Count input and output once, including cached input and reasoning respectively. */
 export function totalThreadTokens(usage: ThreadTokenBreakdown | null | undefined): number | null {
-  if (!usage || !Object.values(usage).every(isNonNegativeSafeInteger)) return null;
-  const total = usage.inputTokens + usage.cachedInputTokens + usage.outputTokens;
+  if (!usage) return null;
+  const { inputTokens, cachedInputTokens, outputTokens } = usage;
+  if (
+    ![inputTokens, cachedInputTokens, outputTokens].every(isNonNegativeSafeInteger) ||
+    cachedInputTokens > inputTokens
+  )
+    return null;
+  const total = inputTokens + outputTokens;
   return Number.isSafeInteger(total) ? total : null;
 }
 

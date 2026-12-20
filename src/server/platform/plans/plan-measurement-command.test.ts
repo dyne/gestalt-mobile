@@ -33,7 +33,7 @@ describe('plan measurement command adapter', () => {
       const snapshot = {
         capturedAt: '2026-10-13T12:00:00Z',
         weeklyRemainingPercent: null,
-        threadTokens: null,
+        threadTokens: 170,
       };
       await checkpointPlanMeasurement(helper, '/work/plan with spaces.org', 'child', snapshot);
       expect(JSON.parse(await readFile(output, 'utf8'))).toEqual({
@@ -42,7 +42,7 @@ describe('plan measurement command adapter', () => {
           'checkpoint',
           '/work/plan with spaces.org',
           'child',
-          JSON.stringify(snapshot),
+          JSON.stringify({ observedAt: snapshot.capturedAt, tokensUsed: 170 }),
         ],
         capability: 'suspension-v1,nested-suspension-v1,l1-model-policy-v1',
       });
