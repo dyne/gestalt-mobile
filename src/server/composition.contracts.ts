@@ -11089,6 +11089,38 @@ describe('production composition', () => {
   });
 
   describeCompositionConcern('sessions', () => {
+    it('serves saved history beside a live workspace writer and refuses a competing turn', async () => {
+      const fixture = await orgPlanActivationFixture('codex-cli 0.172.0');
+      const app = await fixture.open();
+      try {
+        const saved = await createComposedSession(app);
+        const release = await app.inject({ method: 'POST', url: `/api/sessions/${saved}/release` });
+        expect(release.statusCode).toBe(202);
+        const live = await createComposedSession(app);
+        expect(live).not.toBe(saved);
+
+        const reads = fixture.requests('thread/read').length;
+        const history = await app.inject(`/api/sessions/${saved}/history`);
+        expect(history.statusCode).toBe(200);
+        expect(fixture.requests('thread/read').length).toBeGreaterThan(reads);
+        expect(fixture.requests('thread/resume')).toHaveLength(0);
+        const send = await app.inject({
+          method: 'POST',
+          url: `/api/sessions/${saved}/turns`,
+          headers: { 'idempotency-key': 'saved-workspace-check' },
+          payload: { text: 'continue' },
+        });
+        expect(send.statusCode).toBe(409);
+        expect(send.json()).toMatchObject({ code: 'SESSION_WORKSPACE_BUSY', sessionId: live });
+        expect(fixture.requests('thread/resume')).toHaveLength(0);
+        expect(fixture.requests('turn/start')).toHaveLength(0);
+        expect((await app.inject(`/api/sessions/${saved}`)).json().state).toBe('released');
+        expect((await app.inject(`/api/sessions/${live}`)).json().state).toBe('ready');
+      } finally {
+        await app.close();
+      }
+    });
+
     it('closes the confirmed workspace writer after saving its handoff and starts a fresh thread', async () => {
       const root = await mkdtemp(join(tmpdir(), 'gestalt-replacement-root-'));
       const dataDir = await mkdtemp(join(tmpdir(), 'gestalt-replacement-state-'));

@@ -9,6 +9,91 @@ import { ChatRelayFixture } from './chat-relay-fixture.js';
 import { chatSnapshot } from './chat-snapshot-fixture.js';
 import { screenshotPath } from './screenshot-path.js';
 
+test.describe('reading on touch devices', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('leaves the keyboard closed on Chat until the prompt is tapped', async ({ page }) => {
+    await mockAuthenticatedStatus(page);
+    const fixture = new ChatRelayFixture(page);
+    await fixture.install([
+      { id: 'live', state: 'ready', threadId: 'live-thread', workspacePath: '/project' },
+    ]);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Chat' }).tap();
+    const prompt = page.getByRole('textbox', { name: 'Prompt' });
+    await expect(prompt).toBeVisible();
+    await expect(prompt).not.toBeFocused();
+    await prompt.tap();
+    await expect(prompt).toBeFocused();
+  });
+
+  test('reads saved history in a busy workspace and checks ownership only on send', async ({
+    page,
+  }) => {
+    await mockAuthenticatedStatus(page);
+    const fixture = new ChatRelayFixture(page);
+    const workspace = {
+      workspaceId: 'w',
+      workspacePath: '/project',
+      profile: 'default',
+      activeTurnId: null,
+    };
+    await fixture.install([
+      { ...workspace, id: 'live', state: 'ready', threadId: 'live-thread' },
+      { ...workspace, id: 'saved', state: 'stopped', threadId: 'saved-thread' },
+    ]);
+    fixture.snapshot(
+      'saved',
+      chatSnapshot({
+        items: [{ id: 'previous', kind: 'agent', text: 'Saved history', occurredAt: 1 }],
+      }),
+    );
+    let restores = 0;
+    await page.route('**/api/sessions/saved/restore', (route) => {
+      restores++;
+      return route.fulfill({ status: 500 });
+    });
+    const attempts: (string | null)[] = [];
+    await page.route('**/api/sessions/saved/turns', async (route) => {
+      attempts.push(await route.request().headerValue('idempotency-key'));
+      if (attempts.length === 1)
+        return route.fulfill({
+          status: 409,
+          json: { code: 'SESSION_WORKSPACE_BUSY', sessionId: 'live', retryable: true },
+        });
+      return route.fulfill({ status: 202, json: { activeTurnId: 'accepted' } });
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Sessions' }).tap();
+    await page
+      .getByRole('list', { name: 'Saved sessions' })
+      .getByRole('button', { name: 'Open', exact: true })
+      .tap();
+    const history = page.getByText('Saved history', { exact: true });
+    const prompt = page.getByRole('textbox', { name: 'Prompt' });
+    await expect(history).toBeVisible();
+    await expect(prompt).not.toBeFocused();
+    await expect(page.getByText(/already running in this workspace/)).toHaveCount(0);
+    expect(attempts).toHaveLength(0);
+    expect(restores).toBe(0);
+
+    await prompt.fill('Continue here');
+    await page.getByRole('button', { name: 'Send prompt' }).tap();
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'already running in this workspace' }).first(),
+    ).toBeVisible();
+    await expect(history).toBeVisible();
+    await expect(prompt).toHaveValue('Continue here');
+    expect(attempts).toHaveLength(1);
+    await page.getByRole('button', { name: 'Retry send' }).tap();
+    await expect(prompt).toHaveValue('');
+    expect(attempts[0]).toBeTruthy();
+    expect(attempts).toEqual([attempts[0], attempts[0]]);
+    expect(restores).toBe(0);
+    expect(fixture.commands).toHaveLength(0);
+  });
+});
+
 test('keeps a failed prompt copyable and reports an unavailable workspace as a warning', async ({
   page,
 }) => {
