@@ -27,6 +27,9 @@ export type HostRunSummary = Readonly<{
 type Input = Readonly<{
   autopilot: AutopilotSnapshot;
   plan: SupervisedPlan | null;
+  continuity?: ReturnType<
+    import('../../plans/application/plan-continuity.js').PlanContinuity['snapshot']
+  > | null;
   planIdentity: string | null;
   activity: AgentActivitySnapshot;
   pendingInteractions: number;
@@ -231,6 +234,7 @@ export function compactSupervisionSnapshot(input: Input) {
           runtimeEnforcement: l.runtimeEnforcement,
         }
       : null,
+    continuity: input.continuity ?? null,
     tests: input.tests,
     wait: input.wait
       ? {

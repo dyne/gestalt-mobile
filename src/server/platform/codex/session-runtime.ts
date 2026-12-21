@@ -39,6 +39,7 @@ import {
 import { gestaltQuizDynamicTool } from '../../../shared/contracts/quiz.js';
 import { gestaltOrgPlanAttentionDynamicTool } from '../../../shared/contracts/org-plan-attention.js';
 import { gestaltOrgPlanCheckpointDynamicTool } from '../../../shared/contracts/org-plan-checkpoint.js';
+import { recordHandoffTool } from '../../../shared/contracts/org-plan-record.js';
 import { gestaltOrgPlanHealthDynamicTool } from '../../../shared/contracts/org-plan-health.js';
 import { gestaltTestRunnerDynamicTool } from '../../../shared/contracts/host-tests.js';
 import { gestaltAutopilotWaitLeaseDynamicTool } from '../../../shared/contracts/autopilot-wait-lease.js';
@@ -320,6 +321,7 @@ export class CodexSessionRuntime {
     ) => void | Promise<void | { model: string; reasoningEffort: string; assertCurrent(): void }>,
     private readonly scratch?: SessionScratch,
     private readonly runtimeReleases?: RuntimeReleaseStore,
+    private readonly goalDriver: (id: string) => boolean = () => false,
   ) {
     void _legacyProcesses;
     void _legacyRequestTimeoutMs;
@@ -1113,6 +1115,13 @@ export class CodexSessionRuntime {
     };
   }
 
+  rootSample(id: string) {
+    const resource = this.sessions.get(id);
+    const usage = resource?.rootUsage;
+    return resource?.active && usage?.total && usage.threadId === resource.threadId
+      ? { threadId: usage.threadId, total: usage.total }
+      : null;
+  }
   async readPlanMeasurement(session: RelaySessionSnapshot) {
     const resource = this.sessions.get(session.id);
     if (!resource?.active || !session.threadId || resource.threadId !== session.threadId)
@@ -1766,18 +1775,7 @@ export class CodexSessionRuntime {
             ? { approvalPolicy: session.executionPolicy.approvalPolicy }
             : {}),
           ...this.permissionParams(session),
-          dynamicTools: [
-            gestaltQuizDynamicTool,
-            gestaltOrgPlanAttentionDynamicTool,
-            gestaltOrgPlanCheckpointDynamicTool,
-            gestaltOrgPlanHealthDynamicTool,
-            gestaltTestRunnerDynamicTool,
-            gestaltAutopilotWaitLeaseDynamicTool,
-            gestaltAgentCapacityRecoveryDynamicTool,
-            gestaltOrgPlanTakeoverDynamicTool,
-            gestaltOrgPlanReplaceExecutorDynamicTool,
-            gestaltManagedPlaywrightDynamicTool,
-          ],
+          dynamicTools: sessionTools(this.goalDriver(session.id)),
         });
         result = {
           session: RelaySession.rehydrate(session).restore(now).supportsAttentionTool(now).snapshot,
@@ -1968,18 +1966,7 @@ export class CodexSessionRuntime {
       cwd: session.workspacePath,
       ...threadSkillConfig(skillsConfig, modelConfig),
       approvalPolicy: session.executionPolicy?.approvalPolicy ?? 'on-request',
-      dynamicTools: [
-        gestaltQuizDynamicTool,
-        gestaltOrgPlanAttentionDynamicTool,
-        gestaltOrgPlanCheckpointDynamicTool,
-        gestaltOrgPlanHealthDynamicTool,
-        gestaltTestRunnerDynamicTool,
-        gestaltAutopilotWaitLeaseDynamicTool,
-        gestaltAgentCapacityRecoveryDynamicTool,
-        gestaltOrgPlanTakeoverDynamicTool,
-        gestaltOrgPlanReplaceExecutorDynamicTool,
-        gestaltManagedPlaywrightDynamicTool,
-      ],
+      dynamicTools: sessionTools(this.goalDriver(session.id)),
       ...(session.model ? { model: session.model } : {}),
       ...this.permissionParams(session),
     };
@@ -2703,4 +2690,20 @@ function decodeFileChanges(
     if (!diff) return [{ path }];
     return [{ path, ...countDiffLines(diff) }];
   });
+}
+
+export function sessionTools(goal: boolean) {
+  return [
+    gestaltQuizDynamicTool,
+    gestaltOrgPlanAttentionDynamicTool,
+    gestaltOrgPlanCheckpointDynamicTool,
+    gestaltOrgPlanHealthDynamicTool,
+    recordHandoffTool,
+    gestaltTestRunnerDynamicTool,
+    ...(goal ? [] : [gestaltAutopilotWaitLeaseDynamicTool]),
+    gestaltAgentCapacityRecoveryDynamicTool,
+    gestaltOrgPlanTakeoverDynamicTool,
+    gestaltOrgPlanReplaceExecutorDynamicTool,
+    gestaltManagedPlaywrightDynamicTool,
+  ];
 }

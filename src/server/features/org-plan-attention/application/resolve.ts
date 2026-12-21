@@ -63,6 +63,7 @@ export interface AttentionResolutionPorts {
     enable(sessionId: string): void;
     disable(sessionId: string): void;
   };
+  onGuidance?(sessionId: string, requestId: string, at: string, guidance: string): void;
   publishSettlement(
     sessionId: string,
     requestId: string,
@@ -148,7 +149,14 @@ export class AttentionResolution implements OrgPlanAttentionResolver {
           return { kind: 'writerUnavailable' };
         }
       }
-      return this.settleAnswered(sessionId, requestId, operationKey, scope, decision.action);
+      return this.settleAnswered(
+        sessionId,
+        requestId,
+        operationKey,
+        scope,
+        decision.action,
+        decision.guidance,
+      );
     }
     // Durable capability belongs to the session/thread, not the relay process.
     if (!writer.capable(sessionId)) return { kind: 'legacyUnsupported' };
@@ -185,6 +193,7 @@ export class AttentionResolution implements OrgPlanAttentionResolver {
       operationKey,
       scope,
       decision.action,
+      decision.guidance,
       resolvedAt,
     );
   }
@@ -195,6 +204,7 @@ export class AttentionResolution implements OrgPlanAttentionResolver {
     operationKey: string,
     scope: string,
     action: 'resume' | 'disableAutopilot',
+    guidance?: string,
     resolvedAt = this.ports.now(),
   ): Resolution {
     if (
@@ -212,6 +222,8 @@ export class AttentionResolution implements OrgPlanAttentionResolver {
       operationKey,
       JSON.stringify({ kind: 'replayed', resolvedAt }),
     );
+    if (action === 'resume' && guidance)
+      this.ports.onGuidance?.(sessionId, requestId, resolvedAt, guidance);
     this.ports.publishSettlement(sessionId, requestId, resolvedAt, 'answered');
     if (action === 'disableAutopilot') this.ports.policy.disable(sessionId);
     else this.ports.policy.enable(sessionId);

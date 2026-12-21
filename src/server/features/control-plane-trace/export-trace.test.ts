@@ -45,6 +45,30 @@ describe('control-plane trace export', () => {
     return exportControlPlaneTrace(path, 's1');
   }
 
+  it.each(['step', 'milestone'])(
+    'recognizes Codex goal ownership at a reported %s even after status eviction',
+    async (kind) => {
+      const trace = await exportEvents([
+        ['autopilot.updated', { enabled: false, goalStatus: 'active' }],
+        [`org-plan.${kind}-checkpointed`, { traceId: 'goal' }],
+        [`org-plan.${kind}-reported`, { traceId: 'goal' }],
+        ...Array.from({ length: 100 }, () => ['session.status.updated', {}] as const),
+        ['autopilot.updated', { enabled: false, goalStatus: 'paused' }],
+      ]);
+      expect(trace.diagnoses).toEqual([]);
+    },
+  );
+
+  it('does not use a later goal to excuse a missing Autopilot schedule', async () => {
+    const trace = await exportEvents([
+      ['autopilot.updated', { enabled: true }],
+      ['org-plan.step-checkpointed', { traceId: 'manual' }],
+      ['org-plan.step-reported', { traceId: 'manual' }],
+      ['autopilot.updated', { enabled: false, goalStatus: 'active' }],
+    ]);
+    expect(trace.diagnoses).toContain('checkpoint persisted, but no continuation was scheduled');
+  });
+
   it.each([false, true])(
     'does not require continuation after a terminal checkpoint (reported: %s)',
     async (reported) => {
