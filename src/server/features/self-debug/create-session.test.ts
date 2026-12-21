@@ -136,7 +136,9 @@ describe('Self DEBUG creation', () => {
     expect(vi.mocked(deps.startTurn).mock.calls[0]?.[1]).toContain(
       'Redacted diagnostic trace: /debug/traces/debug.json',
     );
-    expect(vi.mocked(deps.startTurn).mock.calls[0]?.[1]).toContain('root agent');
+    expect(vi.mocked(deps.startTurn).mock.calls[0]?.[1]).toMatch(
+      /root agent[\s\S]*GitHub app first.*read and write.*gh for event listening.*permission denials/,
+    );
     expect(vi.mocked(deps.startTurn).mock.calls[0]?.[1]).toContain(
       'Do not publish either before the user confirms',
     );

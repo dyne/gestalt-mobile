@@ -503,7 +503,7 @@ describe('autopilot policy', () => {
     ).toMatchObject({ kind: 'observe' });
   });
   it('keeps the only continuation prompt versioned and deterministic', () => {
-    expect(AUTOPILOT_PROMPT_VERSION).toBe('v17');
+    expect(AUTOPILOT_PROMPT_VERSION).toBe('v18');
     expect(AUTOPILOT_CONTINUATION_PROMPT).toContain(
       'Refer to every L1 as L<a> and each nested L2 as L<a>.<b>',
     );
@@ -541,7 +541,9 @@ describe('autopilot policy', () => {
     expect(AUTOPILOT_CONTINUATION_PROMPT).toContain(
       'launch exactly one fresh canonical executor for the next L1',
     );
-    expect(AUTOPILOT_CONTINUATION_PROMPT).toContain('gh pr checks --watch');
+    expect(AUTOPILOT_CONTINUATION_PROMPT).toMatch(
+      /GitHub app first.*read and write.*gh for event listening.*event watcher.*fallback: gh pr checks --watch --fail-fast/,
+    );
     expect(AUTOPILOT_CONTINUATION_PROMPT).toContain('one episode');
     expect(AUTOPILOT_CONTINUATION_PROMPT).toContain('never rely on blocker prose as the signal');
     expect(AUTOPILOT_CONTINUATION_PROMPT).toContain(
