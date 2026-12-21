@@ -45,6 +45,23 @@ choose **Resume** when ready. Use `/goal pause`
 to stop automatic continuation. These commands run locally in Mobile and do
 not delete goals or interrupt a running turn.
 
+## Supervision recovery
+
+Run native tests locally. Choose how to verify additional targets. If you choose
+GitHub Actions, you can save permission in the **Optional guidance** field of a
+permission request. Enter only `/ci allow OWNER/REPO verify/NAME` and resume.
+Use `/ci revoke OWNER/REPO verify/NAME` to remove that grant. It covers the
+named GitHub.com verification branch and draft PR for this plan, including
+leased updates. It grants no merge or deployment rights. Mobile records the
+decision locally. The supervisor still needs its own GitHub access.
+
+Compact Org health returns the latest three accepted milestones, current
+evidence and decision IDs, pending attention and verification grants under
+`continuity`. Full health includes all recorded milestones. Token deltas cover
+root usage from observed L1 work to review acceptance, excluding cached input.
+Missing samples or changed threads yield unknown counts. Review rounds come
+from the supervisor. Blocked time counts overlapping attention requests once.
+
 ## Prerequisites
 
 - Node.js 24 or newer.

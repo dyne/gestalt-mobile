@@ -175,7 +175,10 @@ function matchesAttempt(failure: TraceRow, event: TraceRow): boolean {
   );
 }
 
-function diagnose(events: readonly TraceRow[]): string[] {
+function diagnose(
+  events: readonly TraceRow[],
+  goalActiveAt: (sequence: number) => boolean,
+): string[] {
   const diagnoses: string[] = [];
   if (!events.length) return ['no control-plane events found for this session'];
   const checkpointIndex = events.findLastIndex((event) => event.type.endsWith('-checkpointed'));
@@ -229,10 +232,14 @@ function diagnose(events: readonly TraceRow[]): string[] {
   const terminalCheckpoint = checkpoint?.type === 'org-plan.terminal-review-checkpointed';
   if (terminalCheckpoint && !types.has('org-plan.terminal-review-reported'))
     diagnoses.push('terminal checkpoint persisted, but no report was observed');
+  const report =
+    checkpoint &&
+    matching.find((event) => event.type === checkpoint.type.replace(/-checkpointed$/, '-reported'));
   if (
     !terminalCheckpoint &&
     (types.has('org-plan.step-checkpointed') || types.has('org-plan.milestone-checkpointed')) &&
-    !types.has('autopilot.continuation-scheduled')
+    !types.has('autopilot.continuation-scheduled') &&
+    !(hasIdentity && report && goalActiveAt(report.sequence))
   )
     diagnoses.push('checkpoint persisted, but no continuation was scheduled');
   if (
@@ -367,7 +374,18 @@ export function exportControlPlaneTrace(
       sessionId,
       generatedAt,
       events,
-      diagnoses: diagnose(events),
+      diagnoses: diagnose(events, (sequence) => {
+        // Codex owns active goal continuation. The status at report time can
+        // fall outside the exported tail or be superseded by a later pause.
+        const row = database
+          .prepare(
+            "SELECT payload_json FROM session_events WHERE session_id = ? AND type = 'autopilot.updated' AND sequence < ? ORDER BY sequence DESC LIMIT 1",
+          )
+          .get(sessionId, sequence) as { payload_json: string } | undefined;
+        if (!row) return false;
+        const status = objectPayload(row.payload_json);
+        return status.enabled === false && status.goalStatus === 'active';
+      }),
       selection: {
         statusEventLimit,
         transitionEventLimit,

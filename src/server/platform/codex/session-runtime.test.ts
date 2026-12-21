@@ -14,6 +14,7 @@ import {
 } from '../../../shared/contracts/quiz.js';
 import { gestaltOrgPlanAttentionDynamicTool } from '../../../shared/contracts/org-plan-attention.js';
 import { gestaltOrgPlanCheckpointDynamicTool } from '../../../shared/contracts/org-plan-checkpoint.js';
+import { recordHandoffTool } from '../../../shared/contracts/org-plan-record.js';
 import { gestaltOrgPlanHealthDynamicTool } from '../../../shared/contracts/org-plan-health.js';
 import { gestaltTestRunnerDynamicTool } from '../../../shared/contracts/host-tests.js';
 import { gestaltAutopilotWaitLeaseDynamicTool } from '../../../shared/contracts/autopilot-wait-lease.js';
@@ -23,9 +24,16 @@ import { gestaltOrgPlanTakeoverDynamicTool } from '../../../shared/contracts/org
 import { gestaltOrgPlanReplaceExecutorDynamicTool } from '../../../shared/contracts/org-plan-replace-executor.js';
 import { RelaySession } from '../../features/sessions/model/relay-session.js';
 import { CodexJsonRpcError } from './json-rpc-client.js';
-import { CodexSessionRuntime } from './session-runtime.js';
+import { CodexSessionRuntime, sessionTools } from './session-runtime.js';
 
 describe('CodexSessionRuntime', () => {
+  it('omits scheduler waits on goal threads and retains checkpoint and recording tools', () => {
+    const names = sessionTools(true).map((t) => t.name);
+    expect(names).not.toContain(gestaltAutopilotWaitLeaseDynamicTool.name);
+    expect(names).toContain(gestaltOrgPlanCheckpointDynamicTool.name);
+    expect(names).toContain(recordHandoffTool.name);
+    expect(sessionTools(false)).toContain(gestaltAutopilotWaitLeaseDynamicTool);
+  });
   it('measures the latest root usage once without fetching turn history', async () => {
     let notify: ((notification: { method: string; params: unknown }) => void) | undefined;
     const calls: string[] = [];
@@ -80,6 +88,10 @@ describe('CodexSessionRuntime', () => {
       update('root', 80, 0);
       update('root', 120, 30);
       update('child', 500, 300);
+      expect(runtime.rootSample(session.id)).toEqual({
+        threadId: 'root',
+        total: { inputTokens: 120, cachedInputTokens: 30, outputTokens: 50 },
+      });
       expect(await runtime.readPlanMeasurement(session)).toMatchObject({
         threadTokens: 170,
         weeklyRemainingPercent: 63,
@@ -2197,6 +2209,7 @@ describe('CodexSessionRuntime', () => {
         gestaltOrgPlanAttentionDynamicTool,
         gestaltOrgPlanCheckpointDynamicTool,
         gestaltOrgPlanHealthDynamicTool,
+        recordHandoffTool,
         gestaltTestRunnerDynamicTool,
         gestaltAutopilotWaitLeaseDynamicTool,
         gestaltAgentCapacityRecoveryDynamicTool,
@@ -2739,6 +2752,7 @@ describe('CodexSessionRuntime', () => {
           gestaltOrgPlanAttentionDynamicTool,
           gestaltOrgPlanCheckpointDynamicTool,
           gestaltOrgPlanHealthDynamicTool,
+          recordHandoffTool,
           gestaltTestRunnerDynamicTool,
           gestaltAutopilotWaitLeaseDynamicTool,
           gestaltAgentCapacityRecoveryDynamicTool,

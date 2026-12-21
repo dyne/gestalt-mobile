@@ -122,6 +122,9 @@ import {
 } from './features/agent-activity/registry.js';
 import { SupervisionTakeover } from './features/autopilot/application/takeover-supervision.js';
 import { SqliteSupervisionTakeoverStore } from './platform/persistence/sqlite-supervision-takeover-store.js';
+import { recordHandoffTool } from '../shared/contracts/org-plan-record.js';
+import { PlanContinuity } from './features/plans/application/plan-continuity.js';
+import { SqlitePlanContinuity } from './platform/persistence/sqlite-plan-continuity.js';
 import { SqliteOrgGoals } from './platform/persistence/sqlite-org-goals.js';
 import { matchesGoal, PlanGoalSupervision } from './features/plans/application/org-plan-goal.js';
 import { SqliteRuntimeReleaseStore } from './platform/persistence/sqlite-runtime-release-store.js';
@@ -604,6 +607,18 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     ordinaryTurnPending(sessionId) ||
     (orgPlanLaunches.forSession(sessionId)?.phase === 'submitting' &&
       !orgPlanLaunches.forSession(sessionId)?.manualRecoveryTurnId);
+  const continuityStore = new SqlitePlanContinuity(database);
+  const continuity = (id: string) => {
+    const plan = supervisedPlans.findCurrent(id);
+    const identity = supervisedPlans.identity(id);
+    const session = sessions.find(id);
+    if (!plan || !identity || !session?.lastOrgPlan?.supervision || !session.lastOrgPlan.attached)
+      return null;
+    const owner = takeoverStore.owner(identity);
+    if (owner && owner.sessionId !== id) return null;
+    const key = JSON.stringify([session.workspacePath, identity, plan.steps[0]?.id, plan.title]);
+    return new PlanContinuity(continuityStore, key, plan);
+  };
   const goals = new SqliteOrgGoals(database);
   const goalStatus = (id: string) => {
     const binding = goals.binding(id);
@@ -1093,6 +1108,8 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     const interaction = interactions
       .snapshot(sessionId)
       .find((item) => item.requestId === requestId);
+    if (interaction?.kind === 'orgPlanAttention')
+      continuity(sessionId)?.resolve(sessionId, requestId, Date.parse(occurredAt));
     events.publish(
       journal.append(
         sessionId,
@@ -1433,7 +1450,15 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           ? { attentionReason: (interaction.payload as OrgPlanAttention).reason }
           : {}),
       });
-      if (interaction.kind === 'orgPlanAttention') void planGoals.pause(sessionId).catch(() => {});
+      if (interaction.kind === 'orgPlanAttention') {
+        continuity(sessionId)?.block(
+          sessionId,
+          interaction.requestId,
+          (interaction.payload as OrgPlanAttention).reason,
+          Date.parse(interaction.requestedAt),
+        );
+        void planGoals.pause(sessionId).catch(() => {});
+      }
       autopilot.semanticEvent(sessionId, 'interactionChanged');
       const updated = RelaySession.rehydrate(session).requestInteraction(
         interaction,
@@ -1490,6 +1515,10 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           updatedAt: occurredAt,
         };
         sessions.save(updated);
+        continuity(sessionId)?.observe(
+          runtime?.rootSample(sessionId) ?? null,
+          Date.parse(occurredAt),
+        );
         events.publish(journal.append(sessionId, 'session.updated', updated, occurredAt));
       }
       events.publish(
@@ -1829,6 +1858,21 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               }) === true
             );
           }
+          const currentRoot =
+            origin.kind === 'root' &&
+            !!session.activeTurnId &&
+            origin.physicalThreadId === session.threadId &&
+            origin.physicalTurnId === session.activeTurnId;
+          if (request.method === 'item/tool/call' && toolCall?.tool === recordHandoffTool.name) {
+            const accepted =
+              currentRoot && continuity(sessionId)?.record(toolCall.arguments) === true;
+            return (
+              runtime?.resolveServerRequest(sessionId, String(request.id), {
+                success: true,
+                contentItems: [{ type: 'inputText', text: JSON.stringify({ accepted }) }],
+              }) === true
+            );
+          }
           if (isOrgPlanHealthCall(request)) {
             const observedPlan = supervisedPlans.find(sessionId);
             let executorBinding =
@@ -1891,11 +1935,15 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                 : current;
             const executorReplacement = autopilot.executorReplacement(sessionId, snapshot);
             const args = parseOrgPlanHealthArguments(toolCall?.arguments)!;
+            const handoff = currentRoot
+              ? (continuity(sessionId)?.snapshot(args.view === 'compact') ?? null)
+              : null;
             const healthReport =
               args.view === 'compact'
                 ? supervisionSnapshots.read(
                     sessionId,
                     compactSupervisionSnapshot({
+                      continuity: handoff,
                       autopilot: snapshot,
                       plan: supervisedPlans.find(sessionId),
                       planIdentity: supervisedPlans.identity(sessionId),
@@ -1919,6 +1967,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                     args.sinceRevision,
                   )
                 : {
+                    continuity: handoff,
                     ...(snapshot.goalStatus
                       ? nativeGoalControl(snapshot.goalStatus)
                       : {
@@ -2034,6 +2083,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               origin.kind === 'root' && origin.physicalTurnId === session.activeTurnId;
             const registration =
               rootOwned &&
+              !goalStatus(sessionId) &&
               (lease.version === 2
                 ? autopilot.registerProactiveWait(sessionId, {
                     id: lease.reportId,
@@ -2218,6 +2268,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         },
         sessionScratch,
         runtimeReleases,
+        (id) => Boolean(goalStatus(id)),
       )
     : null;
   runtime?.onServerResponseSettled((sessionId, requestId, outcome) => {
@@ -2414,6 +2465,8 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     };
   }
   const attentionResolution = new AttentionResolution({
+    onGuidance: (id, request, at, guidance) =>
+      continuity(id)?.resolve(id, request, Date.parse(at), guidance),
     operations: {
       find: (id, requestId) => interactions.find(id, requestId),
       terminalOperation: (id, requestId) => interactions.terminalOperation(id, requestId),

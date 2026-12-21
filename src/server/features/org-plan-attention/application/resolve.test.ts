@@ -80,6 +80,25 @@ function fixture(acknowledged = false) {
 }
 
 describe('attention resolution', () => {
+  it('exposes human guidance only once after successful settlement', async () => {
+    const f = fixture(true);
+    const command = '/ci allow owner/repo verify/test';
+    f.input.response = toOrgPlanAttentionToolResponse({ action: 'resume', guidance: command });
+    const onGuidance = vi.fn();
+    f.ports.onGuidance = onGuidance;
+    f.ports.operations.settleOperation = () => false;
+    await f.resolver.resolve(f.input);
+    expect(onGuidance).not.toHaveBeenCalled();
+    f.ports.operations.settleOperation = () => true;
+    await f.resolver.resolve(f.input);
+    await f.resolver.resolve(f.input);
+    expect(onGuidance).toHaveBeenCalledExactlyOnceWith(
+      'session',
+      'request',
+      f.ports.now(),
+      command,
+    );
+  });
   it('delivers before durable settlement and publishes only after replay is durable', async () => {
     const f = fixture();
     const accepted = await f.resolver.resolve(f.input);

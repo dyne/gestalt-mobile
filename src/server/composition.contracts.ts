@@ -537,7 +537,12 @@ async function composeAuthorizedApp(options: ComposeRelayAppOptions) {
       expiresAt: '2099-09-01T00:00:00.000Z',
     });
   store.close();
-  const app = await composeRelayApp({ ...options, homeDirectory });
+  const app = await composeRelayApp({
+    // Keep host role defaults out of the synthetic executor catalog.
+    launchEnvironment: { ...process.env, GESTALT_HOME: join(homeDirectory, '.gestalt') },
+    ...options,
+    homeDirectory,
+  });
   const inject = app.inject.bind(app) as (options: unknown) => Promise<unknown>;
   app.inject = ((
     request: string | { headers?: Record<string, string>; [key: string]: unknown },
@@ -1338,6 +1343,19 @@ describe('production composition', () => {
         enabled: true,
         health: expect.any(Object),
       });
+      const handoff = {
+        l1Id: 'parent',
+        reviewRounds: 0,
+        evidence: ['run:42'],
+        decisions: ['target'],
+      };
+      expect(await call('gestalt_org_plan_record', handoff)).toEqual({ accepted: true });
+      const recorded = await call('gestalt_org_plan_health', {
+        view: 'compact',
+        sinceRevision: initial.revision,
+      });
+      expect(recorded.changes.continuity.current).toEqual(handoff);
+      expect((await call('gestalt_org_plan_health', {})).continuity.current).toEqual(handoff);
       const run = await call('gestalt_test_runner', {
         operation: 'start',
         suite: 'controlled',
@@ -7171,6 +7189,41 @@ describe('production composition', () => {
   });
 
   describeCompositionConcern('attention', () => {
+    it('recovers scoped CI approval from the human resolution through compact root health', async () => {
+      const { app, sessionId, handles } = await createProductionAutopilotFixture({
+        autopilotSchedule: () => () => {},
+      });
+      onTestFinished(() => app.close());
+      const handle = handles.find((candidate) => candidate.request)!;
+      await expect(handle.request!(attentionCall(692, 'permissionRequired'))).resolves.toEqual(
+        toOrgPlanAttentionAcknowledgement(),
+      );
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/sessions/${sessionId}/attention/692/resolve`,
+        payload: {
+          operationKey: 'verification-grant',
+          action: 'resume',
+          guidance: '/ci allow demo/project verify/windows',
+        },
+      });
+      expect(response.statusCode).toBe(202);
+      const session = (await app.inject(`/api/sessions/${sessionId}`)).json();
+      const result = (await handle.request!({
+        id: 693,
+        method: 'item/tool/call',
+        params: {
+          threadId: session.threadId,
+          turnId: session.activeTurnId,
+          tool: 'gestalt_org_plan_health',
+          arguments: { view: 'compact' },
+        },
+      })) as { contentItems: Array<{ text: string }> };
+      expect(JSON.parse(result.contentItems[0].text).snapshot.continuity).toMatchObject({
+        pending: [],
+        githubVerification: [{ repository: 'demo/project', branch: 'verify/windows' }],
+      });
+    });
     it('coalesces concurrent attention guidance and rejects a competing operation before replaying settlement', async () => {
       const fixture = await createProductionAutopilotFixture({
         autopilotSchedule: () => () => {},
