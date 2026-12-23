@@ -259,6 +259,8 @@ test('Configuration contains keyboard focus and preserves active chat, scroll an
   await page.keyboard.press('Tab');
   await expect(dialog.getByText('Org Plan agents', { exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(dialog.getByText('Git commits', { exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(dialog.getByRole('textbox', { name: 'Startup default' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(copy).toBeFocused();
@@ -330,6 +332,50 @@ test('Configuration scrolls Settings within a short viewport and keeps Close vis
 });
 
 for (const width of [320, 1280]) {
+  test(`Configuration saves Git identity and signing at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 800 });
+    await mockAuthenticatedStatus(page);
+    await mockHostStatus(page);
+    await mockStartupSettings(page);
+    let value = { name: '', email: '', fingerprint: '' };
+    await page.route('**/api/configuration/git-commit', (route) => {
+      if (route.request().method() === 'PUT') value = route.request().postDataJSON();
+      return route.fulfill({ json: value });
+    });
+    await page.route('**/api/configuration/git-commit/test', (route) =>
+      route.fulfill({ json: { verified: true } }),
+    );
+    await new ChatRelayFixture(page).install([]);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    await page.getByRole('button', { name: 'Configuration', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Configuration' });
+    const summary = dialog.getByText('Git commits', { exact: true });
+    await summary.click();
+    await dialog.getByLabel('Committer name').fill('Fixture');
+    await dialog.getByLabel('Committer email').fill('user@example.invalid');
+    const key = dialog.getByLabel(/GPG fingerprint/);
+    await key.fill('ab'.repeat(20));
+    await dialog.getByRole('button', { name: 'Test signing' }).click();
+    await expect(dialog.getByText(/Test signature verified/)).toBeVisible();
+    const save = dialog.getByRole('button', { name: 'Save Git settings' });
+    await save.click();
+    await expect(dialog.getByText('Git settings saved.')).toBeVisible();
+    await summary.click();
+    await summary.click();
+    await expect(key).toHaveValue('AB'.repeat(20));
+    await save.scrollIntoViewIfNeeded();
+    expect(
+      await dialog
+        .locator('.configuration-content')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('git-settings-' + width + '.png') });
+    await key.fill('');
+    await save.click();
+    await expect(dialog.getByText('Git settings saved.')).toBeVisible();
+    expect(value.fingerprint).toBe('');
+  });
   test(`Configuration keeps Org Plan controls usable at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 800 });
     await mockAuthenticatedStatus(page);

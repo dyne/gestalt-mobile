@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { registerGitCommitSettings, type GitCommitConfiguration } from './git-commit/endpoint.js';
 import type { FastifyInstance } from 'fastify';
 import { registerGetHostStatus } from './get-host-status/endpoint.js';
 import type { HostStatusReader } from './get-host-status/use-case.js';
@@ -23,7 +24,9 @@ export function registerConfigurationRoutes(
   httpProxySettings?: HttpProxySettings,
   goalSettings?: GoalSettings,
   orgPlanModels?: OrgPlanModels,
+  gitCommitSettings?: GitCommitConfiguration,
 ): void {
+  if (gitCommitSettings) registerGitCommitSettings(app, gitCommitSettings);
   if (orgPlanModels) registerOrgPlanModels(app, orgPlanModels);
   if (goalSettings) registerGoalSettings(app, goalSettings);
   if (hostStatus) registerGetHostStatus(app, hostStatus);

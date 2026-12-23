@@ -3,6 +3,28 @@
 Mobile-first web relay for [Gestalt](https://dyne.org/gestalt) orchestrated
 development with durable Codex sessions.
 
+## Git commits
+
+Open **Configuration → Git commits** to set the author and committer name
+and email for this host. Enter a full OpenPGP fingerprint to require signing.
+**Test signing** signs and verifies a disposable commit without changing the
+saved settings or a workspace. Unlock the key on the host if needed. Save the
+identity with an empty fingerprint for unsigned commits, or clear all three
+fields to restore Git defaults. The settings file is
+`~/.codex-gestalt/gestalt-mobile/git.json`. It holds no private key or passphrase.
+
+Mobile's `gestalt_git_commit` tool reads the saved settings for each request.
+Review and stage the intended files first. The tool takes a workspace-relative
+repository root and a commit message. It uses Git plumbing without running
+repository hooks on the host. Run project checks separately. Git metadata must
+be inside the workspace. A signing failure leaves the branch unchanged.
+Push the resulting commit directly to preserve its signature.
+
+New Mobile agent processes and Gestalt CLI sessions inherit the settings for
+ordinary Git commands. Restart existing shell sessions to refresh them.
+Process defaults cannot enforce identity for commands that explicitly override
+them, remote API-created commits or commits created by GitHub during a merge.
+
 ## Org Plan agent defaults
 
 Open **Configuration → Org Plan agents** to choose a model and thinking depth

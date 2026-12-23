@@ -11,6 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import { relayFeedback } from '../feedback/relay-messages.js';
   import type { ToastQueue } from '../feedback/toast-queue.js';
   import { themes, type ThemeId } from '../theme/theme-registry.js';
+  import GitCommitSettings from './GitCommitSettings.svelte';
   import OrgPlanModels from './OrgPlanModels.svelte';
   import HostStatus from './HostStatus.svelte';
   import HttpProxySettings from './HttpProxySettings.svelte';
@@ -62,6 +63,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let dialog: HTMLDialogElement;
   let polling: (() => void) | undefined;
   let opened = $state(false);
+  let editingGit = $state(false);
   let editingOrgModels = $state(false);
   let snapshot = $state.raw<HostStatusSnapshot | null>(null);
   let stale = $state(false);
@@ -104,6 +106,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     stopReading();
     opened = false;
     editingOrgModels = false;
+    editingGit = false;
     onclose();
   }
 
@@ -184,6 +187,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <details bind:open={editingOrgModels}>
           <summary>Org Plan agents</summary>
           {#if opened && editingOrgModels}<OrgPlanModels {toastQueue} />{/if}
+        </details>
+        <details bind:open={editingGit}>
+          <summary>Git commits</summary>
+          {#if opened && editingGit}<GitCommitSettings {toastQueue} />{/if}
         </details>
         <StartupSettings active={opened} {toastQueue} />
         <HttpProxySettings active={opened} {toastQueue} />

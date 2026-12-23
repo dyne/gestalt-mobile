@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 
-type ConfigName = 'origin' | 'preview';
+type ConfigName = 'origin' | 'preview' | 'git';
 
 function configPath(home: string, name: ConfigName): string {
   return join(home, '.codex-gestalt', 'gestalt-mobile', `${name}.json`);
