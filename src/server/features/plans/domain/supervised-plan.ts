@@ -46,6 +46,7 @@ export type PlanStepDescription = Readonly<{
 
 /** Optional telemetry recorded by the org-plan lifecycle for either plan level. */
 export type PlanStepMeasurement = Readonly<{
+  agentCreatedAt?: string;
   startedAt?: string;
   updatedAt?: string;
   completedAt?: string;

@@ -873,6 +873,7 @@ describe('CodexSessionRuntime', () => {
                       id: 'child-1',
                       status: { type: 'active' },
                       agentNickname: 'one',
+                      createdAt: 1767225600,
                       agentRole: 'worker',
                       source: {
                         subagent: {
@@ -914,6 +915,7 @@ describe('CodexSessionRuntime', () => {
       {
         id: 'child-1',
         nickname: 'one',
+        createdAt: '2026-01-01T00:00:00.000Z',
         role: 'worker',
         model: 'gpt-5.6-luna',
         taskPath: '/root/l4_g2',

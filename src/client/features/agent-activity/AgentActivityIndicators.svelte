@@ -45,6 +45,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     role?: string;
     model?: string;
     state: AgentActivityState;
+    createdAt?: string;
     lastActivityAt: string;
     latestProgress?: Readonly<{ text: string; occurredAt: string }>;
   }>;
@@ -123,6 +124,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         ...(child.role ? { role: child.role } : {}),
         ...(child.model ? { model: child.model } : {}),
         state: child.state,
+        createdAt: child.createdAt,
         lastActivityAt: child.lastActivityAt,
         ...(child.latestProgress ? { latestProgress: child.latestProgress } : {}),
       })),
@@ -244,6 +246,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 title={new Date(agent.lastActivityAt).toLocaleString()}
                 >{compactStatus(agent.state, agent.lastActivityAt)}</time
               >
+              {#if agent.createdAt}
+                <time datetime={agent.createdAt}
+                  >Created {new Date(agent.createdAt).toLocaleString()}</time
+                >
+              {/if}
             </li>
           {/each}
         {:else}
@@ -288,6 +295,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               >
                 Last active {compactElapsedTime(child.lastActivityAt, now)} ago
               </time>
+              {#if child.createdAt}
+                <time datetime={child.createdAt}
+                  >Created {new Date(child.createdAt).toLocaleString()}</time
+                >
+              {/if}
             </li>
           {/each}
         </ul>

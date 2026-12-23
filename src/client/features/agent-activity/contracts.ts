@@ -18,6 +18,7 @@ export type AgentActivitySnapshot = Readonly<{
   };
   subagents: readonly {
     id: string;
+    createdAt?: string;
     nickname?: string;
     role?: string;
     model?: string;
@@ -88,6 +89,9 @@ export function isAgentActivitySnapshot(
     return (
       validText(actor.state, 32) &&
       states.has(actor.state as AgentActivityState) &&
+      (actor.createdAt === undefined ||
+        (validText(actor.createdAt, 64) &&
+          Number.isFinite(Date.parse(actor.createdAt as string)))) &&
       validText(actor.observedAt, 64) &&
       validText(actor.lastActivityAt, 64) &&
       !Number.isNaN(Date.parse(actor.observedAt as string)) &&

@@ -142,6 +142,7 @@ export class AgentActivityRegistry {
     occurredAt: string,
     children: readonly {
       id: string;
+      createdAt?: string;
       status?: string;
       qualified?: boolean;
       nickname?: string;
@@ -162,6 +163,7 @@ export class AgentActivityRegistry {
         kind: 'collaboration',
         childId: child.id,
         childThreadId: child.id,
+        ...(child.createdAt ? { childCreatedAt: child.createdAt } : {}),
         ...(child.status ? { childStatus: child.status } : {}),
         ...(child.nickname ? { childNickname: child.nickname } : {}),
         ...(child.role ? { childRole: child.role } : {}),

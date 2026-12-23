@@ -150,11 +150,29 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     return text.length > 120 ? `${text.slice(0, 117)}…` : text;
   }
 
+  function executionTime(step: PlanStep): string | undefined {
+    const { agentCreatedAt, completedAt, startedAt } = step.measurement ?? {};
+    const start = agentCreatedAt ?? startedAt;
+    if (step.state !== 'DONE' || !start || !completedAt) return;
+    const seconds = Math.floor((Date.parse(completedAt) - Date.parse(start)) / 1000);
+    if (!Number.isFinite(seconds) || seconds < 0) return;
+    return (
+      [
+        Math.floor(seconds / 86400) + 'd',
+        (Math.floor(seconds / 3600) % 24) + 'h',
+        (Math.floor(seconds / 60) % 60) + 'm',
+        (seconds % 60) + 's',
+      ]
+        .filter((part) => !part.startsWith('0'))
+        .join(' ') || '0s'
+    );
+  }
+
   function measurementSummary(step: PlanStep): string {
     const measurement = step.measurement;
     if (!measurement) return 'Measurements unavailable';
     const values: string[] = [];
-    if (measurement.elapsedSeconds !== undefined)
+    if (measurement.elapsedSeconds !== undefined && !executionTime(step))
       values.push(
         `${Math.floor(measurement.elapsedSeconds / 60)}m ${measurement.elapsedSeconds % 60}s elapsed`,
       );
@@ -162,7 +180,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       values.push(`${measurement.weeklyPercentUsed}% observed account-wide usage`);
     if (measurement.tokensUsed !== undefined)
       values.push(`${measurement.tokensUsed.toLocaleString()} tokens used`);
-    return values.join(' · ') || 'Measurements unavailable';
+    return values.join(' · ') || (executionTime(step) ? '' : 'Measurements unavailable');
   }
 
   function descriptionEntries(step: PlanStep): Array<readonly [string, string]> {
@@ -238,11 +256,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     {:else}
       <ol class="plan-steps">
         {#each plan.steps as step, l1Index (step.id)}
+          {@const duration = executionTime(step)}
           <li>
             <details bind:this={detailsById[step.id]} data-step-id={step.id} open={isOpen(step.id)}>
               <summary>
                 <strong
-                  ><span class="position">{orgPlanPosition(l1Index + 1)}</span> {step.title}</strong
+                  ><span class="position">{orgPlanPosition(l1Index + 1)}</span>
+                  {step.title}{#if duration}
+                    <small class="measurement">· {duration}</small>{/if}</strong
                 >
                 <span
                   >{step.state} · Priority {step.priority}{step.reviewStatus
@@ -252,6 +273,18 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 {#if !compact}<span>{summary(step)}</span>{/if}
                 {#if !compact}<span class="measurement">{measurementSummary(step)}</span>{/if}
               </summary>
+              {#if step.measurement?.agentCreatedAt}
+                <p>
+                  Agent created <time datetime={step.measurement.agentCreatedAt}
+                    >{new Date(step.measurement.agentCreatedAt).toLocaleString()}</time
+                  >
+                  {#if step.state === 'DONE' && step.measurement.completedAt}
+                    · Completed <time datetime={step.measurement.completedAt}
+                      >{new Date(step.measurement.completedAt).toLocaleString()}</time
+                    >
+                  {/if}
+                </p>
+              {/if}
               {#each descriptionEntries(step) as [label, value] (label)}
                 <p>
                   <strong>{label}:</strong>

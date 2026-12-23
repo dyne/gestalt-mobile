@@ -33,6 +33,7 @@ export type RootAgentActivity = Readonly<{
   lastActivityAt: string;
 }>;
 export type SubagentActivity = Readonly<{
+  createdAt?: string;
   id: string;
   threadId?: string;
   nickname?: string;
@@ -100,6 +101,7 @@ export type AgentActivityFact = Readonly<{
   turnId?: string;
   status?: string;
   childId?: string;
+  childCreatedAt?: string;
   childThreadId?: string;
   childNickname?: string;
   childRole?: string;
@@ -254,7 +256,12 @@ export function projectAgentActivity(
         before?.canonicalTaskName === 'final_review' ||
         fact.childRole === 'org-plan-reviewer';
       const outcome = childOutcome(fact.childStatus, fact.collaborationAction, before?.outcome);
+      const createdAt =
+        fact.childCreatedAt ??
+        before?.createdAt ??
+        (fact.collaborationAction === 'spawn_agent' ? fact.occurredAt : undefined);
       const child: SubagentActivity = Object.freeze({
+        ...(createdAt ? { createdAt } : {}),
         id: fact.childId,
         ...(fact.childThreadId
           ? { threadId: fact.childThreadId }
@@ -461,6 +468,7 @@ function semantic(snapshot: AgentActivitySnapshot): unknown {
     subagents: snapshot.subagents.map((child) => ({
       id: child.id,
       threadId: child.threadId,
+      createdAt: child.createdAt,
       nickname: child.nickname,
       role: child.role,
       contextUsedPercent: child.contextUsedPercent,
