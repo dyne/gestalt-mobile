@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { gitCommitTool } from '../shared/contracts/git-commit.js';
+import { gitSettingsStore } from './platform/persistence/git-commit-settings.js';
+import { commitEnvironment } from './platform/git/commit-environment.js';
+import { commitStaged, testSigning } from './platform/git/staged-commit.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -944,6 +948,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     transportGit,
   );
   const homeDirectory = options.homeDirectory ?? homedir();
+  const gitSettings = gitSettingsStore(homeDirectory);
   const codexResetStore = new SqliteCodexResetStore(homeDirectory);
   const codexAutoReset = new CodexAutoReset(codexResetStore, randomUUID);
   const sessionScratch = new FilesystemSessionScratch(
@@ -1863,6 +1868,51 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             !!session.activeTurnId &&
             origin.physicalThreadId === session.threadId &&
             origin.physicalTurnId === session.activeTurnId;
+          if (request.method === 'item/tool/call' && toolCall?.tool === gitCommitTool.name) {
+            const active = () => {
+              const current = sessions.find(sessionId);
+              if (
+                !current ||
+                current.executionPolicy?.sandbox === 'read-only' ||
+                current.workspacePath !== session.workspacePath ||
+                current.threadId !== session.threadId
+              )
+                return false;
+              if (origin.kind === 'root')
+                return currentRoot && current.activeTurnId === origin.physicalTurnId;
+              return (
+                origin.kind === 'child' &&
+                !!origin.physicalThreadId &&
+                !!origin.physicalTurnId &&
+                runtime?.hasActiveChildTurn(
+                  sessionId,
+                  origin.physicalThreadId,
+                  origin.physicalTurnId,
+                ) === true
+              );
+            };
+            const result = active()
+              ? await gitSettings
+                  .read()
+                  .then((settings) =>
+                    commitStaged(
+                      root,
+                      session.workspacePath,
+                      toolCall.arguments,
+                      settings,
+                      launchEnvironment,
+                      active,
+                    ),
+                  )
+                  .catch(() => ({ error: 'GIT_SETTINGS_UNAVAILABLE' }))
+              : { error: 'INACTIVE_CALLER' };
+            return (
+              runtime?.resolveServerRequest(sessionId, String(request.id), {
+                success: !('error' in result),
+                contentItems: [{ type: 'inputText', text: JSON.stringify(result) }],
+              }) === true
+            );
+          }
           if (request.method === 'item/tool/call' && toolCall?.tool === recordHandoffTool.name) {
             const accepted =
               currentRoot && continuity(sessionId)?.record(toolCall.arguments) === true;
@@ -2269,6 +2319,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         sessionScratch,
         runtimeReleases,
         (id) => Boolean(goalStatus(id)),
+        async () => commitEnvironment(await gitSettings.read(), launchEnvironment),
       )
     : null;
   runtime?.onServerResponseSettled((sessionId, requestId, outcome) => {
@@ -3119,6 +3170,10 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         { data: effectiveDataDir, workspace: root },
         nodeHostMetrics,
       ),
+      gitCommitSettings: {
+        ...gitSettings,
+        test: (settings) => testSigning(settings, launchEnvironment),
+      },
       orgPlanModels: {
         read: () => roleDefaults.read(),
         save: (role, pair) => roleDefaults.save(role, pair),
@@ -3659,7 +3714,11 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           gitSummaries.invalidate(path);
         },
         pull: async (path) => {
-          await pullRebase(path, transportGit);
+          const identity = commitEnvironment(await gitSettings.read(), outboundEnvironment);
+          await pullRebase(
+            path,
+            gitTransport({ ...outboundEnvironment, ...identity }, proxyOverrides !== undefined),
+          );
           gitSummaries.invalidate(path);
         },
         checkout: async (path, branch) => {

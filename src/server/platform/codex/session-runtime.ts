@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { gitCommitTool } from '../../../shared/contracts/git-commit.js';
 import { resolvePolicyModel } from '../../../shared/model-class.js';
 import { ORG_PLAN_CAPABILITIES } from '../plans/org-plan-capabilities.js';
 import { matchesGoal } from '../../features/plans/application/org-plan-goal.js';
@@ -323,6 +324,7 @@ export class CodexSessionRuntime {
     private readonly scratch?: SessionScratch,
     private readonly runtimeReleases?: RuntimeReleaseStore,
     private readonly goalDriver: (id: string) => boolean = () => false,
+    private readonly gitEnvironment?: () => Promise<Record<string, string>>,
   ) {
     void _legacyProcesses;
     void _legacyRequestTimeoutMs;
@@ -1914,6 +1916,15 @@ export class CodexSessionRuntime {
     }
   }
 
+  hasActiveChildTurn(sessionId: string, threadId: string, turnId: string): boolean {
+    const resource = this.sessions.get(sessionId);
+    return (
+      !!resource?.active &&
+      resource.childThreads.has(threadId) &&
+      resource.turnThreads.get(turnId) === threadId
+    );
+  }
+
   private holdServerRequest(
     resource: SessionResource,
     request: { id: number; method: string; params: unknown },
@@ -2025,6 +2036,7 @@ export class CodexSessionRuntime {
       const token = randomUUID();
       const skillsConfig =
         purpose === 'execution' ? await this.resolveSkills?.(session) : undefined;
+      const gitEnv = purpose === 'execution' ? await this.gitEnvironment?.() : undefined;
       const modelConfig =
         purpose === 'execution' ? ((await this.resolveModelConfig?.(session)) ?? {}) : {};
       const scratch = await this.scratch?.allocate(session);
@@ -2033,9 +2045,13 @@ export class CodexSessionRuntime {
       const process = this.launch({
         profile: session.profile,
         cwd: session.workspacePath,
-        ...(lease || this.planMeasurementBaseUrl || scratch
+        ...(lease ||
+        this.planMeasurementBaseUrl ||
+        scratch ||
+        (gitEnv && Object.keys(gitEnv).length)
           ? {
               environment: {
+                ...gitEnv,
                 ...scratch?.environment,
                 ...(lease
                   ? {
@@ -2700,6 +2716,7 @@ function decodeFileChanges(
 
 export function sessionTools(goal: boolean) {
   return [
+    gitCommitTool,
     gestaltQuizDynamicTool,
     gestaltOrgPlanAttentionDynamicTool,
     gestaltOrgPlanCheckpointDynamicTool,
