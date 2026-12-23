@@ -120,6 +120,7 @@ type PendingRequest = {
 };
 
 export type DirectChildThread = Readonly<{
+  createdAt?: string;
   id: string;
   status?: string;
   /** `thread/list` omitted or changed its documented status shape. */
@@ -1396,10 +1397,15 @@ export class CodexSessionRuntime {
             rawStatus === 'systemError'
               ? rawStatus
               : undefined;
+          // Codex thread creation is in Unix seconds, independent of roster refresh time.
+          const createdAt = boundedNonNegativeInteger(value.createdAt);
           childIds.add(value.id);
           return [
             {
               id: value.id,
+              ...(createdAt !== null && createdAt > 0 && createdAt <= 253402300799
+                ? { createdAt: new Date(createdAt * 1000).toISOString() }
+                : {}),
               ...(status ? { status } : { status: 'notLoaded', qualified: false }),
               ...(typeof value.agentNickname === 'string' && value.agentNickname.length <= 128
                 ? { nickname: value.agentNickname }

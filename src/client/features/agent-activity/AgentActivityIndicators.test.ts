@@ -24,6 +24,7 @@ describe('AgentActivityIndicators', () => {
           subagents: [
             {
               id: 'child',
+              createdAt: '2026-01-01T00:00:00.000Z',
               canonicalTaskName: 'l1',
               state: 'working',
               observedAt: at,
@@ -33,6 +34,9 @@ describe('AgentActivityIndicators', () => {
           ],
         },
       });
+      expect(screen.getByText(/^Created /).getAttribute('datetime')).toBe(
+        '2026-01-01T00:00:00.000Z',
+      );
       expect(screen.getByText(text)).toBeTruthy();
       expect(container.querySelector('img')).toBeNull();
       const row = screen.getByText(text).closest('li')!;

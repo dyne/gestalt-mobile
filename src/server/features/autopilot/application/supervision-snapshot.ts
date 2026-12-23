@@ -197,6 +197,7 @@ export function compactSupervisionSnapshot(input: Input) {
       agents: agents.slice(0, 8).map((agent) => ({
         id: id(agent.id),
         threadId: id(agent.threadId),
+        ...(agent.createdAt ? { createdAt: agent.createdAt } : {}),
         position: id(agent.canonicalPosition),
         state: agent.state,
         reason: agent.reason,

@@ -13,6 +13,7 @@ export function toAgentActivityDto(snapshot: AgentActivitySnapshot): Record<stri
     root: snapshot.root,
     subagents: snapshot.subagents.slice(0, 64).map((child) => ({
       id: child.id,
+      ...(child.createdAt ? { createdAt: child.createdAt } : {}),
       ...(child.nickname ? { nickname: child.nickname } : {}),
       ...(child.role ? { role: child.role } : {}),
       ...(child.model ? { model: child.model } : {}),

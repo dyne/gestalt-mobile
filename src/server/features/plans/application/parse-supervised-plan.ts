@@ -303,6 +303,7 @@ function makeStep(heading: ParsedHeading): PlanStep | null {
 }
 
 const measurementProperties = {
+  AGENT_CREATED_AT: 'agentCreatedAt',
   STARTED_AT: 'startedAt',
   UPDATED_AT: 'updatedAt',
   COMPLETED_AT: 'completedAt',

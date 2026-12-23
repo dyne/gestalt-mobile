@@ -107,6 +107,21 @@ afterEach(() => {
 });
 
 describe('PlanView', () => {
+  for (const compact of [false, true])
+    it(`shows wall time alongside completed L1 titles (compact=${compact})`, () => {
+      const measurement = {
+        agentCreatedAt: '2026-01-01T00:00:00Z',
+        completedAt: '2026-01-02T01:03:04Z',
+        elapsedSeconds: 3,
+      };
+      render(PlanView, { compact, state: ready({ steps: [{ ...otherL1, measurement }] }) });
+      const row = detail(otherL1.id);
+      expect(row.querySelector('summary strong')?.textContent).toContain('1d 1h 3m 4s');
+      expect(Array.from(row.querySelectorAll('time'), (t) => t.dateTime)).toEqual([
+        measurement.agentCreatedAt,
+        measurement.completedAt,
+      ]);
+    });
   it('summarizes fields and progress without scrolling chat or closing a plan', async () => {
     const onopenfull = vi.fn();
     const longNotes = 'Long background content. '.repeat(30);

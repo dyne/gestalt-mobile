@@ -5,8 +5,30 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { AgentActivityRegistry } from './registry.js';
+import { toAgentActivityDto } from './activity-dto.js';
 const at = '2026-01-01T00:00:00.000Z';
 describe('agent activity registry', () => {
+  it('retains thread creation across later activity and roster refreshes', () => {
+    const registry = new AgentActivityRegistry(vi.fn());
+    registry.observe({
+      sessionId: 's',
+      occurredAt: at,
+      kind: 'collaboration',
+      childId: 'a',
+      collaborationAction: 'spawn_agent',
+    });
+    expect(registry.snapshot('s', at).subagents[0]?.createdAt).toBe(at);
+    const createdAt = '2025-12-31T23:59:59.000Z';
+    registry.childrenReconciled('s', at, [{ id: 'a', createdAt }]);
+    const snapshot = registry.childrenReconciled('s', '2026-01-02T00:00:00.000Z', [
+      { id: 'a' },
+      { id: 'b' },
+    ]);
+    expect(toAgentActivityDto(snapshot)).toMatchObject({
+      subagents: [{ id: 'a', createdAt }, { id: 'b' }],
+    });
+    expect(snapshot.subagents[1]?.createdAt).toBeUndefined();
+  });
   it('publishes progress as display-only without rearming reconciliation or invalidating observations', () => {
     const publish = vi.fn();
     const schedule = vi.fn(() => () => {});

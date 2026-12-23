@@ -176,12 +176,13 @@ describe('parseSupervisedPlan', () => {
     const result = parse(
       plan().replace(
         ':REVIEW_STATUS: UNREVIEWED',
-        ':REVIEW_STATUS: UNREVIEWED\n:STARTED_AT: 2026-08-01T10:00:00Z\n:COMPLETED_AT: 2026-08-01T10:02:00Z\n:ELAPSED_SECONDS: 120\n:WEEKLY_REMAINING_END: 60\n:TOKENS_END: 160\n:TOKENS_USED: 60',
+        ':REVIEW_STATUS: UNREVIEWED\n:STARTED_AT: 2026-08-01T10:00:00Z\n:AGENT_CREATED_AT: 2026-08-01T09:59:00Z\n:COMPLETED_AT: 2026-08-01T10:02:00Z\n:ELAPSED_SECONDS: 120\n:WEEKLY_REMAINING_END: 60\n:TOKENS_END: 160\n:TOKENS_USED: 60',
       ),
     );
     expect(result.kind).toBe('available');
     if (result.kind !== 'available') return;
     expect(result.plan.steps[0]?.measurement).toMatchObject({
+      agentCreatedAt: '2026-08-01T09:59:00Z',
       completedAt: '2026-08-01T10:02:00Z',
       elapsedSeconds: 120,
       weeklyRemainingEnd: 60,
