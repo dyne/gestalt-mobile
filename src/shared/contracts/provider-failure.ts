@@ -22,7 +22,7 @@ const descriptions: Record<string, string> = {
   sessionBudgetExceeded:
     'The Codex session budget is exhausted. Review its budget before continuing.',
   usageLimitExceeded:
-    'Codex usage limit reached. Restore available usage or wait for the limit to reset, then resume Autopilot.',
+    'Codex usage limit reached. Restore available usage or wait for the limit to reset.',
   rateLimitExceeded: 'The request rate limit was reached. Wait before retrying.',
   flexUnavailable: 'Flex processing is unavailable. Retry later or select another service tier.',
   serverOverloaded: 'The model service is overloaded. Retry later.',

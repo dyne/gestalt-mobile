@@ -126,6 +126,21 @@ function fixture() {
 }
 
 describe('bounded provider overload recovery', () => {
+  it('matches confirmed manual resets to their failure and ignores duplicate settlement', async () => {
+    const f = fixture();
+    f.coordinator.disable('s');
+    const generation = f.store.find('s')!.generation;
+    f.fail(false, 'limited', 'root', 'usageLimitExceeded');
+    await f.coordinator.allowanceResetFinished('s', 'limited', generation, false);
+    await f.coordinator.allowanceResetFinished('s', 'older', generation, true);
+    expect(f.coordinator.snapshot('s').providerFailure?.code).toBe('usageLimitExceeded');
+    await f.coordinator.allowanceResetFinished('s', 'limited', generation, true);
+    expect(f.fail(true, 'limited', 'root', 'usageLimitExceeded')).toBe(false);
+    expect(f.coordinator.snapshot('s').providerFailure).toBeUndefined();
+    expect(f.coordinator.snapshot('s').enabled).toBe(false);
+    expect(f.fail(true, 'newer', 'root', 'usageLimitExceeded')).toBe(true);
+  });
+
   it('preserves manual Off and completion while retaining provider diagnostics', () => {
     const f = fixture();
     f.coordinator.disable('s');

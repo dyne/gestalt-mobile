@@ -1748,7 +1748,8 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           let completedSession:
             import('./features/sessions/model/relay-session.js').RelaySessionSnapshot | undefined;
           if (normalized.type === 'turnCompleted') {
-            const turnId = (normalized.payload as { turn?: { id?: string } }).turn?.id;
+            const { turn } = normalized.payload as { turn?: { id?: string; status?: string } };
+            const turnId = turn?.id;
             const session = sessions.find(sessionId);
             if (session && turnId && session.activeTurnId === turnId) {
               completedSession = RelaySession.rehydrate(session).completeTurn(
@@ -1756,7 +1757,8 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                 occurredAt,
               ).snapshot;
               sessions.save(completedSession);
-              if (!providerFailure) autopilot.turnCompleted(sessionId, turnId);
+              if (!providerFailure)
+                autopilot.turnCompleted(sessionId, turnId, turn.status === 'completed');
             }
             planMeasurementRefresh?.refreshNow(sessionId);
           }
