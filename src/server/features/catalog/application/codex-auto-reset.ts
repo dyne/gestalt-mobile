@@ -38,7 +38,7 @@ async function bounded<T>(operation: Promise<T>): Promise<T> {
 }
 
 export class CodexAutoReset {
-  private checking = false;
+  private inFlight?: Promise<boolean>;
   constructor(
     private readonly store: CodexResetStore,
     private readonly createId: () => string,
@@ -53,9 +53,14 @@ export class CodexAutoReset {
     }
   }
 
-  async blocked(account: WeeklyResetAccount): Promise<boolean> {
-    if (this.checking) return false;
-    this.checking = true;
+  blocked(account: WeeklyResetAccount): Promise<boolean> {
+    // Concurrent failures share one account redemption and its outcome.
+    return (this.inFlight ??= this.redeem(account).finally(() => {
+      this.inFlight = undefined;
+    }));
+  }
+
+  private async redeem(account: WeeklyResetAccount): Promise<boolean> {
     try {
       if (!this.isEnabled()) return false;
       const candidate = await bounded(account.readCandidate(this.now()));
@@ -74,8 +79,6 @@ export class CodexAutoReset {
       // An unconfirmed redemption keeps its durable claim. Never spend another
       // credit to retry this window or retain opaque provider diagnostics.
       return false;
-    } finally {
-      this.checking = false;
     }
   }
 }

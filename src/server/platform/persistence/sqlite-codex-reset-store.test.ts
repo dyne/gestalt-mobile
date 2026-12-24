@@ -62,7 +62,12 @@ it('shares the durable cooldown and fences a stale weekly window even after a re
     now += 3_000;
     return true;
   });
-  await Promise.all([first.blocked(account), first.blocked(account), second.blocked(account)]);
+  const [initiator, concurrent] = await Promise.all([
+    first.blocked(account),
+    first.blocked(account),
+    second.blocked(account),
+  ]);
+  expect([initiator, concurrent]).toEqual([true, true]);
   expect(account.redeem).toHaveBeenCalledExactlyOnceWith('credit', 'claim-one');
   expect(other.status().resets).toEqual([{ id: 'claim-one', occurredAt: now }]);
   const restarted = new CodexAutoReset(new SqliteCodexResetStore(home), () => 'claim-three', clock);

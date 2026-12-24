@@ -11475,7 +11475,7 @@ describe('production composition', () => {
       },
     );
 
-    it('redeems the earliest expiring weekly reset credit on a matched terminal Codex failure', async () => {
+    it('redeems the earliest expiring weekly reset credit and clears all running usage warnings', async () => {
       const root = await mkdtemp(join(tmpdir(), 'gestalt-weekly-reset-root-'));
       const dataDir = await mkdtemp(join(tmpdir(), 'gestalt-weekly-reset-state-'));
       ownTemporaryPaths(root, dataDir);
@@ -11513,6 +11513,40 @@ describe('production composition', () => {
       ).toBe(202);
       const session = (await app.inject(`/api/sessions/${id}`)).json();
       const handle = handles.find((candidate) => candidate.calls.includes('turn/start'))!;
+      async function startPeer(name: string) {
+        await mkdir(join(root, name));
+        const peerId = await createComposedSession(app, name);
+        const url = `/api/sessions/${peerId}`;
+        const read = async () => (await app.inject(url)).json();
+        await vi.waitFor(async () => expect((await read()).state).toBe('ready'));
+        const response = await app.inject({
+          method: 'POST',
+          url: `${url}/turns`,
+          payload: { text: 'fixture' },
+        });
+        expect(response.statusCode).toBe(202);
+        const { threadId, activeTurnId } = await read();
+        const peer = handles.findLast((h) => h.calls.includes('turn/start'))!;
+        return {
+          read,
+          fail: (code: string) =>
+            peer.notify!({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { id: activeTurnId, status: 'failed', error: { codexErrorInfo: code } },
+              },
+            }),
+        };
+      }
+      const earlier = await startPeer('earlier');
+      const concurrent = await startPeer('concurrent');
+      const unrelated = await startPeer('unrelated');
+      earlier.fail('usageLimitExceeded');
+      unrelated.fail('unauthorized');
+      expect((await earlier.read()).autopilot.providerFailure?.code).toBe('usageLimitExceeded');
+      const redemption = Promise.withResolvers<{ outcome: string }>();
+      onTestFinished(() => redemption.resolve({ outcome: 'unconfirmed' }));
       const nowSeconds = Math.floor(Date.now() / 1000);
       handle.respond = (method) => {
         if (method === 'account/rateLimits/read')
@@ -11542,7 +11576,7 @@ describe('production composition', () => {
               ],
             },
           };
-        if (method === 'account/rateLimitResetCredit/consume') return { outcome: 'reset' };
+        if (method === 'account/rateLimitResetCredit/consume') return redemption.promise;
       };
       const error = { codexErrorInfo: 'usageLimitExceeded' };
       handle.notify!({
@@ -11571,6 +11605,12 @@ describe('production composition', () => {
           turn: { id: session.activeTurnId, status: 'failed', error },
         },
       });
+      await vi.waitFor(() =>
+        expect(handle.calls).toContain('account/rateLimitResetCredit/consume'),
+      );
+      concurrent.fail('usageLimitExceeded');
+      expect((await concurrent.read()).autopilot.providerFailure?.code).toBe('usageLimitExceeded');
+      redemption.resolve({ outcome: 'reset' });
       await vi.waitFor(async () => {
         expect((await app.inject(policy)).json().resets).toEqual([
           { id: expect.any(String), occurredAt: expect.any(Number) },
@@ -11589,7 +11629,16 @@ describe('production composition', () => {
         const { autopilot } = (await app.inject(`/api/sessions/${id}`)).json();
         expect(autopilot.enabled).toBe(false);
         expect(autopilot.providerFailure).toBeUndefined();
+        for (const peer of [earlier, concurrent]) {
+          const current = (await peer.read()).autopilot;
+          expect(current.enabled).toBe(false);
+          expect(current.providerFailure).toBeUndefined();
+        }
       });
+      expect((await unrelated.read()).autopilot.providerFailure?.code).toBe('unauthorized');
+      expect(handles.flatMap((h) => h.calls).filter((call) => call === 'turn/start')).toHaveLength(
+        4,
+      );
     });
     it('does not return retained display history as current when an in-flight plan refresh is superseded by mandatory rejection', async () => {
       const { app, sessionId, workspacePath } = await createProductionAutopilotFixture();
