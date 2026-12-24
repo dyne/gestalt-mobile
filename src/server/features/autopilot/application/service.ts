@@ -1388,6 +1388,15 @@ export class AutopilotCoordinator {
     const now = this.deps.now();
     const state = this.deps.store.find(sessionId) ?? disabledAutopilot(sessionId, now);
     const retry = state.providerRetry;
+    // A confirmed reset may arrive between error and turn/completed. The
+    // retained turn ID prevents the second notification reopening the warning.
+    if (
+      origin?.turnId &&
+      state.providerFailureTurnId === origin.turnId &&
+      !state.providerFailure &&
+      failure.code === 'usageLimitExceeded'
+    )
+      return false;
     if (
       retry &&
       !retry.pending &&
@@ -1490,6 +1499,17 @@ export class AutopilotCoordinator {
     return this.enqueue(sessionId, async () => {
       const state = this.deps.store.find(sessionId);
       const retry = state?.providerRetry;
+      // Manual turn settlement can advance the generation. Only clear the
+      // matching diagnostic here, without authorizing any automatic retry.
+      if (
+        confirmed &&
+        state?.providerFailureTurnId === turnId &&
+        state.providerFailure?.code === 'usageLimitExceeded' &&
+        (state.state === 'disabled' || state.state === 'completed')
+      ) {
+        this.persist({ ...state, providerFailure: undefined, updatedAt: this.deps.now() });
+        return;
+      }
       if (
         state?.stopReason !== 'usageLimitExceeded' ||
         state.generation !== generation ||
@@ -1610,8 +1630,25 @@ export class AutopilotCoordinator {
     if (safe) this.evaluate(sessionId);
   }
   /** Returns whether an incomplete supervised plan may be treated as terminal by the relay. */
-  turnCompleted(sessionId: string, turnId?: string): boolean {
+  turnCompleted(sessionId: string, turnId?: string, succeeded = false): boolean {
     let state = this.deps.store.find(sessionId);
+    // A later successful request resolves the manual warning. Keep the failure
+    // in the audit history and leave automatic recovery to its own policy.
+    if (
+      succeeded &&
+      turnId &&
+      state?.providerFailure &&
+      turnId !== state.providerFailureTurnId &&
+      (state.state === 'disabled' || state.state === 'completed')
+    ) {
+      state = {
+        ...state,
+        providerFailure: undefined,
+        providerFailureTurnId: undefined,
+        updatedAt: this.deps.now(),
+      };
+      this.persist(state);
+    }
     if (state?.providerRetry?.resumeRoot && turnId && turnId !== state.providerRetry.turnId) {
       state = { ...state, providerRetry: { ...state.providerRetry, resumeRoot: false } };
       this.persist(state);

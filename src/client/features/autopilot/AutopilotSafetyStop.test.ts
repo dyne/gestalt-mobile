@@ -32,7 +32,7 @@ describe('AutopilotSafetyStop', () => {
         ...safety('reconcileFailed'),
         state: 'disabled',
         reason: 'manualDisabled',
-        providerFailure: { code: 'serverOverloaded' },
+        providerFailure: { code: 'usageLimitExceeded' },
       },
       attention: null,
     });
@@ -40,6 +40,7 @@ describe('AutopilotSafetyStop', () => {
       'Automatic supervision was not running',
     );
     expect(screen.queryByRole('button', { name: 'Retry Autopilot' })).toBeNull();
+    expect(screen.getByRole('alert').textContent).not.toContain('resume Autopilot');
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeTruthy();
   });
   it('explains the bounded pending retry and permits cancellation', () => {

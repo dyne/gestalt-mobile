@@ -750,6 +750,73 @@ async function orgPlanActivationFixture(
 
 describe('production composition', () => {
   describeCompositionConcern('autopilot', () => {
+    it('clears a manual usage warning only after a later successful root turn', async () => {
+      const { app, sessionId, handles, dataDir } = await createProductionAutopilotFixture({
+        autopilotSchedule: () => () => {},
+      });
+      onTestFinished(() => app.close());
+      const url = `/api/sessions/${sessionId}`;
+      const snapshot = async () => (await app.inject(url)).json();
+      const { threadId } = await snapshot();
+      const handle = handles.find((candidate) => candidate.calls.includes('thread/start'))!;
+      async function start() {
+        const response = await app.inject({
+          method: 'POST',
+          url: `${url}/turns`,
+          payload: { text: 'fixture' },
+        });
+        expect(response.statusCode).toBe(202);
+        return response.json<{ activeTurnId: string }>().activeTurnId;
+      }
+      function complete(id: string, status: string) {
+        handle.notify!({
+          method: 'turn/completed',
+          params: {
+            threadId,
+            turn: {
+              id,
+              status,
+              ...(status === 'failed' ? { error: { codexErrorInfo: 'usageLimitExceeded' } } : {}),
+            },
+          },
+        });
+      }
+      const off = await app.inject({
+        method: 'PUT',
+        url: `${url}/autopilot`,
+        payload: { enabled: false },
+      });
+      expect(off.statusCode).toBe(200);
+      const failed = await start();
+      complete(failed, 'failed');
+      expect((await snapshot()).autopilot.providerFailure?.code).toBe('usageLimitExceeded');
+      complete(await start(), 'interrupted');
+      const retry = await start();
+      complete(failed, 'completed');
+      expect(retry).not.toBe(failed);
+      expect((await snapshot()).activeTurnId).toBe(retry);
+      expect((await snapshot()).autopilot.state).toBe('disabled');
+      expect((await snapshot()).autopilot.providerFailure?.code).toBe('usageLimitExceeded');
+      complete(retry, 'completed');
+      expect((await snapshot()).activeTurnId).toBeNull();
+      const { autopilot } = await snapshot();
+      expect(autopilot.providerFailure).toBeUndefined();
+      expect(autopilot).toMatchObject({ enabled: false, state: 'disabled' });
+      expect(autopilot.health.nextExpectedAction).not.toContain('usageLimitExceeded');
+      const db = new DatabaseSync(join(dataDir, 'relay.sqlite'), { readOnly: true });
+      try {
+        expect(
+          db
+            .prepare(
+              "SELECT sequence FROM session_events WHERE session_id = ? AND type = 'autopilot.provider-failed'",
+            )
+            .all(sessionId),
+        ).toHaveLength(1);
+      } finally {
+        db.close();
+      }
+    });
+
     it('keeps interactive activity separate from a reported terminal handoff', async () => {
       const fixture = await createProductionAutopilotFixture({
         activitySchedule: () => () => {},
@@ -11518,6 +11585,11 @@ describe('production composition', () => {
         },
       ]);
       expect(handle.calls.filter((method) => method === 'turn/start')).toHaveLength(1);
+      await vi.waitFor(async () => {
+        const { autopilot } = (await app.inject(`/api/sessions/${id}`)).json();
+        expect(autopilot.enabled).toBe(false);
+        expect(autopilot.providerFailure).toBeUndefined();
+      });
     });
     it('does not return retained display history as current when an in-flight plan refresh is superseded by mandatory rejection', async () => {
       const { app, sessionId, workspacePath } = await createProductionAutopilotFixture();
