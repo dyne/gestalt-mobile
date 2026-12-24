@@ -1714,19 +1714,41 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               settled: notification.method === 'turn/completed',
               awaitAllowanceReset: Boolean(resetAccount),
             });
-          if (resetAccount && resolvedOrigin.kind === 'root' && failureRecorded && failureTurnId) {
+          if (resetAccount && failureRecorded) {
             const generation = autopilotStore.find(sessionId)?.generation;
             void codexAutoReset.blocked(resetAccount).then((confirmed) => {
-              if (!closing && generation !== undefined)
-                return autopilot.allowanceResetFinished(
+              if (closing) return;
+              if (resolvedOrigin.kind === 'root' && failureTurnId && generation !== undefined)
+                void autopilot.allowanceResetFinished(
                   sessionId,
                   failureTurnId,
                   generation,
                   confirmed,
                 );
+              if (!confirmed) return;
+              // The allowance belongs to this relay's Codex account. Resolve
+              // existing manual warnings without starting work in other sessions.
+              for (const peer of sessions.list()) {
+                if (
+                  peer.provider !== 'codex' ||
+                  peer.desiredState !== 'active' ||
+                  !runtime?.ownsWriter(peer.id)
+                )
+                  continue;
+                const state = autopilotStore.find(peer.id);
+                if (
+                  state?.providerFailure?.code === 'usageLimitExceeded' &&
+                  state.providerFailureTurnId &&
+                  (state.state === 'disabled' || state.state === 'completed')
+                )
+                  void autopilot.allowanceResetFinished(
+                    peer.id,
+                    state.providerFailureTurnId,
+                    state.generation,
+                    true,
+                  );
+              }
             });
-          } else if (resetAccount && resolvedOrigin.kind === 'child') {
-            void codexAutoReset.blocked(resetAccount);
           }
           const rootCommandId =
             resolvedOrigin.kind === 'root' ? completedCommandId(notification) : null;
