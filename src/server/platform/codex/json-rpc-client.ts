@@ -6,6 +6,7 @@
 
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
+import { resolvedServerRequestId } from './server-request.js';
 
 export const CODEX_THREAD_NOT_FOUND = 'CODEX_THREAD_NOT_FOUND';
 export const CODEX_JSON_RPC_ERROR = 'CODEX_JSON_RPC_ERROR';
@@ -69,11 +70,21 @@ export class JsonRpcClient {
     (notification: { method: string; params: unknown }) => void
   >();
   private readonly serverRequests = new Set<
-    (request: { id: number; method: string; params: unknown }) => Promise<unknown> | unknown
+    (request: {
+      id: number;
+      method: string;
+      params: unknown;
+      instance?: symbol;
+    }) => Promise<unknown> | unknown
   >();
   private readonly serverResponseSettlements = new Set<
-    (settlement: { id: number; outcome: 'resultWritten' | 'errorWritten' | 'writeFailed' }) => void
+    (settlement: {
+      id: number;
+      outcome: 'resultWritten' | 'errorWritten' | 'writeFailed';
+      instance?: symbol;
+    }) => void
   >();
+  private readonly serverRequestInstances = new Map<string, symbol>();
   private failure: unknown = null;
   constructor(
     input: Readable,
@@ -92,6 +103,7 @@ export class JsonRpcClient {
   fail(error: unknown): void {
     if (this.failure) return;
     this.failure = error;
+    this.serverRequestInstances.clear();
     for (const { reject } of this.pending.values()) reject(error);
     this.pending.clear();
   }
@@ -106,6 +118,7 @@ export class JsonRpcClient {
       id: number;
       method: string;
       params: unknown;
+      instance?: symbol;
     }) => Promise<unknown> | unknown,
   ): () => void {
     this.serverRequests.add(listener);
@@ -115,6 +128,7 @@ export class JsonRpcClient {
     listener: (settlement: {
       id: number;
       outcome: 'resultWritten' | 'errorWritten' | 'writeFailed';
+      instance?: symbol;
     }) => void,
   ): () => void {
     this.serverResponseSettlements.add(listener);
@@ -124,16 +138,21 @@ export class JsonRpcClient {
     id: number,
     response: Readonly<{ result?: unknown; error?: unknown }>,
     outcome: 'resultWritten' | 'errorWritten',
+    instance: symbol,
   ): void {
+    if (this.serverRequestInstances.get(String(id)) !== instance) return;
+    this.serverRequestInstances.delete(String(id));
     try {
       const line = `${JSON.stringify({ jsonrpc: '2.0', id, ...response })}\n`;
       this.output.write(line, (error) => {
         const settled = error ? 'writeFailed' : outcome;
-        this.serverResponseSettlements.forEach((listener) => listener({ id, outcome: settled }));
+        this.serverResponseSettlements.forEach((listener) =>
+          listener({ id, outcome: settled, instance }),
+        );
       });
     } catch {
       this.serverResponseSettlements.forEach((listener) =>
-        listener({ id, outcome: 'writeFailed' }),
+        listener({ id, outcome: 'writeFailed', instance }),
       );
     }
   }
@@ -147,6 +166,8 @@ export class JsonRpcClient {
         error?: unknown;
       };
       if (message.id === undefined) {
+        const cleared = resolvedServerRequestId(message);
+        if (cleared !== null) this.serverRequestInstances.delete(cleared);
         if (message.method)
           this.notifications.forEach((listener) =>
             listener({ method: message.method!, params: message.params }),
@@ -154,27 +175,45 @@ export class JsonRpcClient {
         return;
       }
       if (message.method) {
+        // An occupied wire ID still belongs to its original handler. Dispatching
+        // a duplicate or replying to it would make that original result ambiguous.
+        if (this.serverRequestInstances.has(String(message.id))) return;
         const listener = this.serverRequests.values().next().value as
           | ((request: {
               id: number;
               method: string;
               params: unknown;
+              instance?: symbol;
             }) => Promise<unknown> | unknown)
           | undefined;
         if (!listener) return;
-        void Promise.resolve()
-          .then(() =>
-            listener({ id: message.id!, method: message.method!, params: message.params }),
-          )
-          .then(
-            (result) => this.writeServerResponse(message.id!, { result }, 'resultWritten'),
-            (error: unknown) =>
-              this.writeServerResponse(
-                message.id!,
-                { error: { message: error instanceof Error ? error.message : 'REQUEST_FAILED' } },
-                'errorWritten',
-              ),
-          );
+        // Local transport provenance only; never serialized onto the wire.
+        // A numeric app-server ID may be reused after a cleared request.
+        const instance = Symbol();
+        this.serverRequestInstances.set(String(message.id), instance);
+        let result: unknown;
+        try {
+          // Registration must happen in wire order, before a following line can
+          // clear it. Capture synchronous handler failures without deferring it.
+          result = listener({
+            id: message.id!,
+            method: message.method!,
+            params: message.params,
+            instance,
+          });
+        } catch (error) {
+          result = Promise.reject(error);
+        }
+        void Promise.resolve(result).then(
+          (result) => this.writeServerResponse(message.id!, { result }, 'resultWritten', instance),
+          (error: unknown) =>
+            this.writeServerResponse(
+              message.id!,
+              { error: { message: error instanceof Error ? error.message : 'REQUEST_FAILED' } },
+              'errorWritten',
+              instance,
+            ),
+        );
         return;
       }
       const pending = this.pending.get(message.id);

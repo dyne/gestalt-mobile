@@ -5,6 +5,7 @@
  */
 
 import { gitCommitTool } from '../../../shared/contracts/git-commit.js';
+import { githubOperationTool } from '../../../shared/contracts/github-operation.js';
 import { sessionAccountKey } from '../../features/sessions/model/account-binding.js';
 import { resolvePolicyModel } from '../../../shared/model-class.js';
 import { ORG_PLAN_CAPABILITIES } from '../plans/org-plan-capabilities.js';
@@ -74,12 +75,18 @@ export type AppServer = {
       listener: (notification: { method: string; params: unknown }) => void,
     ): () => void;
     onServerRequest(
-      listener: (request: { id: number; method: string; params: unknown }) => Promise<unknown>,
+      listener: (request: {
+        id: number;
+        method: string;
+        params: unknown;
+        instance?: symbol;
+      }) => Promise<unknown>,
     ): () => void;
     onServerResponseSettled?(
       listener: (settlement: {
         id: number;
         outcome: 'resultWritten' | 'errorWritten' | 'writeFailed';
+        instance?: symbol;
       }) => void,
     ): () => void;
   };
@@ -118,6 +125,8 @@ export type RestoreSessionResult =
   | MissingRolloutRecovery;
 
 type PendingRequest = {
+  abort: AbortController;
+  transportInstance?: symbol;
   resolve(result: unknown): void;
   reject(reason: Error): void;
   settling?: boolean;
@@ -291,6 +300,7 @@ export class CodexSessionRuntime {
       request: { id: number; method: string; params: unknown },
       origin: NotificationOrigin,
       respond: (result: unknown) => boolean,
+      requestSignal: AbortSignal,
     ) => boolean | Promise<boolean>,
     private readonly onProcessExit?: (sessionId: string) => void,
     private readonly resolveSkills?: (
@@ -724,11 +734,14 @@ export class CodexSessionRuntime {
     requestId: string,
     result: unknown,
     runtimeId?: string,
+    expectedSignal?: AbortSignal,
   ): boolean {
     const resource = this.sessions.get(sessionId);
     if (runtimeId && resource?.mcpStartup.runtimeId !== runtimeId) return false;
     const pending = resource?.pendingRequests.get(requestId);
     if (!resource || !pending || pending.settling) return false;
+    if (expectedSignal && (pending.abort.signal !== expectedSignal || expectedSignal.aborted))
+      return false;
     pending.settling = true;
     pending.resolve(result);
     return true;
@@ -747,7 +760,11 @@ export class CodexSessionRuntime {
    */
   abandonServerRequest(sessionId: string, requestId: string): boolean {
     const resource = this.sessions.get(sessionId);
-    return resource?.pendingRequests.delete(requestId) === true;
+    const pending = resource?.pendingRequests.get(requestId);
+    if (!pending) return false;
+    resource!.pendingRequests.delete(requestId);
+    pending.abort.abort();
+    return true;
   }
   onServerResponseSettled(
     listener: (
@@ -2230,9 +2247,14 @@ export class CodexSessionRuntime {
     );
   }
 
+  hasRuntime(sessionId: string, runtimeId: string): boolean {
+    const resource = this.sessions.get(sessionId);
+    return !!resource?.active && resource.mcpStartup.runtimeId === runtimeId;
+  }
+
   private holdServerRequest(
     resource: SessionResource,
-    request: { id: number; method: string; params: unknown },
+    request: { id: number; method: string; params: unknown; instance?: symbol },
   ): Promise<unknown> {
     if (!resource.active) return Promise.reject(new Error('CODEX_SERVER_REQUEST_CANCELLED'));
     if (resource.pendingRequests.size >= this.maxPendingRequests)
@@ -2241,10 +2263,21 @@ export class CodexSessionRuntime {
     if (resource.pendingRequests.has(requestId))
       return Promise.reject(new Error('CODEX_SERVER_REQUEST_DUPLICATE'));
     return new Promise((resolve, reject) => {
-      resource.pendingRequests.set(requestId, { resolve, reject });
+      const abort = new AbortController();
+      const pending: PendingRequest = {
+        abort,
+        transportInstance: request.instance,
+        resolve,
+        reject: (error) => {
+          abort.abort();
+          reject(error);
+        },
+      };
+      resource.pendingRequests.set(requestId, pending);
       const unsupported = () => {
-        if (resource.pendingRequests.delete(requestId))
-          reject(new Error('CODEX_SERVER_REQUEST_UNSUPPORTED'));
+        if (resource.pendingRequests.get(requestId) !== pending) return;
+        resource.pendingRequests.delete(requestId);
+        pending.reject(new Error('CODEX_SERVER_REQUEST_UNSUPPORTED'));
       };
       try {
         const accepted = this.onServerRequest?.(
@@ -2260,7 +2293,9 @@ export class CodexSessionRuntime {
               requestId,
               result,
               resource.mcpStartup.runtimeId,
+              abort.signal,
             ),
+          abort.signal,
         );
         void Promise.resolve(accepted).then((value) => {
           if (value !== true) unsupported();
@@ -2532,7 +2567,8 @@ export class CodexSessionRuntime {
           const pending = resource.pendingRequests.get(resolvedRequestId);
           resource.pendingRequests.delete(resolvedRequestId);
           // App-server has already cleared the request, so settle the local handler too.
-          // The late JSON-RPC error response is harmless and prevents an orphaned promise.
+          // The transport suppresses a cleared instance's late wire response;
+          // rejecting its holder also cancels private operations immediately.
           // The notification callback reconciles the durable interaction record.
           pending?.reject(new Error('CODEX_SERVER_REQUEST_CLEARED'));
         }
@@ -2547,7 +2583,10 @@ export class CodexSessionRuntime {
       const responseUnsubscribe = process.rpc.onServerResponseSettled?.((settlement) => {
         if (!resource.active || this.sessions.get(resource.sessionId) !== resource) return;
         const requestId = String(settlement.id);
+        const pending = resource.pendingRequests.get(requestId);
+        if (!pending || settlement.instance !== pending.transportInstance) return;
         if (!resource.pendingRequests.delete(requestId)) return;
+        pending.abort.abort();
         this.serverResponseListeners.forEach((listener) =>
           listener(resource.sessionId, requestId, settlement.outcome),
         );
@@ -3052,6 +3091,7 @@ function decodeFileChanges(
 export function sessionTools(goal: boolean) {
   return [
     gitCommitTool,
+    githubOperationTool,
     gestaltQuizDynamicTool,
     gestaltOrgPlanAttentionDynamicTool,
     gestaltOrgPlanCheckpointDynamicTool,

@@ -5,6 +5,7 @@
  */
 
 import { gitCommitTool } from '../../../shared/contracts/git-commit.js';
+import { githubOperationTool } from '../../../shared/contracts/github-operation.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PlanStatusSource, PlanStatusUpdate } from '../../features/plans/application/ports.js';
@@ -28,6 +29,147 @@ import { CodexJsonRpcError } from './json-rpc-client.js';
 import { CodexSessionRuntime, sessionTools } from './session-runtime.js';
 
 describe('CodexSessionRuntime', () => {
+  it('cancels exact pending request instances without settling or cancelling a reused numeric ID', async () => {
+    let request:
+      | ((input: {
+          id: number;
+          method: string;
+          params: unknown;
+          instance?: symbol;
+        }) => Promise<unknown>)
+      | undefined;
+    let notify: ((input: { method: string; params: unknown }) => void) | undefined;
+    let settled:
+      | ((input: {
+          id: number;
+          outcome: 'resultWritten' | 'errorWritten' | 'writeFailed';
+          instance?: symbol;
+        }) => void)
+      | undefined;
+    const callbacks: Array<{ respond(result: unknown): boolean; signal: AbortSignal }> = [];
+    const firstHandler = Promise.withResolvers<boolean>();
+    const runtime = new CodexSessionRuntime(
+      () => ({
+        rpc: {
+          request: async (method) => (method === 'thread/start' ? { thread: { id: 'root' } } : {}),
+          onNotification: (listener) => {
+            notify = listener;
+            return () => {};
+          },
+          onServerRequest: (listener) => {
+            request = listener;
+            return () => {};
+          },
+          onServerResponseSettled: (listener) => {
+            settled = listener;
+            return () => {};
+          },
+        },
+        close: () => {},
+      }),
+      undefined,
+      undefined,
+      (_session, _request, _origin, respond, signal) => {
+        callbacks.push({ respond, signal });
+        return callbacks.length === 1 ? firstHandler.promise : true;
+      },
+    );
+    await runtime.start(
+      RelaySession.create({
+        id: 'request-instances',
+        provider: 'codex',
+        workspaceId: 'w',
+        workspacePath: '/w',
+        profile: 'default',
+        effectiveSkillSelection: { skills: [] },
+        now: 't',
+      }).snapshot,
+      't',
+    );
+    const firstInstance = Symbol(),
+      secondInstance = Symbol();
+    const old = request!({
+      id: 3,
+      method: 'item/tool/call',
+      params: {},
+      instance: firstInstance,
+    }).catch((error: unknown) => error);
+    let replacement: Promise<unknown> | undefined;
+    try {
+      notify!({ method: 'serverRequest/resolved', params: { threadId: 'root', requestId: 3 } });
+      replacement = request!({
+        id: 3,
+        method: 'item/tool/call',
+        params: {},
+        instance: secondInstance,
+      });
+      expect(callbacks[0]!.signal.aborted).toBe(true);
+      expect(callbacks[1]!.signal.aborted).toBe(false);
+      expect(await old).toEqual(
+        expect.objectContaining({ message: 'CODEX_SERVER_REQUEST_CLEARED' }),
+      );
+      expect(callbacks[0]!.respond({ old: true })).toBe(false);
+      firstHandler.resolve(false);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(runtime.attentionWriterState('request-instances', '3')).toBe('available');
+      settled!({ id: 3, outcome: 'errorWritten', instance: firstInstance });
+      expect(callbacks[1]!.signal.aborted).toBe(false);
+      expect(callbacks[1]!.respond({ replacement: true })).toBe(true);
+      expect(await replacement).toEqual({ replacement: true });
+      settled!({ id: 3, outcome: 'resultWritten', instance: secondInstance });
+      expect(callbacks[1]!.signal.aborted).toBe(true);
+      const disposed = request!({ id: 4, method: 'item/tool/call', params: {} }).catch(
+        (error: unknown) => error,
+      );
+      runtime.stopAll();
+      expect(callbacks[2]!.signal.aborted).toBe(true);
+      expect(await disposed).toEqual(
+        expect.objectContaining({ message: 'CODEX_SERVER_REQUEST_CANCELLED' }),
+      );
+    } finally {
+      firstHandler.resolve(false);
+      runtime.stopAll();
+      await Promise.allSettled([old, ...(replacement ? [replacement] : [])]);
+    }
+  });
+  it('registers flat usable GitHub operation fields without unions in session tools', () => {
+    for (const goal of [true, false]) {
+      const tools = sessionTools(goal);
+      expect(JSON.stringify(tools)).not.toContain('"oneOf"');
+      expect(tools).toContain(githubOperationTool);
+      const schema = githubOperationTool.inputSchema;
+      expect(schema.type).toBe('object');
+      expect(schema.additionalProperties).toBe(false);
+      expect(schema.required).toEqual(['requestRef', 'operation', 'target']);
+      expect(schema.properties?.requestRef).toMatchObject({
+        type: 'string',
+        pattern: expect.stringContaining('-4'),
+      });
+      expect(schema.properties?.operation).toMatchObject({
+        type: 'string',
+        enum: expect.arrayContaining(['issue.read', 'workflow.file.update', 'pages.publish']),
+      });
+      expect(schema.properties?.target).toMatchObject({
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: { id: { type: 'string' }, number: { type: 'integer' } },
+      });
+      expect(schema.properties?.parameters).toMatchObject({
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          title: { type: 'string' },
+          body: { type: 'string' },
+          branch: { type: 'string' },
+          headSha: { type: 'string' },
+          draft: { type: 'boolean' },
+          attempt: { type: 'integer' },
+        },
+        description: expect.stringContaining('issue.create: title, body'),
+      });
+    }
+  });
   it('omits scheduler waits on goal threads and retains checkpoint and recording tools', () => {
     const names = sessionTools(true).map((t) => t.name);
     expect(names).not.toContain(gestaltAutopilotWaitLeaseDynamicTool.name);
@@ -2209,6 +2351,7 @@ describe('CodexSessionRuntime', () => {
       approvalPolicy: 'never',
       dynamicTools: [
         gitCommitTool,
+        githubOperationTool,
         gestaltQuizDynamicTool,
         gestaltOrgPlanAttentionDynamicTool,
         gestaltOrgPlanCheckpointDynamicTool,
@@ -2753,6 +2896,7 @@ describe('CodexSessionRuntime', () => {
         sandbox: 'workspace-write',
         dynamicTools: [
           gitCommitTool,
+          githubOperationTool,
           gestaltQuizDynamicTool,
           gestaltOrgPlanAttentionDynamicTool,
           gestaltOrgPlanCheckpointDynamicTool,
