@@ -18,6 +18,8 @@ import { registerGoalSettings, type GoalSettings } from './goal-supervision/endp
 import { registerOrgPlanModels, type OrgPlanModels } from './org-plan-models/endpoint.js';
 import { registerCodexAccounts } from './codex-accounts/endpoint.js';
 import type { CodexAccounts } from './codex-accounts/use-case.js';
+import { registerGitHubAccounts, type GitHubBrowserSecurity } from './github-accounts/endpoint.js';
+import type { GitHubAccounts } from './github-accounts/use-case.js';
 
 export function registerConfigurationRoutes(
   app: FastifyInstance,
@@ -28,7 +30,9 @@ export function registerConfigurationRoutes(
   orgPlanModels?: OrgPlanModels,
   gitCommitSettings?: GitCommitConfiguration,
   codexAccounts?: CodexAccounts,
+  github?: { accounts: GitHubAccounts; security: GitHubBrowserSecurity },
 ): void {
+  if (github) registerGitHubAccounts(app, github.accounts, github.security);
   if (codexAccounts) registerCodexAccounts(app, codexAccounts);
   if (gitCommitSettings) registerGitCommitSettings(app, gitCommitSettings);
   if (orgPlanModels) registerOrgPlanModels(app, orgPlanModels);

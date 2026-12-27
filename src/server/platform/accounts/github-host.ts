@@ -57,6 +57,9 @@ const receiptSchema = z.strictObject({
  * caller option to the supplied closure, retaining resolver, journal and authorizer.
  */
 export interface GitHubHostConnection {
+  /** Optional private operator management. No management method is admitted as
+   * an agent tool, and its presence does not enable native isolation. */
+  management?: import('../../features/configuration/github-accounts/use-case.js').GitHubManagementHost;
   hello(input: {
     api: 'github-host';
     versions: [1];

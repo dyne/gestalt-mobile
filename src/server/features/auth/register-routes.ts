@@ -25,6 +25,7 @@ import { registerAuthStatus, registerDisabledAuthStatus } from './status/endpoin
 export function registerAuthRoutes(
   app: FastifyInstance,
   deps: Pick<AppDependencies, 'auth' | 'logger' | 'passkeyAuthDisabled'>,
+  onAuthenticated?: (session: string) => void,
 ): void {
   if (deps.auth) {
     const auth = {
@@ -38,7 +39,7 @@ export function registerAuthRoutes(
         deps.logger.warn(`Passkey registration verification failed: ${reason}`),
     });
     registerLoginOptions(app, auth);
-    registerLoginVerification(app, deps.auth);
+    registerLoginVerification(app, { ...deps.auth, onAuthenticated });
     registerAuthStatus(app, deps.auth);
     registerLogout(app, deps.auth);
     registerListAuthorizedDevices(app, deps.auth);

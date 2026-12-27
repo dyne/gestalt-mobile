@@ -8,6 +8,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { registerInstallabilityWorker } from './register-service-worker.js';
 
 describe('installability service worker', () => {
+  it('skips registration only for explicitly selected private token entry sessions', () => {
+    const register = vi.fn();
+    const addLoadListener = vi.fn();
+    registerInstallabilityWorker({
+      privateTokenEntry: true,
+      readyState: 'complete',
+      addLoadListener,
+      serviceWorker: { register },
+    });
+    expect(register).not.toHaveBeenCalled();
+    expect(addLoadListener).not.toHaveBeenCalled();
+  });
   it('registers immediately after the page has loaded', () => {
     const register = vi.fn().mockResolvedValue(undefined);
 
