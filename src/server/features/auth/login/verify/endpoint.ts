@@ -44,6 +44,7 @@ export function registerLoginVerification(
     identifiers: AuthorizationIdentifiers;
     webauthn: WebAuthnCeremonyService;
     relyingParty: { publicOrigin: string };
+    onAuthenticated?: (session: string) => void;
   },
 ): void {
   app.post('/api/auth/login/verify', { bodyLimit: 64 * 1024 }, async (request, reply) => {
@@ -89,6 +90,7 @@ export function registerLoginVerification(
         },
       });
       if (!authenticated) return fail();
+      deps.onAuthenticated?.(session);
       setAuthCookie(reply, 'gestalt_mobile_session', session, deps.relyingParty.publicOrigin);
       clearAuthCookie(reply, 'gestalt_mobile_login', deps.relyingParty.publicOrigin);
       return reply.send({ status: 'authenticated' });

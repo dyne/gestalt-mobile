@@ -10679,6 +10679,36 @@ describe('production composition', () => {
           '/api/sessions/session-1/account-choice',
           'protected',
         ],
+        [
+          'GET',
+          '/api/configuration/github-accounts',
+          '/api/configuration/github-accounts',
+          'protected',
+        ],
+        [
+          'HEAD',
+          '/api/configuration/github-accounts',
+          '/api/configuration/github-accounts',
+          'protected',
+        ],
+        [
+          'POST',
+          '/api/configuration/github-accounts',
+          '/api/configuration/github-accounts',
+          'protected',
+        ],
+        [
+          'POST',
+          '/api/configuration/github-accounts/entry',
+          '/api/configuration/github-accounts/entry',
+          'protected',
+        ],
+        [
+          'POST',
+          '/api/configuration/github-accounts/secret',
+          '/api/configuration/github-accounts/secret',
+          'protected',
+        ],
         ['GET', '/api/configuration/host-status', '/api/configuration/host-status', 'protected'],
         ['HEAD', '/api/configuration/host-status', '/api/configuration/host-status', 'protected'],
         [

@@ -28,6 +28,18 @@ async function setup(page: Page) {
   await page.route('**/api/configuration/codex-accounts', (route) =>
     route.fulfill({ json: { available: false, defaultAccountRef: null, accounts: [] } }),
   );
+  await page.route('**/api/configuration/github-accounts', (route) =>
+    route.fulfill({
+      json: {
+        available: false,
+        browserEntryAvailable: false,
+        defaultAccountRef: null,
+        accounts: [],
+        repositories: [],
+        reminders: { due: [], nextAt: null },
+      },
+    }),
+  );
 }
 
 async function openConfiguration(page: Page) {

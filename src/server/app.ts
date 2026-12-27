@@ -43,7 +43,11 @@ import type {
   SafeInteractionSnapshot,
 } from '../shared/contracts/chat-snapshot.js';
 import { registerProblemHandler } from './platform/http/problem-handler.js';
-import { registerAuthorizationBoundary } from './platform/http/authorization-boundary.js';
+import {
+  registerAuthorizationBoundary,
+  authorizationSessionDevice,
+} from './platform/http/authorization-boundary.js';
+import { createGitHubEntryAuthority } from './features/configuration/github-accounts/entry-authority.js';
 import type { StartSessionSettings } from './features/sessions/application/start-settings.js';
 import type { RestoreSessionResult } from './platform/codex/session-runtime.js';
 import type { WriterAcquisition } from './features/sessions/application/writer-acquisition.js';
@@ -83,6 +87,7 @@ export type AppDependencies = {
   hostStatus?: HostStatusReader;
   gitCommitSettings?: import('./features/configuration/git-commit/endpoint.js').GitCommitConfiguration;
   codexAccounts?: import('./features/configuration/codex-accounts/use-case.js').CodexAccounts;
+  githubAccounts?: import('./features/configuration/github-accounts/use-case.js').GitHubAccounts;
   orgPlanModels?: import('./features/configuration/org-plan-models/endpoint.js').OrgPlanModels;
   goalSettings?: import('./features/configuration/goal-supervision/endpoint.js').GoalSettings;
   startupSettings?: StartupSettings;
@@ -320,7 +325,9 @@ export type AppDependencies = {
 export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> {
   // Keep the default boundary finite even when an endpoint forgot a narrower schema.
   const app = fastify({ logger: false, bodyLimit: 1024 * 1024 });
-  app.addHook('onSend', async (_request, reply, payload) => {
+  app.addHook('onSend', async (request, reply, payload) => {
+    if (request.url.startsWith('/api/configuration/github-accounts'))
+      reply.header('Cache-Control', 'no-store').header('Pragma', 'no-cache');
     reply.header(
       'Content-Security-Policy',
       "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'",
@@ -355,7 +362,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       publicOrigin: deps.auth.relyingParty.publicOrigin,
     });
   registerGetHealth(app, deps.health);
-  registerAuthRoutes(app, deps);
+  const githubAuthority = createGitHubEntryAuthority(
+    () => deps.auth?.clock.now().getTime() ?? Date.now(),
+  );
+  registerAuthRoutes(app, deps, githubAuthority.verified);
   registerCatalogRoutes(app, {
     bootstrap: deps.bootstrap,
     sessionDefaults: deps.sessionDefaults,
@@ -371,6 +381,19 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     deps.orgPlanModels,
     deps.gitCommitSettings,
     deps.codexAccounts,
+    deps.githubAccounts
+      ? {
+          accounts: deps.githubAccounts,
+          security: {
+            publicOrigin: deps.auth?.relyingParty.publicOrigin ?? null,
+            authority: githubAuthority,
+            session: (request) =>
+              deps.auth && authorizationSessionDevice(request.headers.cookie, deps.auth) !== null
+                ? (request.cookies.gestalt_mobile_session ?? null)
+                : null,
+          },
+        }
+      : undefined,
   );
   registerSessionRoutes(app, deps);
   if (deps.selfDebug) registerSelfDebug(app, deps.selfDebug);

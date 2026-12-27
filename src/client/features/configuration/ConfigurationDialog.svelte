@@ -17,6 +17,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import HttpProxySettings from './HttpProxySettings.svelte';
   import StartupSettings from './StartupSettings.svelte';
   import CodexAccounts from './CodexAccounts.svelte';
+  import GitHubTokenPreset from './GitHubTokenPreset.svelte';
+  import GitHubAccounts from './GitHubAccounts.svelte';
   import { startHostStatusPolling } from './host-status-polling.js';
   import './settings.css';
 
@@ -274,10 +276,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           aria-labelledby="configuration-tab-github"
         >
           <h3 id="configuration-github-title">GitHub accounts</h3>
-          <p class="hint">
-            Account management is not available in this relay. Existing GitHub connections continue
-            to be managed on the host.
-          </p>
+          {#if opened && selected === 'github'}
+            <GitHubAccounts {toastQueue} />
+            <GitHubTokenPreset />
+          {/if}
         </div>
         <div
           id="configuration-panel-git"

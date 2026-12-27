@@ -75,6 +75,7 @@ import {
   type AccountHostConnection,
 } from './platform/accounts/account-host.js';
 import { createCodexAccounts } from './features/configuration/codex-accounts/use-case.js';
+import { createGitHubAccounts } from './features/configuration/github-accounts/use-case.js';
 import { createSessionAccountChoices } from './features/sessions/account-choice/use-case.js';
 import { AccountRuntime } from './platform/accounts/account-runtime.js';
 import { IdleReplacements } from './features/sessions/application/idle-replacement.js';
@@ -3654,6 +3655,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       (session) => accountRuntime.allowanceScope(session),
     );
     app = await buildApp({
+      githubAccounts: createGitHubAccounts(options.githubHost?.management),
       codexAccounts: createCodexAccounts(
         options.accountHost?.management,
         (accountRef) =>

@@ -5,6 +5,7 @@
  */
 
 interface InstallabilityBrowser {
+  privateTokenEntry?: boolean;
   readyState: DocumentReadyState;
   addLoadListener(listener: () => void): void;
   serviceWorker?: Pick<ServiceWorkerContainer, 'register'>;
@@ -12,6 +13,8 @@ interface InstallabilityBrowser {
 
 function currentBrowser(): InstallabilityBrowser {
   return {
+    privateTokenEntry:
+      new URL(window.location.href).searchParams.get('private-token-entry') === '1',
     readyState: document.readyState,
     addLoadListener: (listener) => window.addEventListener('load', listener, { once: true }),
     serviceWorker: navigator.serviceWorker,
@@ -21,6 +24,10 @@ function currentBrowser(): InstallabilityBrowser {
 export function registerInstallabilityWorker(
   browser: InstallabilityBrowser = currentBrowser(),
 ): void {
+  // An explicit session opt-in only skips registration. It never removes an
+  // existing worker or authorizes input; the account form independently refuses
+  // every existing registration/controller before revealing or sending tokens.
+  if (browser.privateTokenEntry) return;
   if (!browser.serviceWorker) return;
 
   const register = (): void => {
