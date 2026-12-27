@@ -69,7 +69,7 @@ import type { McpStartupStatus } from '../../../shared/contracts/mcp-startup-fai
 
 export type AppServer = {
   rpc: {
-    request(method: string, params: unknown): Promise<unknown>;
+    request(method: string, params: unknown, current?: () => boolean): Promise<unknown>;
     onNotification(
       listener: (notification: { method: string; params: unknown }) => void,
     ): () => void;
@@ -232,6 +232,9 @@ class SessionResource {
   get active(): boolean {
     return !this.disposed;
   }
+  get executionActive(): boolean {
+    return !this.disposed && !this.explicitShutdown;
+  }
   attach(unregister: readonly (() => void)[]): void {
     this.unregister = unregister;
   }
@@ -287,6 +290,7 @@ export class CodexSessionRuntime {
       sessionId: string,
       request: { id: number; method: string; params: unknown },
       origin: NotificationOrigin,
+      respond: (result: unknown) => boolean,
     ) => boolean | Promise<boolean>,
     private readonly onProcessExit?: (sessionId: string) => void,
     private readonly resolveSkills?: (
@@ -333,6 +337,10 @@ export class CodexSessionRuntime {
     private readonly accountBoundary?: {
       revalidate(session: RelaySessionSnapshot): Promise<RelaySessionSnapshot>;
       key?(session: RelaySessionSnapshot): string;
+      weeklyResetAccount?(
+        session: RelaySessionSnapshot,
+        allowed: () => boolean,
+      ): WeeklyResetAccount | null;
     },
   ) {
     void _legacyProcesses;
@@ -711,8 +719,14 @@ export class CodexSessionRuntime {
     );
   }
 
-  resolveServerRequest(sessionId: string, requestId: string, result: unknown): boolean {
+  resolveServerRequest(
+    sessionId: string,
+    requestId: string,
+    result: unknown,
+    runtimeId?: string,
+  ): boolean {
     const resource = this.sessions.get(sessionId);
+    if (runtimeId && resource?.mcpStartup.runtimeId !== runtimeId) return false;
     const pending = resource?.pendingRequests.get(requestId);
     if (!resource || !pending || pending.settling) return false;
     pending.settling = true;
@@ -790,24 +804,34 @@ export class CodexSessionRuntime {
     }
     const resource = this.sessions.get(session.id);
     if (!resource || !session.threadId) throw new Error('CODEX_SESSION_NOT_RUNNING');
-    if (mayStart && !mayStart()) throw new Error('CODEX_TURN_START_CANCELLED');
+    const current = () =>
+      resource.executionActive &&
+      this.sessions.get(session.id) === resource &&
+      resource.threadId === session.threadId &&
+      resource.accountKey === this.accountKey(session) &&
+      mayStart?.() !== false;
+    if (!current()) throw new Error('CODEX_TURN_START_CANCELLED');
     // Fence before the RPC: an uncertain or failed response may still have started a turn.
     resource.historyKnownEmpty = false;
     const result = decodeTurnStart(
-      await resource.process.rpc.request('turn/start', {
-        threadId: session.threadId,
-        input: [
-          ...(resource.retrieval?.turnInstructions
-            ? [{ type: 'text', text: resource.retrieval.turnInstructions, text_elements: [] }]
-            : []),
-          { type: 'text', text, text_elements: [] },
-        ],
-        ...(clientUserMessageId ? { clientUserMessageId } : {}),
-        ...(session.model ? { model: session.model } : {}),
-        ...(session.modelSettings?.reasoningEffort
-          ? { effort: session.modelSettings.reasoningEffort }
-          : {}),
-      }),
+      await resource.process.rpc.request(
+        'turn/start',
+        {
+          threadId: session.threadId,
+          input: [
+            ...(resource.retrieval?.turnInstructions
+              ? [{ type: 'text', text: resource.retrieval.turnInstructions, text_elements: [] }]
+              : []),
+            { type: 'text', text, text_elements: [] },
+          ],
+          ...(clientUserMessageId ? { clientUserMessageId } : {}),
+          ...(session.model ? { model: session.model } : {}),
+          ...(session.modelSettings?.reasoningEffort
+            ? { effort: session.modelSettings.reasoningEffort }
+            : {}),
+        },
+        current,
+      ),
     );
     resource.turnThreads.set(result, session.threadId);
     return RelaySession.rehydrate(session).startTurn(result, now).snapshot;
@@ -818,11 +842,22 @@ export class CodexSessionRuntime {
     childThreadId: string,
     text: string,
     clientUserMessageId: string,
+    mayStart?: () => boolean,
   ): Promise<string> {
     session = await this.accountSession(session);
     const policy = await this.requireExecutorAdmission?.(session.id, childThreadId);
     const resource = this.sessions.get(session.id);
     if (!resource) throw new Error('CODEX_SESSION_NOT_RUNNING');
+    const current = () => {
+      policy?.assertCurrent();
+      return (
+        resource.executionActive &&
+        this.sessions.get(session.id) === resource &&
+        resource.accountKey === this.accountKey(session) &&
+        resource.threadId === session.threadId &&
+        mayStart?.() !== false
+      );
+    };
     const params = {
       threadId: childThreadId,
       input: [{ type: 'text', text, text_elements: [] }],
@@ -835,7 +870,8 @@ export class CodexSessionRuntime {
     let response: unknown;
     try {
       policy?.assertCurrent();
-      response = await resource.process.rpc.request('turn/start', params);
+      if (!current()) throw new Error('EXECUTOR_AUTHORITY_CHANGED');
+      response = await resource.process.rpc.request('turn/start', params, current);
     } catch (error) {
       // Codex 0.160 rejects a durable child absent from this writer's live
       // registry. Load that same thread without overriding its role/config.
@@ -847,14 +883,17 @@ export class CodexSessionRuntime {
         error.message !== `thread not found: ${childThreadId}`
       )
         throw error;
-      await this.requireExecutorAdmission?.(session.id, childThreadId);
-      await resource.process.rpc.request('thread/resume', { threadId: childThreadId });
+      const resumePolicy = await this.requireExecutorAdmission?.(session.id, childThreadId);
+      resumePolicy?.assertCurrent();
+      if (!current()) throw new Error('EXECUTOR_AUTHORITY_CHANGED');
+      await resource.process.rpc.request('thread/resume', { threadId: childThreadId }, current);
       const refreshed = await this.requireExecutorAdmission?.(session.id, childThreadId);
       policy?.assertCurrent();
       if (JSON.stringify(refreshed) !== JSON.stringify(policy))
         throw new Error('EXECUTOR_POLICY_CHANGED');
       refreshed?.assertCurrent();
-      response = await resource.process.rpc.request('turn/start', params);
+      if (!current()) throw new Error('EXECUTOR_AUTHORITY_CHANGED');
+      response = await resource.process.rpc.request('turn/start', params, current);
     }
     const result = decodeTurnStart(response);
     if (resource.turnThreads.has(result) || resource.turnThreads.size < 256)
@@ -922,6 +961,11 @@ export class CodexSessionRuntime {
   /** The sole authoritative in-process ownership probe.  It never launches a child. */
   ownsWriter(sessionId: string): boolean {
     return this.sessions.get(sessionId)?.active === true;
+  }
+  /** Capture before caller-owned asynchronous preparation, not after Stop. */
+  writerAdmissionFence(sessionId: string): () => void {
+    if (this.releasingSessions.has(sessionId)) throw new Error('CODEX_SESSION_START_FENCED');
+    return this.creationFence(sessionId);
   }
 
   ensureWriter(session: RelaySessionSnapshot, now: string): Promise<WriterAcquisition> {
@@ -1215,16 +1259,24 @@ export class CodexSessionRuntime {
     const resource = await this.createResource(session, 'takeover');
     try {
       if (!allowed()) throw new Error('TAKEOVER_CANCELLED');
-      await resource.process.rpc.request('initialize', {
-        clientInfo: { name: 'gestalt-mobile', version: '0.1.0' },
-        capabilities: { experimentalApi: true },
-      });
+      await resource.process.rpc.request(
+        'initialize',
+        {
+          clientInfo: { name: 'gestalt-mobile', version: '0.1.0' },
+          capabilities: { experimentalApi: true },
+        },
+        () => allowed() && resource.active,
+      );
       if (!allowed()) throw new Error('TAKEOVER_CANCELLED');
-      await resource.process.rpc.request('thread/resume', {
-        threadId: session.threadId,
-        cwd: session.workspacePath,
-        ...this.permissionParams(session),
-      });
+      await resource.process.rpc.request(
+        'thread/resume',
+        {
+          threadId: session.threadId,
+          cwd: session.workspacePath,
+          ...this.permissionParams(session),
+        },
+        () => allowed() && resource.active,
+      );
       if (!allowed()) throw new Error('TAKEOVER_CANCELLED');
       resource.threadId = session.threadId;
       this.sessions.set(session.id, resource);
@@ -1240,17 +1292,29 @@ export class CodexSessionRuntime {
     turnId: string,
     text: string,
     clientUserMessageId?: string,
+    maySteer?: () => boolean,
   ): Promise<void> {
     session = await this.accountSession(session);
     this.scratch?.assertAvailable?.(session.id);
     const resource = this.sessions.get(session.id);
     if (!resource || !session.threadId) throw new Error('CODEX_SESSION_NOT_RUNNING');
-    await resource.process.rpc.request('turn/steer', {
-      threadId: session.threadId,
-      expectedTurnId: turnId,
-      input: [{ type: 'text', text, text_elements: [] }],
-      ...(clientUserMessageId ? { clientUserMessageId } : {}),
-    });
+    const current = () =>
+      resource.executionActive &&
+      this.sessions.get(session.id) === resource &&
+      resource.threadId === session.threadId &&
+      resource.accountKey === this.accountKey(session) &&
+      maySteer?.() !== false;
+    if (!current()) throw new Error('CODEX_TURN_START_CANCELLED');
+    await resource.process.rpc.request(
+      'turn/steer',
+      {
+        threadId: session.threadId,
+        expectedTurnId: turnId,
+        input: [{ type: 'text', text, text_elements: [] }],
+        ...(clientUserMessageId ? { clientUserMessageId } : {}),
+      },
+      current,
+    );
   }
 
   weeklyResetAccount(
@@ -1260,20 +1324,39 @@ export class CodexSessionRuntime {
   ): WeeklyResetAccount | null {
     const resource = this.sessions.get(sessionId);
     if (!resource?.active || resource.mcpStartup.runtimeId !== runtimeId) return null;
-    const request = (method: string, params: unknown) => {
-      if (!allowed() || !resource.active || this.sessions.get(sessionId) !== resource)
+    const owner = resource.sessionSnapshot;
+    if (!owner) return null;
+    const current = () => allowed() && resource.active && this.sessions.get(sessionId) === resource;
+    if (owner.account?.mode === 'managed')
+      return this.accountBoundary?.weeklyResetAccount?.(owner, current) ?? null;
+    const request = async (method: string, params: unknown, active = () => true) => {
+      await this.accountSession(owner);
+      if (!current() || !active()) throw new Error('CODEX_RESET_SESSION_CHANGED');
+      const result = await resource.process.rpc.request(
+        method,
+        params,
+        () => current() && active(),
+      );
+      // A confirmed debit is recorded even if Stop happened after dispatch.
+      // Its controller generation still prevents subsequent automatic recovery.
+      if (method !== 'account/rateLimitResetCredit/consume' && !current())
         throw new Error('CODEX_RESET_SESSION_CHANGED');
-      return resource.process.rpc.request(method, params);
+      return result;
     };
     return {
+      current,
       readCandidate: async (now) =>
         decodeWeeklyResetCandidate(await request('account/rateLimits/read', {}), now),
-      redeem: async (creditId, idempotencyKey) => {
+      redeem: async (creditId, idempotencyKey, active) => {
         const result = asRecord(
-          await request('account/rateLimitResetCredit/consume', {
-            creditId,
-            idempotencyKey,
-          }),
+          await request(
+            'account/rateLimitResetCredit/consume',
+            {
+              creditId,
+              idempotencyKey,
+            },
+            active,
+          ),
         );
         return result?.outcome === 'reset' || result?.outcome === 'alreadyRedeemed';
       },
@@ -1976,16 +2059,23 @@ export class CodexSessionRuntime {
       let result: RestoreSessionResult;
       let missingRollout: unknown;
       try {
-        await resource.process.rpc.request('thread/resume', {
-          threadId: session.threadId,
-          cwd: session.workspacePath,
-          ...threadSkillConfig(resource.skillsConfig, resource.modelConfig),
-          ...(session.executionPolicy?.approvalPolicy
-            ? { approvalPolicy: session.executionPolicy.approvalPolicy }
-            : {}),
-          ...this.permissionParams(session),
-          dynamicTools: sessionTools(this.goalDriver(session.id)),
-        });
+        await resource.process.rpc.request(
+          'thread/resume',
+          {
+            threadId: session.threadId,
+            cwd: session.workspacePath,
+            ...threadSkillConfig(resource.skillsConfig, resource.modelConfig),
+            ...(session.executionPolicy?.approvalPolicy
+              ? { approvalPolicy: session.executionPolicy.approvalPolicy }
+              : {}),
+            ...this.permissionParams(session),
+            dynamicTools: sessionTools(this.goalDriver(session.id)),
+          },
+          () => {
+            assertCurrent();
+            return resource.executionActive;
+          },
+        );
         result = {
           session: RelaySession.rehydrate(session).restore(now).supportsAttentionTool(now).snapshot,
           historyUnavailable: false,
@@ -2015,7 +2105,7 @@ export class CodexSessionRuntime {
       resource.threadId = result.session.threadId!;
       assertCurrent();
       if (resource.retrieval) this.retrieval?.bound?.(resource.retrieval, resource.threadId);
-      await this.verifyRetrieval(resource, session, result.replacementCreated);
+      await this.verifyRetrieval(resource, session, result.replacementCreated, assertCurrent);
       await this.scratch?.associateProviderThread(session, 'codex', resource.threadId!);
       assertCurrent();
       if (result.replacementCreated && resource.threadId !== result.session.threadId)
@@ -2075,12 +2165,20 @@ export class CodexSessionRuntime {
     if (!goal && status === 'paused') return 'paused';
     if (!goal && objective.startsWith('sha256:')) throw new Error('GOAL_CONFLICT');
     const response = asRecord(
-      await rpc.request('thread/goal/set', {
-        threadId,
-        ...(goal ? {} : { objective }),
-        status,
-        origin: automatic ? 'automatic' : 'user',
-      }),
+      await rpc.request(
+        'thread/goal/set',
+        {
+          threadId,
+          ...(goal ? {} : { objective }),
+          status,
+          origin: automatic ? 'automatic' : 'user',
+        },
+        () =>
+          resource.active &&
+          this.sessions.get(sessionId) === resource &&
+          resource.threadId === threadId &&
+          admitted(),
+      ),
     );
     const saved = asRecord(response?.goal);
     if (
@@ -2152,7 +2250,17 @@ export class CodexSessionRuntime {
         const accepted = this.onServerRequest?.(
           resource.sessionId,
           request,
-          this.resolveNotificationOrigin(resource, request),
+          {
+            ...this.resolveNotificationOrigin(resource, request),
+            runtimeId: resource.mcpStartup.runtimeId,
+          },
+          (result) =>
+            this.resolveServerRequest(
+              resource.sessionId,
+              requestId,
+              result,
+              resource.mcpStartup.runtimeId,
+            ),
         );
         void Promise.resolve(accepted).then((value) => {
           if (value !== true) unsupported();
@@ -2177,6 +2285,10 @@ export class CodexSessionRuntime {
       await process.rpc.request(
         'thread/start',
         this.threadStartParams(session, skillsConfig, modelConfig),
+        () => {
+          beforeRequest?.();
+          return true;
+        },
       ),
     );
   }
@@ -2433,6 +2545,7 @@ export class CodexSessionRuntime {
         this.holdServerRequest(resource, request),
       );
       const responseUnsubscribe = process.rpc.onServerResponseSettled?.((settlement) => {
+        if (!resource.active || this.sessions.get(resource.sessionId) !== resource) return;
         const requestId = String(settlement.id);
         if (!resource.pendingRequests.delete(requestId)) return;
         this.serverResponseListeners.forEach((listener) =>
@@ -2584,15 +2697,22 @@ export class CodexSessionRuntime {
       this.retrieval.bound?.(state, resource.threadId);
       return;
     }
-    await resource.process.rpc.request('thread/resume', {
-      threadId: resource.threadId,
-      cwd: session.workspacePath,
-      ...threadSkillConfig(resource.skillsConfig, resource.modelConfig),
-      ...(session.executionPolicy?.approvalPolicy
-        ? { approvalPolicy: session.executionPolicy.approvalPolicy }
-        : {}),
-      ...this.permissionParams(session),
-    });
+    await resource.process.rpc.request(
+      'thread/resume',
+      {
+        threadId: resource.threadId,
+        cwd: session.workspacePath,
+        ...threadSkillConfig(resource.skillsConfig, resource.modelConfig),
+        ...(session.executionPolicy?.approvalPolicy
+          ? { approvalPolicy: session.executionPolicy.approvalPolicy }
+          : {}),
+        ...this.permissionParams(session),
+      },
+      () => {
+        beforeThreadStart?.();
+        return resource.executionActive;
+      },
+    );
   }
 
   private publishMcpStartup(

@@ -18,6 +18,7 @@ import {
 } from '../domain/supervised-lifecycle.js';
 import { startSupervisionProtocol } from '../domain/supervision-protocol.js';
 import type { RelaySessionSnapshot } from '../../sessions/model/relay-session.js';
+import { sessionAccountKey, type SessionAccount } from '../../sessions/model/account-binding.js';
 import type { AutopilotAuditEvent } from './ports.js';
 
 export type TakeoverClaim = Readonly<{
@@ -56,7 +57,7 @@ export interface SupervisionTakeoverStore {
     claim: TakeoverClaim,
     state: AutopilotSession,
     events: readonly AutopilotAuditEvent[],
-    root: Readonly<{ threadId: string; turnId: string }>,
+    root: Readonly<{ threadId: string; turnId: string; account?: SessionAccount }>,
   ): boolean;
 }
 type Context = Readonly<{
@@ -218,6 +219,7 @@ export class SupervisionTakeover {
       !current ||
       current.session.threadId !== threadId ||
       current.session.activeTurnId !== turnId ||
+      sessionAccountKey(current.session) !== sessionAccountKey(before.session) ||
       current.identity !== before.identity ||
       planFingerprint(current.plan) !== fingerprint ||
       (current.state?.generation ?? 0) !== generation ||
@@ -315,7 +317,7 @@ export class SupervisionTakeover {
             },
           },
         ],
-        { threadId, turnId },
+        { threadId, turnId, account: current.session.account },
       )
     )
       return { accepted: false, code: 'TAKEOVER_CONTEXT_CHANGED' };

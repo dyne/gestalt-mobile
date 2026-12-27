@@ -17,7 +17,7 @@ import { SqliteAutopilotStore } from '../../../platform/persistence/sqlite-autop
 import { SqliteSupervisionTakeoverStore } from '../../../platform/persistence/sqlite-supervision-takeover-store.js';
 
 const now = '2026-10-29T16:00:00Z';
-function fixture(usesGoal = false) {
+function fixture(usesGoal = false, managed = false) {
   const db = new DatabaseSync(':memory:');
   migrate(db);
   onTestFinished(() => db.close());
@@ -32,6 +32,21 @@ function fixture(usesGoal = false) {
         workspacePath: '/w',
         provider: 'codex',
         profile: 'default',
+        account: managed
+          ? {
+              mode: 'managed',
+              binding: {
+                bindingRef: `binding-${id}`,
+                accountRef: 'a',
+                principalRef: 'p',
+                workspaceRef: 'w',
+                sessionRef: id,
+                sessionEpoch: 1,
+                credentialGeneration: 1,
+                scopeRevision: 1,
+              },
+            }
+          : { mode: 'legacy' },
         now,
         effectiveSkillSelection: { skills: [] },
       })
@@ -164,6 +179,29 @@ function fixture(usesGoal = false) {
 }
 
 describe('user-directed supervision takeover', () => {
+  it('rejects ownership completion when the new supervisor account epoch changes while stopping its predecessor', async () => {
+    const f = fixture(false, true);
+    f.stop.mockImplementation(async () => {
+      const session = f.sessions.find('new')!;
+      if (session.account?.mode !== 'managed') throw new Error('managed fixture missing');
+      f.sessions.renewAccount('new', session.account, {
+        mode: 'managed',
+        binding: {
+          ...session.account.binding,
+          bindingRef: 'renewed',
+          sessionEpoch: 2,
+          credentialGeneration: 2,
+        },
+      });
+      return true;
+    });
+    expect(await f.takeover.takeOver('new', 'new-root', 'new-turn')).toMatchObject({
+      accepted: false,
+      code: 'TAKEOVER_CONTEXT_CHANGED',
+    });
+    expect(f.owners.owner('plan')?.phase).toBe('stopping');
+    expect(f.states.find('new')?.requestedEnabled).toBe(false);
+  });
   it.each(['missing writer', 'another attachment', 'paused goal', 'unbound thread'])(
     'does not treat a goal with %s as a first supervisor',
     async (condition) => {

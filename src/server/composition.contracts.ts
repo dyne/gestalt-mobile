@@ -20,6 +20,7 @@ import type { LightMyRequestResponse } from 'fastify';
 import { composeRelayApp, type ComposeRelayAppOptions } from './composition.js';
 import { autopilotExecutorLaunchPrompt } from './features/autopilot/application/policy.js';
 import { AutopilotCoordinator } from './features/autopilot/application/service.js';
+import { CodexAutoReset } from './features/catalog/application/codex-auto-reset.js';
 import { CodexJsonRpcError } from './platform/codex/json-rpc-client.js';
 import { CodexSessionRuntime } from './platform/codex/session-runtime.js';
 import { SqliteAuthorizationStore } from './platform/auth/sqlite-authorization-store.js';
@@ -11475,6 +11476,228 @@ describe('production composition', () => {
       },
     );
 
+    it.each([
+      'confirmed',
+      'manual-off-before',
+      'manual-off-during',
+      'manual-off-after-plan-removal',
+    ] as const)('handles an independently opted-in Chat weekly reset with %s', async (outcome) => {
+      const root = await mkdtemp(join(tmpdir(), 'gestalt-weekly-reset-root-'));
+      const dataDir = await mkdtemp(join(tmpdir(), 'gestalt-weekly-reset-state-'));
+      ownTemporaryPaths(root, dataDir);
+      await mkdir(join(root, 'workspace'));
+      const handles: LiveServerHandle[] = [];
+      const queued: Array<() => void> = [];
+      const limitRead = Promise.withResolvers<void>();
+      const attempts: Promise<boolean>[] = [];
+      const blocked = CodexAutoReset.prototype.blocked;
+      const observe = vi.spyOn(CodexAutoReset.prototype, 'blocked').mockImplementation(function (
+        this: CodexAutoReset,
+        account,
+      ) {
+        const attempt = blocked.call(this, account);
+        attempts.push(attempt);
+        return attempt;
+      });
+      const app = await composeAuthorizedApp({
+        root,
+        dataDir,
+        relyingParty,
+        installedCodexVersion: 'codex-cli 0.170.0',
+        startAppServers: true,
+        launchAppServer: liveAppServer(handles),
+        autopilotSchedule: (callback) => {
+          queued.push(callback);
+          return () => {};
+        },
+        profiles: {
+          list: async () => [],
+          require: async () => ({ name: 'default', state: 'ok', status: 'ready' }),
+        },
+      });
+      onTestFinished(async () => {
+        limitRead.resolve();
+        await Promise.allSettled(attempts);
+        observe.mockRestore();
+        await app.close();
+      });
+      const policy = '/api/codex/allowance/auto-reset';
+      expect(
+        (await app.inject({ method: 'PUT', url: policy, payload: { enabled: true } })).statusCode,
+      ).toBe(200);
+      const id = await createComposedSession(app);
+      await vi.waitFor(async () => {
+        expect((await app.inject(`/api/sessions/${id}`)).json().state).toBe('ready');
+      });
+      const disable = async () =>
+        expect(
+          (
+            await app.inject({
+              method: 'PUT',
+              url: `/api/sessions/${id}/autopilot`,
+              payload: { enabled: false },
+            })
+          ).statusCode,
+        ).toBe(200);
+      if (outcome === 'manual-off-after-plan-removal') {
+        const workspace = join(root, 'workspace');
+        const path = await installAutopilotPlan(app, id, workspace, 'removed-reset');
+        await writeFile(path, completedAutopilotPlanText());
+        await expect
+          .poll(async () => (await app.inject(`/api/sessions/${id}/plan`)).json().allDone)
+          .toBe(true);
+        expect(
+          (await app.inject({ method: 'DELETE', url: `/api/sessions/${id}/plan` })).statusCode,
+        ).toBe(204);
+        expect((await app.inject(`/api/sessions/${id}/plan`)).statusCode).toBe(204);
+        const control = () => {
+          const database = new DatabaseSync(join(dataDir, 'relay.sqlite'));
+          try {
+            return new SqliteAutopilotStore(database).find(id)!;
+          } finally {
+            database.close();
+          }
+        };
+        const removed = control();
+        expect(removed.stopReason).toBe('planRemoved');
+        expect(removed.generation).toBeGreaterThan(0);
+        await disable();
+        expect(control()).toMatchObject({
+          stopReason: 'manualDisabled',
+          generation: removed.generation + 1,
+        });
+        await disable();
+        expect(control()).toMatchObject({
+          stopReason: 'manualDisabled',
+          generation: removed.generation + 1,
+        });
+        // The old schedule is retained only to deliver its stale callbacks.
+        expect(queued.length).toBeGreaterThan(0);
+        for (const callback of [...queued]) callback();
+      }
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/api/sessions/${id}/turns`,
+            payload: { text: 'fixture' },
+          })
+        ).statusCode,
+      ).toBe(202);
+      const session = (await app.inject(`/api/sessions/${id}`)).json();
+      const handle = handles.find((candidate) => candidate.calls.includes('turn/start'))!;
+      const writersBeforeFailure = handles.length;
+      const resumesBeforeFailure = handles
+        .flatMap((candidate) => candidate.calls)
+        .filter((method) => method === 'thread/resume').length;
+      const nowSeconds = Math.floor(Date.now() / 1000);
+      handle.respond = async (method) => {
+        if (method === 'account/rateLimits/read') {
+          if (outcome === 'manual-off-during') await limitRead.promise;
+          return {
+            rateLimits: {
+              secondary: {
+                windowDurationMins: 10_080,
+                usedPercent: 100,
+                resetsAt: nowSeconds + 1_200,
+              },
+            },
+            rateLimitResetCredits: {
+              availableCount: 2,
+              credits: [
+                {
+                  id: 'later-credit',
+                  status: 'available',
+                  resetType: 'codexRateLimits',
+                  expiresAt: nowSeconds + 600,
+                },
+                {
+                  id: 'earlier-credit',
+                  status: 'available',
+                  resetType: 'codexRateLimits',
+                  expiresAt: nowSeconds + 300,
+                },
+              ],
+            },
+          };
+        }
+        if (method === 'account/rateLimitResetCredit/consume') return { outcome: 'reset' };
+      };
+      if (outcome === 'manual-off-before') await disable();
+      const error = { codexErrorInfo: 'usageLimitExceeded' };
+      handle.notify!({
+        method: 'error',
+        params: {
+          threadId: 'unknown-thread',
+          turnId: 'unknown-turn',
+          error,
+          willRetry: false,
+        },
+      });
+      expect(handle.calls).not.toContain('account/rateLimits/read');
+      handle.notify!({
+        method: 'error',
+        params: {
+          threadId: session.threadId,
+          turnId: session.activeTurnId,
+          error,
+          willRetry: false,
+        },
+      });
+      handle.notify!({
+        method: 'turn/completed',
+        params: {
+          threadId: session.threadId,
+          turn: { id: session.activeTurnId, status: 'failed', error },
+        },
+      });
+      await vi.waitFor(() => expect(attempts).toHaveLength(1));
+      if (outcome === 'manual-off-during') {
+        await vi.waitFor(() => expect(handle.calls).toContain('account/rateLimits/read'));
+        await disable();
+        limitRead.resolve();
+      }
+      await Promise.all(attempts);
+      if (outcome !== 'confirmed') {
+        expect((await app.inject(policy)).json().resets).toEqual([]);
+        expect(handle.calls).not.toContain('account/rateLimitResetCredit/consume');
+        if (outcome === 'manual-off-before' || outcome === 'manual-off-after-plan-removal')
+          expect(handle.calls).not.toContain('account/rateLimits/read');
+        expect((await app.inject(`/api/sessions/${id}`)).json().autopilot).toMatchObject({
+          enabled: false,
+          reason: 'manualDisabled',
+        });
+        expect(
+          handles
+            .flatMap((candidate) => candidate.calls)
+            .filter((method) => method === 'turn/start'),
+        ).toHaveLength(1);
+        if (outcome === 'manual-off-after-plan-removal') {
+          const allCalls = handles.flatMap((candidate) => candidate.calls);
+          expect(allCalls).not.toContain('account/rateLimits/read');
+          expect(allCalls).not.toContain('account/rateLimitResetCredit/consume');
+          expect(allCalls.filter((method) => method === 'thread/resume')).toHaveLength(
+            resumesBeforeFailure,
+          );
+          expect(handles).toHaveLength(writersBeforeFailure);
+        }
+        return;
+      }
+      await vi.waitFor(async () => {
+        expect((await app.inject(policy)).json().resets).toEqual([
+          { id: expect.any(String), occurredAt: expect.any(Number) },
+        ]);
+      });
+      expect(
+        handle.requests.filter((call) => call.method === 'account/rateLimitResetCredit/consume'),
+      ).toEqual([
+        {
+          method: 'account/rateLimitResetCredit/consume',
+          params: { creditId: 'earlier-credit', idempotencyKey: expect.any(String) },
+        },
+      ]);
+      expect(handle.calls.filter((method) => method === 'turn/start')).toHaveLength(1);
+    });
     it('redeems the earliest expiring weekly reset credit and clears all running usage warnings', async () => {
       const root = await mkdtemp(join(tmpdir(), 'gestalt-weekly-reset-root-'));
       const dataDir = await mkdtemp(join(tmpdir(), 'gestalt-weekly-reset-state-'));

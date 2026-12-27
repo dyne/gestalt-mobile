@@ -6,6 +6,8 @@
 
 import { createHash } from 'node:crypto';
 import { WorkspaceSessionConflict } from '../../sessions/application/workspace-conflict.js';
+import { publicSession } from '../../sessions/application/public-session.js';
+import type { PreparedAccount } from '../../sessions/model/account-binding.js';
 import {
   orgPlanLaunchRequestSchema,
   type OrgPlanLaunchRequest,
@@ -34,6 +36,9 @@ export type StartOrgPlanSupervisionDependencies = {
   captureSkills(
     context: Extract<OrgPlanPreparation, { kind: 'eligible' }>,
   ): Promise<EffectiveSkillSelection>;
+  preparedAccount?(
+    context: Extract<OrgPlanPreparation, { kind: 'eligible' }>,
+  ): PreparedAccount | undefined;
   reclaimForgottenOwner?(canonicalPath: string, workspacePath: string): void;
   workspaceBusy?(workspacePath: string): { sessionId: string; reason: string } | null;
   replaceIdleSession?(workspacePath: string, sessionId: string): Promise<boolean>;
@@ -137,6 +142,9 @@ export async function startOrgPlanSupervision(
       supervisionDriver: deps.supervisionDriver?.(),
       context,
       skillSelection,
+      ...(deps.preparedAccount?.(context)
+        ? { preparedAccount: deps.preparedAccount(context) }
+        : {}),
       phase: 'reserved',
       bootstrapFingerprint: fingerprintTurnInput(supervisionRequest(context.sourcePath)),
     });
@@ -185,7 +193,12 @@ async function continueLaunch(
   let session = deps.sessions.find(record.sessionId);
   if (record.bootstrap) {
     return session
-      ? { kind: 'started', launchId: record.launchId, session, bootstrap: record.bootstrap }
+      ? {
+          kind: 'started',
+          launchId: record.launchId,
+          session: publicSession(session),
+          bootstrap: record.bootstrap,
+        }
       : unavailable();
   }
   if (record.phase === 'submitting') {
@@ -198,7 +211,12 @@ async function continueLaunch(
       };
       deps.launches.save({ ...record, phase: 'accepted', bootstrap }, 'submitting');
       deps.onSettled?.(session.id);
-      return { kind: 'started', launchId: record.launchId, session, bootstrap };
+      return {
+        kind: 'started',
+        launchId: record.launchId,
+        session: publicSession(session),
+        bootstrap,
+      };
     }
     return session
       ? partial(
@@ -277,7 +295,7 @@ async function continueLaunch(
     return {
       kind: 'started',
       launchId: record.launchId,
-      session: deps.sessions.find(session.id) ?? session,
+      session: publicSession(deps.sessions.find(session.id) ?? session),
       bootstrap: record.bootstrap,
     };
   if (!session) return pending(record, deps, 'activation');
@@ -331,7 +349,7 @@ async function continueLaunch(
       return {
         kind: 'started',
         launchId: record.launchId,
-        session: currentSession,
+        session: publicSession(currentSession),
         bootstrap,
       };
     }
@@ -431,7 +449,7 @@ function partial(
   return {
     kind: 'partial',
     launchId: record.launchId,
-    session,
+    session: publicSession(session),
     bootstrap: { kind: 'pending' },
     stage,
     reason,

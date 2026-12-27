@@ -10,6 +10,7 @@ import {
   decodeCodexAllowance,
   decodeWeeklyResetCandidate,
 } from './codex-allowance.js';
+import type { RelaySessionSnapshot } from '../../features/sessions/model/relay-session.js';
 
 const weekly = { windowDurationMins: 10_080, usedPercent: 37, resetsAt: 1_800_000_000 };
 const response = {
@@ -77,6 +78,107 @@ it('prefers the earliest usable expiration over provider order and undated credi
 });
 
 describe('Codex allowance', () => {
+  it('bounds a private usage read and discards a late result after timeout', async () => {
+    vi.useFakeTimers();
+    const held = Promise.withResolvers<ReturnType<typeof decodeCodexAllowance>>();
+    const value = { weeklyRemainingPercent: 90, weeklyResetsAt: null, resetsAvailable: 1 };
+    const read = vi
+      .fn()
+      .mockImplementationOnce(() => held.promise)
+      .mockResolvedValue(value);
+    const reader = new CodexAllowanceReader('/workspace', vi.fn(), 100, undefined, async () => ({
+      key: 'a:1',
+      read,
+      assertCurrent: async () => {},
+    }));
+    const session = { id: 'a' } as RelaySessionSnapshot;
+    const pending = reader.read(session);
+    const rejected = expect(pending).rejects.toThrow('CODEX_ALLOWANCE_UNAVAILABLE');
+    try {
+      await vi.advanceTimersByTimeAsync(100);
+      await rejected;
+      expect(await reader.read(session)).toEqual(value);
+      held.resolve({ ...value, weeklyRemainingPercent: 0 });
+      await held.promise;
+      expect(await reader.read(session)).toEqual(value);
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      held.resolve(value);
+      await pending.catch(() => undefined);
+    }
+  });
+
+  it('partitions pending and cached reads by verified principal/generation and rejects late refresh results', async () => {
+    const held = Promise.withResolvers<ReturnType<typeof decodeCodexAllowance>>();
+    const generations = new Map([
+      ['a', 1],
+      ['b', 1],
+    ]);
+    const exhausted = { weeklyRemainingPercent: 0, weeklyResetsAt: null, resetsAvailable: 0 };
+    const healthy = { ...exhausted, weeklyRemainingPercent: 85 };
+    const reads = vi.fn(async (id: string, generation: number) =>
+      id === 'a' && generation === 1 ? held.promise : healthy,
+    );
+    const reader = new CodexAllowanceReader(
+      '/workspace',
+      vi.fn(),
+      1000,
+      undefined,
+      async (session) => {
+        const generation = generations.get(session.id)!;
+        return {
+          key: `${session.id}:${generation}`,
+          read: () => reads(session.id, generation),
+          assertCurrent: async () => {
+            if (generations.get(session.id) !== generation) throw new Error('CREDENTIAL_STALE');
+          },
+        };
+      },
+    );
+    const a = { id: 'a' } as RelaySessionSnapshot;
+    const b = { id: 'b' } as RelaySessionSnapshot;
+    const old = reader.read(a);
+    const rejected = expect(old).rejects.toThrow('CREDENTIAL_STALE');
+    try {
+      await vi.waitFor(() => expect(reads).toHaveBeenCalledWith('a', 1));
+      expect(await Promise.all([reader.read(b), reader.read(b)])).toEqual([healthy, healthy]);
+      expect(reads.mock.calls.filter(([id]) => id === 'b')).toHaveLength(1);
+      generations.set('a', 2);
+      expect(await reader.read(a)).toEqual(healthy);
+      held.resolve(exhausted);
+      await rejected;
+      expect(await reader.read(a)).toEqual(healthy);
+      expect(reads).toHaveBeenCalledTimes(3);
+    } finally {
+      held.resolve(exhausted);
+      await old.catch(() => undefined);
+    }
+  });
+
+  it('invalidates pending reads without letting their cleanup erase a fresh read', async () => {
+    const held = Promise.withResolvers<unknown>();
+    const request = vi.fn(async (method: string) => (method === 'initialize' ? {} : held.promise));
+    const reader = new CodexAllowanceReader('/workspace', () => ({
+      rpc: { request },
+      close: vi.fn(),
+    }));
+    const old = reader.read();
+    const rejected = expect(old).rejects.toThrow('CODEX_ALLOWANCE_UNAVAILABLE');
+    try {
+      await vi.waitFor(() => expect(request).toHaveBeenCalledWith('account/rateLimits/read', {}));
+      reader.invalidate();
+      request.mockResolvedValue(response);
+      expect((await reader.read()).weeklyRemainingPercent).toBe(63);
+      held.resolve(response);
+      await rejected;
+      await reader.read();
+      expect(request).toHaveBeenCalledTimes(4);
+    } finally {
+      held.resolve(response);
+      await old.catch(() => undefined);
+    }
+  });
+
   it('reads the weekly window by duration and uses the authoritative reset count', () => {
     expect(decodeCodexAllowance(response)).toEqual({
       weeklyRemainingPercent: 63,

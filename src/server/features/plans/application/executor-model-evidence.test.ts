@@ -85,6 +85,16 @@ function reader(input = context(), observed = observation()) {
 }
 
 describe('controller-bound L1 configuration evidence', () => {
+  it('discards child settings when the owning account epoch changes during the read', async () => {
+    let current = { ...context(), accountKey: 'epoch-a' };
+    const service = new ExecutorModelEvidenceReader(() => current, {
+      read: async () => {
+        current = { ...current, accountKey: 'epoch-b' };
+        return { kind: 'observed', configuration: observation() };
+      },
+    });
+    expect(await service.read('a')).toMatchObject({ code: 'CONTEXT_CHANGED' });
+  });
   it('binds the current L1/child, reports configured match, and preserves unknown runtime revision/admission', async () => {
     const { service, read } = reader();
     const report = await service.read('a');

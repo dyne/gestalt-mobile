@@ -60,6 +60,16 @@ const observed = (
 });
 
 describe('prelaunch model selection evidence', () => {
+  it('discards catalog admission when the owning account epoch changes during the read', async () => {
+    let current = { ...context(), accountKey: 'epoch-a' };
+    const reader = new ExecutorLaunchValidationReader(() => current, {
+      read: async () => {
+        current = { ...current, accountKey: 'epoch-b' };
+        return observed();
+      },
+    });
+    expect(await reader.read('s')).toMatchObject({ validated: false, code: 'CONTEXT_CHANGED' });
+  });
   it('admits the supervisor Terra/high choice using the runtime catalog rather than the default tiers', async () => {
     const base = context();
     const ctx: ExecutorPolicyContext = {

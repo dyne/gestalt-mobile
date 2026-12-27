@@ -5,9 +5,11 @@
  */
 
 import { lstatSync } from 'node:fs';
+import { z } from 'zod';
 import {
   parseSessionAccount,
   sessionAccountKey,
+  type PreparedAccount,
 } from '../../features/sessions/model/account-binding.js';
 import type { RelaySessionSnapshot } from '../../features/sessions/model/relay-session.js';
 import type { SqliteSessionRepository } from '../persistence/sqlite-session-repository.js';
@@ -16,8 +18,19 @@ import {
   accountHostSelection,
   negotiateAccountHost,
   type AccountHostConnection,
+  type CatalogIdentity,
 } from './account-host.js';
 import { managedCodexRequest, managedCodexResult } from './managed-codex-translation.js';
+import type { AllowanceScope } from '../codex/codex-allowance.js';
+import type { WeeklyResetAccount } from '../../features/catalog/application/codex-auto-reset.js';
+
+const catalogIdentitySchema = z.strictObject({
+  accountRef: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  principalRef: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  sessionEpoch: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  credentialGeneration: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  scopeRevision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
 
 /** Private composition boundary. Stock never-managed compatibility is deny-only;
  * it grants no native managed admission or rollback protection.
@@ -35,6 +48,7 @@ export class AccountRuntime {
     private readonly legacyLaunch: (input: AppServerLaunchInput) => AppServer,
     private readonly markerPath: string,
     private readonly host?: AccountHostConnection,
+    private readonly verifiedSession?: (session: RelaySessionSnapshot) => void,
   ) {}
 
   async assertLegacy(): Promise<void> {
@@ -76,6 +90,131 @@ export class AccountRuntime {
       managed: () => this.sessions.markAccountManaged(),
       legacy: () => this.assertLegacy(),
     }).create(input);
+  }
+
+  async prepareCatalog(
+    input: {
+      workspaceId: string;
+      workspacePath: string;
+      profile: string;
+      sandbox: string;
+      approvalPolicy: string;
+    },
+    expected?: PreparedAccount,
+  ) {
+    const state = this.host ? await this.host.inspect() : 'unconfigured';
+    if (state === 'unconfigured') {
+      await this.assertLegacy();
+      if (expected) throw new Error('DOWNGRADE_DENIED');
+      return null;
+    }
+    if (state !== 'managed' || !this.host?.catalog) throw new Error('MANAGED_CATALOG_UNSUPPORTED');
+    if (input.sandbox !== 'workspace-write' || input.approvalPolicy !== 'never')
+      throw new Error('ISOLATION_UNPROVEN');
+    const parameters = {
+      workspaceId: input.workspaceId,
+      workspacePath: input.workspacePath,
+      profile: input.profile,
+      sandbox: 'workspace-write' as const,
+      approvalPolicy: 'never' as const,
+    };
+    const identity = await negotiateAccountHost(this.host, true);
+    const read = async (accountRef?: string) => {
+      const value = await this.host!.catalog!.read({
+        ...parameters,
+        ...(accountRef ? { selection: { accountRef } } : {}),
+      });
+      return catalogIdentitySchema.parse(value);
+    };
+    const account = await read(expected?.accountRef);
+    const scope: PreparedAccount = { ...account, hostIdentity: identity, ...parameters };
+    if (expected && JSON.stringify(scope) !== JSON.stringify(expected))
+      throw new Error('CREDENTIAL_STALE');
+    const assertCurrent = async () => {
+      if (
+        (await this.host!.inspect()) !== 'managed' ||
+        (await negotiateAccountHost(this.host!, true)) !== identity ||
+        JSON.stringify(await read(account.accountRef)) !== JSON.stringify(account)
+      )
+        throw new Error('CREDENTIAL_STALE');
+    };
+    await assertCurrent();
+    return {
+      scope,
+      assertCurrent,
+      launch: async (): Promise<AppServer> => {
+        await assertCurrent();
+        const process = await this.host!.catalog!.launch({
+          ...parameters,
+          selection: { accountRef: account.accountRef },
+          expected: account as CatalogIdentity,
+        });
+        if (!process.closeAndWait) {
+          process.close();
+          throw new Error('MANAGED_CATALOG_UNSUPPORTED');
+        }
+        let closed = false;
+        const close = () => {
+          closed = true;
+          process.close();
+        };
+        return {
+          close,
+          closeAndWait: async () => {
+            close();
+            await process.closeAndWait!();
+          },
+          rpc: {
+            request: async (method, params) => {
+              if (
+                closed ||
+                ![
+                  'initialize',
+                  'initialized',
+                  'ping',
+                  'config/read',
+                  'model/list',
+                  'skills/list',
+                ].includes(method)
+              )
+                throw new Error('OPERATION_DENIED');
+              await assertCurrent();
+              const result = await process.rpc.request(method, managedCodexRequest(method, params));
+              await assertCurrent();
+              if (closed) throw new Error('CREDENTIAL_STALE');
+              return managedCodexResult(method, result);
+            },
+            onNotification: () => () => {},
+            onServerRequest: () => () => {},
+          },
+        };
+      },
+    };
+  }
+
+  async selectPrepared(
+    input: Parameters<ReturnType<typeof accountHostSelection>['create']>[0],
+    scope: PreparedAccount,
+  ) {
+    const catalog = await this.prepareCatalog(scope, scope);
+    if (
+      !catalog ||
+      input.workspaceId !== scope.workspaceId ||
+      input.workspacePath !== scope.workspacePath ||
+      input.provider !== 'codex'
+    )
+      throw new Error('BINDING_INVALID');
+    const account = await this.select({ ...input, selection: { accountRef: scope.accountRef } });
+    if (
+      account.mode !== 'managed' ||
+      ['accountRef', 'principalRef', 'sessionEpoch', 'credentialGeneration', 'scopeRevision'].some(
+        (key) =>
+          account.binding[key as keyof CatalogIdentity] !== scope[key as keyof CatalogIdentity],
+      )
+    )
+      throw new Error('CREDENTIAL_STALE');
+    await catalog.assertCurrent();
+    return account;
   }
 
   private current(session: RelaySessionSnapshot, catalog = false): RelaySessionSnapshot {
@@ -150,10 +289,13 @@ export class AccountRuntime {
       if (sessionAccountKey(verified.session) !== sessionAccountKey(session)) {
         this.sessions.renewAccount(session.id, session.account!, verified.session.account!);
         this.identities.set(session.id, verified.identity);
-        return this.sessions.find(session.id)!;
+        const current = this.sessions.find(session.id)!;
+        this.verifiedSession?.(current);
+        return current;
       }
       this.current(session, purpose === 'catalog'); // Recheck local ownership after delayed host verification.
       this.identities.set(session.id, verified.identity);
+      this.verifiedSession?.(verified.session);
       return verified.session;
     } catch (error) {
       this.pause(session);
@@ -189,7 +331,135 @@ export class AccountRuntime {
     )
       throw new Error('CREDENTIAL_STALE');
     this.current(session, catalog);
+    this.verifiedSession?.(session);
     return verified.identity;
+  }
+
+  private usageKeys(session: RelaySessionSnapshot) {
+    if (session.account?.mode !== 'managed') throw new Error('MANAGED_UNSUPPORTED');
+    const identity = this.identities.get(session.id);
+    if (!identity) throw new Error('BINDING_INVALID');
+    const principal = JSON.stringify([
+      JSON.parse(identity)[0],
+      session.account.binding.principalRef,
+    ]);
+    return {
+      principal,
+      generation: JSON.stringify([
+        identity,
+        principal,
+        session.account.binding.credentialGeneration,
+        session.account.binding.scopeRevision,
+      ]),
+    };
+  }
+
+  async allowanceScope(session: RelaySessionSnapshot): Promise<AllowanceScope> {
+    session = await this.revalidate(session);
+    if (session.account?.mode !== 'managed' || !this.host?.usage)
+      throw new Error('MANAGED_UNSUPPORTED');
+    const identity = this.identities.get(session.id)!;
+    const { generation } = this.usageKeys(session);
+    const input = {
+      binding: session.account.binding,
+      workspaceId: session.workspaceId,
+      workspacePath: session.workspacePath,
+    };
+    const assertCurrent = async () => {
+      await this.pinned(session, identity);
+    };
+    return {
+      key: generation,
+      assertCurrent,
+      read: async () => {
+        await assertCurrent();
+        const value = await this.host!.usage!.read(input);
+        await assertCurrent();
+        // Project only bounded public counters from the private authority.
+        const percent = value.weeklyRemainingPercent;
+        const reset = value.weeklyResetsAt;
+        const count = value.resetsAvailable;
+        return {
+          weeklyRemainingPercent:
+            typeof percent === 'number' &&
+            Number.isFinite(percent) &&
+            percent >= 0 &&
+            percent <= 100
+              ? percent
+              : null,
+          weeklyResetsAt:
+            Number.isSafeInteger(reset) && reset! >= 0 && reset! <= 8_640_000_000_000
+              ? reset
+              : null,
+          resetsAvailable: Number.isSafeInteger(count) && count! >= 0 ? count : null,
+        };
+      },
+    };
+  }
+
+  async resetPrincipal(session: RelaySessionSnapshot): Promise<string> {
+    session = await this.revalidate(session);
+    return session.account?.mode === 'managed' ? this.usageKeys(session).principal : 'legacy';
+  }
+
+  // Comparing live writers must not renew or pause another session.
+  sharesResetScope(session: RelaySessionSnapshot, source: WeeklyResetAccount): boolean {
+    const identity = this.identities.get(session.id);
+    if (!identity) return false;
+    if (session.account?.mode !== 'managed')
+      return (
+        identity === 'legacy' && source.principal === undefined && source.generation === undefined
+      );
+    if (identity === 'legacy') return false;
+    const keys = this.usageKeys(session);
+    return keys.principal === source.principal && keys.generation === source.generation;
+  }
+
+  weeklyResetAccount(
+    session: RelaySessionSnapshot,
+    allowed: () => boolean,
+  ): WeeklyResetAccount | null {
+    if (session.account?.mode !== 'managed' || !this.host?.usage) return null;
+    const identity = this.identities.get(session.id);
+    if (!identity) return null;
+    const keys = this.usageKeys(session);
+    const input = {
+      binding: session.account.binding,
+      workspaceId: session.workspaceId,
+      workspacePath: session.workspacePath,
+    };
+    const guard = async (current = () => true) => {
+      await this.pinned(session, identity);
+      if (!allowed() || !current()) throw new Error('CODEX_RESET_SESSION_CHANGED');
+    };
+    return {
+      ...keys,
+      current: allowed,
+      readCandidate: async (now) => {
+        await guard();
+        const candidate = await this.host!.usage!.resetCandidate({ ...input, now });
+        await guard();
+        if (
+          !candidate ||
+          !/^[A-Za-z0-9_-]{1,128}$/.test(candidate.claimRef) ||
+          !Number.isSafeInteger(candidate.weeklyResetsAt) ||
+          candidate.weeklyResetsAt <= 0 ||
+          candidate.weeklyResetsAt > 8_640_000_000_000
+        )
+          return null;
+        return { creditId: candidate.claimRef, weeklyResetsAt: candidate.weeklyResetsAt };
+      },
+      redeem: async (claimRef, requestId, current = () => true) => {
+        await guard(current);
+        const confirmed = await this.host!.usage!.consumeReset(
+          { ...input, claimRef, requestId },
+          () => allowed() && current(),
+        );
+        // Record a confirmed debit after cancellation too. Never retry an
+        // already-dispatched native debit; controller fences govern resumption.
+        return confirmed === true;
+      },
+    };
   }
 
   async launch(input: AppServerLaunchInput): Promise<AppServer> {
@@ -258,7 +528,7 @@ export class AccountRuntime {
         : {}),
       onExit: process.onExit?.bind(process),
       rpc: {
-        request: async (method, params) => {
+        request: async (method, params, current) => {
           if (
             catalog &&
             ![
@@ -274,11 +544,15 @@ export class AccountRuntime {
             throw new Error('OPERATION_DENIED');
           }
           await guard();
-          const result = await process.rpc.request(
-            method,
-            session?.account?.mode === 'managed' ? managedCodexRequest(method, params) : params,
-          );
-          await guard();
+          if (current && !current()) throw new Error('CODEX_RESET_SESSION_CHANGED');
+          const translated =
+            session?.account?.mode === 'managed' ? managedCodexRequest(method, params) : params;
+          const result = await (current
+            ? process.rpc.request(method, translated, current)
+            : process.rpc.request(method, translated));
+          // A native confirmed debit must survive cancellation after dispatch.
+          // This bounded allowance-only call never returns provider prose.
+          if (method !== 'account/rateLimitResetCredit/consume') await guard();
           return session?.account?.mode === 'managed' ? managedCodexResult(method, result) : result;
         },
         onNotification: (listener) => {

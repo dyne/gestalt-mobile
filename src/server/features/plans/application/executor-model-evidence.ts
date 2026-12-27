@@ -60,6 +60,7 @@ export type ExecutorPolicyContext = Readonly<{
   sessionId: string;
   provider: LlmProvider;
   rootThreadId: string | null;
+  accountKey?: string;
   planIdentity: string | null;
   plan: SupervisedPlan | null;
   executor: ExecutorLifecycle | null;
@@ -252,6 +253,7 @@ function contextFence(context: ExecutorPolicyContext | null): string {
   const step = context?.plan?.steps[index];
   const executor = context?.executor;
   return JSON.stringify({
+    accountKey: context?.accountKey,
     sessionId: context?.sessionId,
     provider: context?.provider,
     root: context?.rootThreadId,

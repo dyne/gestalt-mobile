@@ -10,26 +10,30 @@ const providerTimeoutMs = 10_000;
 export type WeeklyResetCandidate = { creditId: string; weeklyResetsAt: number };
 
 export interface CodexResetStore {
-  enabled(): boolean;
-  claim(id: string, now: number, weeklyResetsAt: number): boolean;
+  enabled(principal?: string): boolean;
+  claim(id: string, now: number, weeklyResetsAt: number, principal?: string): boolean;
   recordReset(id: string, occurredAt: number): void;
 }
 
 export type WeeklyResetAccount = {
+  /** Trusted principal ledger key remains stable across credential refresh. */
+  principal?: string;
+  generation?: string;
+  current?(): boolean;
   readCandidate(now: number): Promise<WeeklyResetCandidate | null>;
-  redeem(creditId: string, idempotencyKey: string): Promise<boolean>;
+  redeem(creditId: string, idempotencyKey: string, current?: () => boolean): Promise<boolean>;
 };
 
-async function bounded<T>(operation: Promise<T>): Promise<T> {
+async function bounded<T>(operation: Promise<T>, expired: () => void): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       operation,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error('CODEX_RESET_CREDIT_TIMED_OUT')),
-          providerTimeoutMs,
-        );
+        timer = setTimeout(() => {
+          expired();
+          reject(new Error('CODEX_RESET_CREDIT_TIMED_OUT'));
+        }, providerTimeoutMs);
       }),
     ]);
   } finally {
@@ -38,47 +42,65 @@ async function bounded<T>(operation: Promise<T>): Promise<T> {
 }
 
 export class CodexAutoReset {
-  private inFlight?: Promise<boolean>;
+  private readonly inFlight = new Map<string, Promise<boolean>>();
   constructor(
     private readonly store: CodexResetStore,
     private readonly createId: () => string,
     private readonly now = Date.now,
   ) {}
 
-  isEnabled(): boolean {
+  isEnabled(principal?: string): boolean {
     try {
-      return this.store.enabled();
+      return this.store.enabled(principal);
     } catch {
       return false;
     }
   }
 
-  blocked(account: WeeklyResetAccount): Promise<boolean> {
-    // Concurrent failures share one account redemption and its outcome.
-    return (this.inFlight ??= this.redeem(account).finally(() => {
-      this.inFlight = undefined;
-    }));
+  async blocked(account: WeeklyResetAccount): Promise<boolean> {
+    const key = JSON.stringify([account.principal ?? 'legacy', account.generation ?? 'legacy']);
+    const pending = this.inFlight.get(key);
+    if (pending) {
+      const confirmed = await pending;
+      return confirmed && this.isEnabled(account.principal) && account.current?.() !== false;
+    }
+    const attempt = this.redeem(account).finally(() => this.inFlight.delete(key));
+    this.inFlight.set(key, attempt);
+    return attempt;
   }
 
   private async redeem(account: WeeklyResetAccount): Promise<boolean> {
+    let active = true;
+    const expire = () => {
+      active = false;
+    };
+    const current = () =>
+      active && this.isEnabled(account.principal) && account.current?.() !== false;
     try {
-      if (!this.isEnabled()) return false;
-      const candidate = await bounded(account.readCandidate(this.now()));
-      if (!candidate) return false;
+      if (!current()) return false;
+      const candidate = await bounded(account.readCandidate(this.now()), expire);
+      if (!candidate || !current()) return false;
       const now = this.now();
       const id = this.createId();
       if (
         candidate.weeklyResetsAt * 1000 <= now + 60_000 ||
-        !this.store.claim(id, now, candidate.weeklyResetsAt)
+        !this.store.claim(id, now, candidate.weeklyResetsAt, account.principal)
       )
         return false;
-      if (!(await bounded(account.redeem(candidate.creditId, id)))) return false;
-      this.store.recordReset(id, this.now());
-      return true;
+      // Observe the actual native settlement independently of the caller's
+      // deadline. A confirmed late debit is accounted once, never replayed and
+      // never used to resume a controller whose attempt has already expired.
+      const debit = account.redeem(candidate.creditId, id, current).then((confirmed) => {
+        if (confirmed) this.store.recordReset(id, this.now());
+        return confirmed;
+      });
+      return (await bounded(debit, expire)) && current();
     } catch {
       // An unconfirmed redemption keeps its durable claim. Never spend another
       // credit to retry this window or retain opaque provider diagnostics.
       return false;
+    } finally {
+      expire();
     }
   }
 }
