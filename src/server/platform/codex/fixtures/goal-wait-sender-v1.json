@@ -1,0 +1,1109 @@
+{
+  "schemaVersion": 1,
+  "kind": "frozen-L3-sender-transcript",
+  "sourceCommit": "becc8b3c806ca878074a26b1401be4d94d0c424d",
+  "sourceSenderSha256": "08aa6ee896b2b7b299b6326f472be5ad0681ccebe7f10a3064b99bea66e8848c",
+  "sourceSequenceSha256": "2f91ae2a53057ffc04b77c27a87ef19391559c9c20621565233599247a2789f3",
+  "sourceExpectedSha256": "a6740378b852a6a0843b355cce483ee69607d67338a8011a763d02ab49fc343a",
+  "senderSettings": {
+    "arm": "event",
+    "progressAvailable": true
+  },
+  "candidate": "c2",
+  "audit": [
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 0,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p1",
+        "kinds": ["progress"],
+        "note": "Inspecting source",
+        "seq": 1
+      },
+      "receivedAtMs": 0,
+      "sha256": "a40d065806acd896cf5deb569786ed8fe75bf2a63473f2942b4eb9b7b34342df"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 1,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p1-1",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 2
+      },
+      "receivedAtMs": 1,
+      "sha256": "87ad18919532862749da43acd4a7ed555c1142b01131e26977332372b5859e6d"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 2,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p1-2",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 3
+      },
+      "receivedAtMs": 2,
+      "sha256": "c6cc5882c545ff86727ddb8f8cb947ecc6d8aaf6c76f89002f0e3da69df14a6d"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 3,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p1-3",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 4
+      },
+      "receivedAtMs": 3,
+      "sha256": "2048a3f9e531fde4384248d370568a3c01dcc2b8d5fdf6dbfce1dc9ce5df9193"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 4,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p1-4",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 5
+      },
+      "receivedAtMs": 4,
+      "sha256": "b957b00fceab6ae51993a46816d0f2541154b77567fc569a30f5b9ad2e885b80"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 5,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p1-5",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 6
+      },
+      "receivedAtMs": 5,
+      "sha256": "e6312357f65cea38cea3db3c1419835820e3299f46f4efe366808c7c975e7b08"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 6,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p1-6",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 7
+      },
+      "receivedAtMs": 6,
+      "sha256": "a0aee668fa3b5e1b13688d1b7a87c8aa1dd493cf10bae39663f0f4536528fe2b"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 7,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p1-7",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 8
+      },
+      "receivedAtMs": 7,
+      "sha256": "d1f78dbdecac9adbc56c5a017a06950aa7e58ccc314ad413e955af99579191d5"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 8,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p1-8",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 9
+      },
+      "receivedAtMs": 8,
+      "sha256": "b1e7659240af47822d548c96f07fdfc255cbd62291ac332f8a97b68deb364d0f"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 10,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p2",
+        "kinds": ["progress"],
+        "note": "Continuing inspection",
+        "seq": 10
+      },
+      "receivedAtMs": 10,
+      "sha256": "2d68d13b73521f2de246b4393bd6558327c648fdf27d5b211931dce4e16e7559"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 11,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p2-1",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 11
+      },
+      "receivedAtMs": 11,
+      "sha256": "eca2e530ebb050a322c3c3c2be0a80f19fc1744a7cfe040aa6e51517ec8162f9"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 12,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p2-2",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 12
+      },
+      "receivedAtMs": 12,
+      "sha256": "8408f18a57af579e875041ca1b77cf355b23417048d5f5bf6ddbcf253055f152"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 13,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p2-3",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 13
+      },
+      "receivedAtMs": 13,
+      "sha256": "5707e60cf2015a203030c91466e5dca03a3f1d834538ba9b61d45ee1fbb0ac46"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 14,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p2-4",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 14
+      },
+      "receivedAtMs": 14,
+      "sha256": "448a8342d69c686c7281e31bd22901a93ccfbbccbbafc12e56233de6c9edb493"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 15,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p2-5",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 15
+      },
+      "receivedAtMs": 15,
+      "sha256": "ed38140279c9a3dff4bef03e57bc8cb4bfbff3e7a3de145ea2302b7d763d42ad"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 16,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p2-6",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 16
+      },
+      "receivedAtMs": 16,
+      "sha256": "79bc7b54ebc170a84c35829cd12773c9230f5d1e742278b9a737189759d51585"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 17,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p2-7",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 17
+      },
+      "receivedAtMs": 17,
+      "sha256": "f9ac6f53842f991cf33d184f5774fca88eba60c326f826c6c8b34a2d8c880681"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 18,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p2-8",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 18
+      },
+      "receivedAtMs": 18,
+      "sha256": "0aeece630eaf17a008253e0f042336b4dc389cbe9b94d12bc0c3397821958bb6"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 20,
+        "candidate": "c1",
+        "decisionRequired": true,
+        "id": "input",
+        "kinds": ["userInput"],
+        "seq": 19
+      },
+      "receivedAtMs": 20,
+      "sha256": "f72ccbb5f0c2bbccdb40a8d467924a55d2b7be72ca4ff9c168a221eaa982ab65"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 30,
+        "candidate": "c1",
+        "decisionRequired": false,
+        "id": "p3",
+        "kinds": ["progress"],
+        "note": "Running focused checks",
+        "seq": 20
+      },
+      "receivedAtMs": 30,
+      "sha256": "0ad18bdd02ccccaaf05d68451f7168aab9c8e877c667edd9807d8aef8a3904d2"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 40,
+        "candidate": "c1",
+        "decisionRequired": true,
+        "evidenceRef": "writer-test-handoff.py#pixel_trials",
+        "id": "failure",
+        "kinds": ["unexpectedFailure"],
+        "seq": 21
+      },
+      "receivedAtMs": 40,
+      "sha256": "4670540970bba57bb5b1296ec2550fe40b856903faf753372cfa8fa8db29a382"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 50,
+        "candidate": "c1",
+        "decisionRequired": true,
+        "id": "superseded",
+        "kinds": ["candidateSuperseded"],
+        "nextCandidate": "c2",
+        "seq": 22
+      },
+      "receivedAtMs": 50,
+      "sha256": "a6d929466fa2a017efd3889d71321f056ac98545d24f78494ded4f2f5450c6da"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 60,
+        "candidate": "c2",
+        "decisionRequired": false,
+        "id": "p4",
+        "kinds": ["progress"],
+        "note": "Preparing corrected candidate",
+        "seq": 23
+      },
+      "receivedAtMs": 60,
+      "sha256": "30d9d4328506a1845fe7b69fba84eaa23e2258e6d95be59a0e05d16f60afad7e"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 61,
+        "candidate": "c2",
+        "decisionRequired": false,
+        "id": "p4-1",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 24
+      },
+      "receivedAtMs": 61,
+      "sha256": "b0df7b27dd68ea8407bf317e586d81553544420b74941cfd4b9af5a0f54fb7c7"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 62,
+        "candidate": "c2",
+        "decisionRequired": false,
+        "id": "p4-2",
+        "kinds": ["progress"],
+        "note": "Continuing bounded work",
+        "seq": 25
+      },
+      "receivedAtMs": 62,
+      "sha256": "b9b5b2a2739079f8fec5f107c07242621da344fede3a28fff356b21e25588fa4"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 70,
+        "boundary": "test-1",
+        "candidate": "c2",
+        "decisionRequired": true,
+        "id": "request",
+        "kinds": ["testRequest"],
+        "seq": 26
+      },
+      "receivedAtMs": 70,
+      "sha256": "889053fc01171a306c5fd19c243c51a248ae468ea9b8178bb25f089b52aba4a1"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 80,
+        "candidate": "c2",
+        "decisionRequired": false,
+        "id": "p5",
+        "kinds": ["progress"],
+        "note": "Checkout idle during host run",
+        "seq": 27
+      },
+      "receivedAtMs": 80,
+      "sha256": "bb8aba941837829cc4ccafd49d919457a74c8dd99a47ca9d0dbc018fc808c0aa"
+    },
+    {
+      "conflict": false,
+      "duplicate": false,
+      "event": {
+        "atMs": 90,
+        "candidate": "c2",
+        "decisionRequired": true,
+        "id": "reconnect",
+        "kinds": ["reconnect"],
+        "seq": 28
+      },
+      "receivedAtMs": 90,
+      "sha256": "971a43d52071c99681527caa2c7bcfa775b8f5d21b65b2ca417e1bf3f78d1ea2"
+    },
+    {
+      "event": {
+        "id": "request",
+        "seq": 26,
+        "atMs": 70,
+        "candidate": "c2",
+        "kinds": ["testRequest"],
+        "decisionRequired": true,
+        "boundary": "test-1"
+      },
+      "sha256": "889053fc01171a306c5fd19c243c51a248ae468ea9b8178bb25f089b52aba4a1",
+      "receivedAtMs": 95,
+      "duplicate": true,
+      "conflict": false
+    },
+    {
+      "event": {
+        "id": "stale",
+        "seq": 29,
+        "atMs": 100,
+        "candidate": "c1",
+        "kinds": ["runSettled"],
+        "decisionRequired": true
+      },
+      "sha256": "f102f9b2d6e3f8522cb2afaf4d7bed7f2f99ec1044123659bf6d1d6df175ffb6",
+      "receivedAtMs": 100,
+      "duplicate": false,
+      "conflict": false
+    },
+    {
+      "event": {
+        "id": "settled",
+        "seq": 30,
+        "atMs": 110,
+        "candidate": "c2",
+        "kinds": ["runSettled"],
+        "decisionRequired": true
+      },
+      "sha256": "f3a34105d702f5861e0533c7778676799eedae61e7b2d7110c45ab847cdb306e",
+      "receivedAtMs": 110,
+      "duplicate": false,
+      "conflict": false
+    },
+    {
+      "event": {
+        "id": "handoff",
+        "seq": 31,
+        "atMs": 120,
+        "candidate": "c2",
+        "kinds": ["stableHandoff"],
+        "decisionRequired": true,
+        "boundary": "L3.2",
+        "evidenceRef": "synthetic/manifest.json#sha256:fixture"
+      },
+      "sha256": "c0d39d6436f6ad9c01931d230240a7868e7a71bae1f16314e87cd8a63d25fda8",
+      "receivedAtMs": 120,
+      "duplicate": false,
+      "conflict": false
+    },
+    {
+      "event": {
+        "id": "handoff",
+        "seq": 31,
+        "atMs": 120,
+        "candidate": "c2",
+        "kinds": ["stableHandoff"],
+        "decisionRequired": true,
+        "boundary": "L3.2",
+        "evidenceRef": "synthetic/manifest.json#sha256:fixture"
+      },
+      "sha256": "c0d39d6436f6ad9c01931d230240a7868e7a71bae1f16314e87cd8a63d25fda8",
+      "receivedAtMs": 125,
+      "duplicate": true,
+      "conflict": false
+    },
+    {
+      "event": {
+        "id": "projection",
+        "seq": 32,
+        "atMs": 130,
+        "candidate": "c2",
+        "kinds": ["requiredProjection"],
+        "decisionRequired": true
+      },
+      "sha256": "14d3b123b9bff271cebf3ae222e9169fabd796baecc0501b029662d4ee3283b9",
+      "receivedAtMs": 130,
+      "duplicate": false,
+      "conflict": false
+    },
+    {
+      "event": {
+        "id": "p6",
+        "seq": 33,
+        "atMs": 140,
+        "candidate": "c2",
+        "kinds": ["progress"],
+        "decisionRequired": false,
+        "note": "Review evidence retained"
+      },
+      "sha256": "a90f593d3cbe792c77f93107bcac950fdbb3c1458e87a90246c679e35d6eaba2",
+      "receivedAtMs": 140,
+      "duplicate": false,
+      "conflict": false
+    },
+    {
+      "event": {
+        "id": "mixed",
+        "seq": 34,
+        "atMs": 150,
+        "candidate": "c2",
+        "kinds": ["progress", "safetyIssue"],
+        "decisionRequired": false,
+        "note": "Mixed progress and urgent fact"
+      },
+      "sha256": "2a05f0dfe5791137be2ae779b149bce51e88f657bd3b5ce7e9c4d147af779a9c",
+      "receivedAtMs": 150,
+      "duplicate": false,
+      "conflict": false
+    },
+    {
+      "event": {
+        "id": "unknown",
+        "seq": 35,
+        "atMs": 160,
+        "candidate": "c2",
+        "kinds": ["futureEvent"],
+        "decisionRequired": false
+      },
+      "sha256": "90adcc72baa79c70163dde72a7d169be7e17a2199830a458a82c384b4ad38994",
+      "receivedAtMs": 160,
+      "duplicate": false,
+      "conflict": false
+    },
+    {
+      "event": {
+        "id": "blocker",
+        "seq": 36,
+        "atMs": 170,
+        "candidate": "c2",
+        "kinds": ["blocker"],
+        "decisionRequired": true
+      },
+      "sha256": "7bf83706df086d16a30975d0e4542801d53a2fc2f51d1946b5d63bceecaee2ec",
+      "receivedAtMs": 170,
+      "duplicate": false,
+      "conflict": false
+    },
+    {
+      "event": {
+        "id": "decision",
+        "seq": 37,
+        "atMs": 180,
+        "candidate": "c2",
+        "kinds": ["userDecision"],
+        "decisionRequired": true
+      },
+      "sha256": "9f5cbee09cdabb90b82b4a3f107dc2738a651c6ea109fb05d05b56a9437c7767",
+      "receivedAtMs": 180,
+      "duplicate": false,
+      "conflict": false
+    },
+    {
+      "event": {
+        "id": "safety",
+        "seq": 38,
+        "atMs": 190,
+        "candidate": "c2",
+        "kinds": ["safetyIssue"],
+        "decisionRequired": true
+      },
+      "sha256": "8dcd1b25ef49fc403cd193db0a6c4d1127ae7fc476bc639bf06f57aff0825582",
+      "receivedAtMs": 190,
+      "duplicate": false,
+      "conflict": false
+    },
+    {
+      "event": {
+        "id": "attention",
+        "seq": 39,
+        "atMs": 200,
+        "candidate": "c2",
+        "kinds": ["attention"],
+        "decisionRequired": true
+      },
+      "sha256": "97d7f90f806e0e77401823864a24a91f8aaf9f01bbe2855e1d665e507dbde389",
+      "receivedAtMs": 200,
+      "duplicate": false,
+      "conflict": false
+    },
+    {
+      "event": {
+        "id": "update",
+        "seq": 40,
+        "atMs": 210,
+        "candidate": "c2",
+        "kinds": ["requiredUpdate"],
+        "decisionRequired": true
+      },
+      "sha256": "a21c48f72b9de8d89f09e8fc1bcfafb0bcd2eba7d07f062a699e080959619c98",
+      "receivedAtMs": 210,
+      "duplicate": false,
+      "conflict": false
+    },
+    {
+      "event": {
+        "id": "checkpoint",
+        "seq": 41,
+        "atMs": 220,
+        "candidate": "c2",
+        "kinds": ["checkpointReport"],
+        "decisionRequired": true,
+        "boundary": "L3.2-checkpoint"
+      },
+      "sha256": "b58d6eb742fdae1a48116fadb1d8c890ec83a116a16c36df9c40409aa322deac",
+      "receivedAtMs": 220,
+      "duplicate": false,
+      "conflict": false
+    },
+    {
+      "event": {
+        "id": "terminal",
+        "seq": 42,
+        "atMs": 230,
+        "candidate": "c2",
+        "kinds": ["terminalReport"],
+        "decisionRequired": true,
+        "boundary": "terminal-review"
+      },
+      "sha256": "0cfa483e1a30ca8589ed86f5180062c29b01aecb0d7b9cb1cc031bf78c40b038",
+      "receivedAtMs": 230,
+      "duplicate": false,
+      "conflict": false
+    }
+  ],
+  "visibleProgress": [
+    {
+      "atMs": 0,
+      "channel": "activity",
+      "id": "p1",
+      "note": "Inspecting source"
+    },
+    {
+      "atMs": 1,
+      "channel": "activity",
+      "id": "p1-1",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 2,
+      "channel": "activity",
+      "id": "p1-2",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 3,
+      "channel": "activity",
+      "id": "p1-3",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 4,
+      "channel": "activity",
+      "id": "p1-4",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 5,
+      "channel": "activity",
+      "id": "p1-5",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 6,
+      "channel": "activity",
+      "id": "p1-6",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 7,
+      "channel": "activity",
+      "id": "p1-7",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 8,
+      "channel": "activity",
+      "id": "p1-8",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 10,
+      "channel": "activity",
+      "id": "p2",
+      "note": "Continuing inspection"
+    },
+    {
+      "atMs": 11,
+      "channel": "activity",
+      "id": "p2-1",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 12,
+      "channel": "activity",
+      "id": "p2-2",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 13,
+      "channel": "activity",
+      "id": "p2-3",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 14,
+      "channel": "activity",
+      "id": "p2-4",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 15,
+      "channel": "activity",
+      "id": "p2-5",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 16,
+      "channel": "activity",
+      "id": "p2-6",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 17,
+      "channel": "activity",
+      "id": "p2-7",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 18,
+      "channel": "activity",
+      "id": "p2-8",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 30,
+      "channel": "activity",
+      "id": "p3",
+      "note": "Running focused checks"
+    },
+    {
+      "atMs": 60,
+      "channel": "activity",
+      "id": "p4",
+      "note": "Preparing corrected candidate"
+    },
+    {
+      "atMs": 61,
+      "channel": "activity",
+      "id": "p4-1",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 62,
+      "channel": "activity",
+      "id": "p4-2",
+      "note": "Continuing bounded work"
+    },
+    {
+      "atMs": 80,
+      "channel": "activity",
+      "id": "p5",
+      "note": "Checkout idle during host run"
+    },
+    {
+      "id": "p6",
+      "atMs": 140,
+      "note": "Review evidence retained",
+      "channel": "activity"
+    },
+    {
+      "id": "mixed",
+      "atMs": 150,
+      "note": "Mixed progress and urgent fact",
+      "channel": "activity"
+    }
+  ],
+  "messages": [
+    {
+      "boundary": null,
+      "candidate": "c1",
+      "candidateCurrent": true,
+      "conflict": false,
+      "deliveredAtMs": 20,
+      "eventSha256": "f72ccbb5f0c2bbccdb40a8d467924a55d2b7be72ca4ff9c168a221eaa982ab65",
+      "evidenceRef": null,
+      "id": "input",
+      "identityVerified": true,
+      "kinds": ["userInput"],
+      "reviewAuthority": false,
+      "seq": 19,
+      "sourceAtMs": 20,
+      "receiptIndex": 18
+    },
+    {
+      "boundary": null,
+      "candidate": "c1",
+      "candidateCurrent": true,
+      "conflict": false,
+      "deliveredAtMs": 40,
+      "eventSha256": "4670540970bba57bb5b1296ec2550fe40b856903faf753372cfa8fa8db29a382",
+      "evidenceRef": "writer-test-handoff.py#pixel_trials",
+      "id": "failure",
+      "identityVerified": true,
+      "kinds": ["unexpectedFailure"],
+      "reviewAuthority": false,
+      "seq": 21,
+      "sourceAtMs": 40,
+      "receiptIndex": 20
+    },
+    {
+      "boundary": null,
+      "candidate": "c1",
+      "candidateCurrent": false,
+      "conflict": false,
+      "deliveredAtMs": 50,
+      "eventSha256": "a6d929466fa2a017efd3889d71321f056ac98545d24f78494ded4f2f5450c6da",
+      "evidenceRef": null,
+      "id": "superseded",
+      "identityVerified": true,
+      "kinds": ["candidateSuperseded"],
+      "reviewAuthority": false,
+      "seq": 22,
+      "sourceAtMs": 50,
+      "receiptIndex": 21
+    },
+    {
+      "boundary": "test-1",
+      "candidate": "c2",
+      "candidateCurrent": true,
+      "conflict": false,
+      "deliveredAtMs": 70,
+      "eventSha256": "889053fc01171a306c5fd19c243c51a248ae468ea9b8178bb25f089b52aba4a1",
+      "evidenceRef": null,
+      "id": "request",
+      "identityVerified": true,
+      "kinds": ["testRequest"],
+      "reviewAuthority": false,
+      "seq": 26,
+      "sourceAtMs": 70,
+      "receiptIndex": 25
+    },
+    {
+      "boundary": null,
+      "candidate": "c2",
+      "candidateCurrent": true,
+      "conflict": false,
+      "deliveredAtMs": 90,
+      "eventSha256": "971a43d52071c99681527caa2c7bcfa775b8f5d21b65b2ca417e1bf3f78d1ea2",
+      "evidenceRef": null,
+      "id": "reconnect",
+      "identityVerified": true,
+      "kinds": ["reconnect"],
+      "reviewAuthority": false,
+      "seq": 28,
+      "sourceAtMs": 90,
+      "receiptIndex": 27
+    },
+    {
+      "id": "stale",
+      "identityVerified": true,
+      "seq": 29,
+      "kinds": ["runSettled"],
+      "candidate": "c1",
+      "candidateCurrent": false,
+      "conflict": false,
+      "boundary": null,
+      "evidenceRef": null,
+      "eventSha256": "f102f9b2d6e3f8522cb2afaf4d7bed7f2f99ec1044123659bf6d1d6df175ffb6",
+      "sourceAtMs": 100,
+      "deliveredAtMs": 100,
+      "reviewAuthority": false,
+      "receiptIndex": 29
+    },
+    {
+      "id": "settled",
+      "identityVerified": true,
+      "seq": 30,
+      "kinds": ["runSettled"],
+      "candidate": "c2",
+      "candidateCurrent": true,
+      "conflict": false,
+      "boundary": null,
+      "evidenceRef": null,
+      "eventSha256": "f3a34105d702f5861e0533c7778676799eedae61e7b2d7110c45ab847cdb306e",
+      "sourceAtMs": 110,
+      "deliveredAtMs": 110,
+      "reviewAuthority": false,
+      "receiptIndex": 30
+    },
+    {
+      "id": "handoff",
+      "identityVerified": true,
+      "seq": 31,
+      "kinds": ["stableHandoff"],
+      "candidate": "c2",
+      "candidateCurrent": true,
+      "conflict": false,
+      "boundary": "L3.2",
+      "evidenceRef": "synthetic/manifest.json#sha256:fixture",
+      "eventSha256": "c0d39d6436f6ad9c01931d230240a7868e7a71bae1f16314e87cd8a63d25fda8",
+      "sourceAtMs": 120,
+      "deliveredAtMs": 120,
+      "reviewAuthority": false,
+      "receiptIndex": 31
+    },
+    {
+      "id": "projection",
+      "identityVerified": true,
+      "seq": 32,
+      "kinds": ["requiredProjection"],
+      "candidate": "c2",
+      "candidateCurrent": true,
+      "conflict": false,
+      "boundary": null,
+      "evidenceRef": null,
+      "eventSha256": "14d3b123b9bff271cebf3ae222e9169fabd796baecc0501b029662d4ee3283b9",
+      "sourceAtMs": 130,
+      "deliveredAtMs": 130,
+      "reviewAuthority": false,
+      "receiptIndex": 33
+    },
+    {
+      "id": "mixed",
+      "identityVerified": true,
+      "seq": 34,
+      "kinds": ["progress", "safetyIssue"],
+      "candidate": "c2",
+      "candidateCurrent": true,
+      "conflict": false,
+      "boundary": null,
+      "evidenceRef": null,
+      "eventSha256": "2a05f0dfe5791137be2ae779b149bce51e88f657bd3b5ce7e9c4d147af779a9c",
+      "sourceAtMs": 150,
+      "deliveredAtMs": 150,
+      "reviewAuthority": false,
+      "receiptIndex": 35
+    },
+    {
+      "id": "unknown",
+      "identityVerified": true,
+      "seq": 35,
+      "kinds": ["futureEvent"],
+      "candidate": "c2",
+      "candidateCurrent": true,
+      "conflict": false,
+      "boundary": null,
+      "evidenceRef": null,
+      "eventSha256": "90adcc72baa79c70163dde72a7d169be7e17a2199830a458a82c384b4ad38994",
+      "sourceAtMs": 160,
+      "deliveredAtMs": 160,
+      "reviewAuthority": false,
+      "receiptIndex": 36
+    },
+    {
+      "id": "blocker",
+      "identityVerified": true,
+      "seq": 36,
+      "kinds": ["blocker"],
+      "candidate": "c2",
+      "candidateCurrent": true,
+      "conflict": false,
+      "boundary": null,
+      "evidenceRef": null,
+      "eventSha256": "7bf83706df086d16a30975d0e4542801d53a2fc2f51d1946b5d63bceecaee2ec",
+      "sourceAtMs": 170,
+      "deliveredAtMs": 170,
+      "reviewAuthority": false,
+      "receiptIndex": 37
+    },
+    {
+      "id": "decision",
+      "identityVerified": true,
+      "seq": 37,
+      "kinds": ["userDecision"],
+      "candidate": "c2",
+      "candidateCurrent": true,
+      "conflict": false,
+      "boundary": null,
+      "evidenceRef": null,
+      "eventSha256": "9f5cbee09cdabb90b82b4a3f107dc2738a651c6ea109fb05d05b56a9437c7767",
+      "sourceAtMs": 180,
+      "deliveredAtMs": 180,
+      "reviewAuthority": false,
+      "receiptIndex": 38
+    },
+    {
+      "id": "safety",
+      "identityVerified": true,
+      "seq": 38,
+      "kinds": ["safetyIssue"],
+      "candidate": "c2",
+      "candidateCurrent": true,
+      "conflict": false,
+      "boundary": null,
+      "evidenceRef": null,
+      "eventSha256": "8dcd1b25ef49fc403cd193db0a6c4d1127ae7fc476bc639bf06f57aff0825582",
+      "sourceAtMs": 190,
+      "deliveredAtMs": 190,
+      "reviewAuthority": false,
+      "receiptIndex": 39
+    },
+    {
+      "id": "attention",
+      "identityVerified": true,
+      "seq": 39,
+      "kinds": ["attention"],
+      "candidate": "c2",
+      "candidateCurrent": true,
+      "conflict": false,
+      "boundary": null,
+      "evidenceRef": null,
+      "eventSha256": "97d7f90f806e0e77401823864a24a91f8aaf9f01bbe2855e1d665e507dbde389",
+      "sourceAtMs": 200,
+      "deliveredAtMs": 200,
+      "reviewAuthority": false,
+      "receiptIndex": 40
+    },
+    {
+      "id": "update",
+      "identityVerified": true,
+      "seq": 40,
+      "kinds": ["requiredUpdate"],
+      "candidate": "c2",
+      "candidateCurrent": true,
+      "conflict": false,
+      "boundary": null,
+      "evidenceRef": null,
+      "eventSha256": "a21c48f72b9de8d89f09e8fc1bcfafb0bcd2eba7d07f062a699e080959619c98",
+      "sourceAtMs": 210,
+      "deliveredAtMs": 210,
+      "reviewAuthority": false,
+      "receiptIndex": 41
+    },
+    {
+      "id": "checkpoint",
+      "identityVerified": true,
+      "seq": 41,
+      "kinds": ["checkpointReport"],
+      "candidate": "c2",
+      "candidateCurrent": true,
+      "conflict": false,
+      "boundary": "L3.2-checkpoint",
+      "evidenceRef": null,
+      "eventSha256": "b58d6eb742fdae1a48116fadb1d8c890ec83a116a16c36df9c40409aa322deac",
+      "sourceAtMs": 220,
+      "deliveredAtMs": 220,
+      "reviewAuthority": false,
+      "receiptIndex": 42
+    },
+    {
+      "id": "terminal",
+      "identityVerified": true,
+      "seq": 42,
+      "kinds": ["terminalReport"],
+      "candidate": "c2",
+      "candidateCurrent": true,
+      "conflict": false,
+      "boundary": "terminal-review",
+      "evidenceRef": null,
+      "eventSha256": "0cfa483e1a30ca8589ed86f5180062c29b01aecb0d7b9cb1cc031bf78c40b038",
+      "sourceAtMs": 230,
+      "deliveredAtMs": 230,
+      "reviewAuthority": false,
+      "receiptIndex": 43
+    }
+  ],
+  "limits": "Synthetic L3 sender output held fixed; not runtime model invocations. Mobile tests read this local fixture without a sibling checkout."
+}
