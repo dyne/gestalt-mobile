@@ -8,16 +8,18 @@ import { lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { z } from 'zod';
 
-const suiteSchema = z
-  .object({
-    id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
-    repository: z.string().min(1),
-    command: z.string().min(1),
-    args: z.array(z.string().max(4096)).max(64),
-    timeoutMs: z.number().int().min(100).max(3_600_000),
-    maxOutputBytes: z.number().int().min(1024).max(16_777_216),
-  })
-  .strict();
+const common = {
+  id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
+  repository: z.string().min(1),
+  timeoutMs: z.number().int().min(100).max(3_600_000),
+  maxOutputBytes: z.number().int().min(1024).max(16_777_216),
+};
+const suiteSchema = z.union([
+  z
+    .object({ ...common, command: z.string().min(1), args: z.array(z.string().max(4096)).max(64) })
+    .strict(),
+  z.object({ ...common, target: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/) }).strict(),
+]);
 const configSchema = z
   .object({ version: z.literal(1), suites: z.array(suiteSchema).max(32) })
   .strict();
@@ -50,7 +52,11 @@ export async function loadWorkspaceHostTestConfig(workspaceRoot: string): Promis
 async function validateSuites(suites: HostTestSuite[], root: string): Promise<HostTestSuite[]> {
   const names = new Set<string>();
   for (const suite of suites) {
-    if (names.has(suite.id) || !isAbsolute(suite.repository) || !isAbsolute(suite.command)) {
+    if (
+      names.has(suite.id) ||
+      !isAbsolute(suite.repository) ||
+      ('command' in suite && !isAbsolute(suite.command))
+    ) {
       throw new Error(
         'Host test suites require unique names and absolute repository/command paths',
       );
@@ -59,9 +65,11 @@ async function validateSuites(suites: HostTestSuite[], root: string): Promise<Ho
     suite.repository = await realpath(suite.repository);
     if (!within(root, suite.repository))
       throw new Error('Host test repository is outside the workspace');
-    const executable = await lstat(suite.command);
-    if (!executable.isFile() && !executable.isSymbolicLink())
-      throw new Error('Invalid host test executable');
+    if ('command' in suite) {
+      const executable = await lstat(suite.command);
+      if (!executable.isFile() && !executable.isSymbolicLink())
+        throw new Error('Invalid host test executable');
+    }
   }
   return suites;
 }

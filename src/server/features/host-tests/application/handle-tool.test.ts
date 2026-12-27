@@ -98,3 +98,76 @@ it('binds host operations to the runtime root and rejects caller-supplied comman
     { operation: 'list' },
   );
 });
+
+it('keeps target identity and transport authority out of tool inputs and child operations', async () => {
+  const runner = { request: vi.fn(), cancelSession: vi.fn(), close: vi.fn() };
+  for (const operation of [
+    'list',
+    'inspect',
+    'start',
+    'status',
+    'cancel',
+    'wait',
+    'artifacts',
+    'retrieveArtifact',
+    'verifyArtifact',
+  ]) {
+    expect(
+      await handleHostTestTool(
+        runner,
+        { ...context, root: false },
+        { operation, runId, suite: 'remote', requestId: runId },
+      ),
+    ).toEqual({ error: 'rootSupervisorRequired' });
+  }
+  for (const extra of [
+    { target: 'yoga' },
+    { command: 'ssh' },
+    { repository: '/other' },
+    { candidate: 'stale' },
+    { sessionId: 'foreign' },
+    { transport: 'ssh' },
+  ]) {
+    expect(
+      await handleHostTestTool(runner, context, {
+        operation: 'start',
+        suite: 'remote',
+        requestId: runId,
+        ...extra,
+      }),
+    ).toEqual({ error: 'invalidRequest' });
+  }
+  expect(runner.request).not.toHaveBeenCalled();
+});
+
+it('resolves artifact destinations from trusted context only after root authorization', async () => {
+  const writer = {
+    identity: 'a'.repeat(64),
+    taskDirectory: '/authorized/task',
+    current: () => true,
+  };
+  const artifactWriter = vi.fn(async () => writer);
+  const runner = {
+    request: vi.fn().mockResolvedValue({ verified: true }),
+    cancelSession: vi.fn(),
+    close: vi.fn(),
+  };
+  const args = { operation: 'retrieveArtifact', runId, artifactId: runId };
+  expect(
+    await handleHostTestTool(runner, { ...context, root: false, artifactWriter }, args),
+  ).toEqual({ error: 'rootSupervisorRequired' });
+  expect(artifactWriter).not.toHaveBeenCalled();
+  await handleHostTestTool(runner, { ...context, artifactWriter }, args);
+  expect(runner.request).toHaveBeenCalledExactlyOnceWith(
+    { sessionId: context.sessionId, workspace: context.workspace, artifactWriter: writer },
+    args,
+  );
+  expect(
+    await handleHostTestTool(
+      runner,
+      { ...context, artifactWriter },
+      { ...args, path: '/private/log' },
+    ),
+  ).toEqual({ error: 'invalidRequest' });
+  expect(artifactWriter).toHaveBeenCalledOnce();
+});
