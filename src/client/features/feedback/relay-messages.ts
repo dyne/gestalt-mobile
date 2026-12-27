@@ -9,6 +9,18 @@ import { cleanupFolderPreview } from './cleanup-folder-feedback.js';
 import type { NotificationDetails } from './toast-queue.js';
 
 const relayMessages = {
+  INDEPENDENT_SESSION_DENIED:
+    'An independent session is not permitted by current host or provider policy. Wait for usage to reset; the original session remains pinned.',
+  ACCOUNT_UNAVAILABLE:
+    'Accounts could not be refreshed. Check the connection and the trusted host, then retry.',
+  ACCOUNT_OPERATION_FAILED:
+    'The account action could not be completed. Refresh accounts and check the trusted host before retrying.',
+  ACCOUNT_OUTCOME_UNKNOWN:
+    'The account action outcome is unknown. Refresh accounts and check the trusted host before retrying.',
+  AUTH_CANCELLED: 'Sign-in was cancelled. Refresh accounts to verify the current state.',
+  AUTH_FAILED: 'Sign-in failed. Check the trusted host and try again.',
+  ISOLATION_UNPROVEN:
+    'Managed accounts require verified native isolation. Ask the host operator to check admission.',
   GOAL_SETTING_UNAVAILABLE:
     'Could not load or save goal supervision. Reopen Configuration to retry.',
   PREVIEW_BUSY: 'Stop the preview in the other session first.',

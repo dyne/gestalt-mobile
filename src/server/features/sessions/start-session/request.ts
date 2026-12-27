@@ -7,10 +7,12 @@
 import { z } from 'zod';
 import { llmProviders } from '../../../../shared/contracts/llm-provider.js';
 import { thinkingLevels } from '../../../../shared/contracts/session-model-settings.js';
+import { independentSessionSchema } from '../../../../shared/contracts/session-account-choice.js';
 
 const schema = z.object({
   workspaceId: z.string().min(1),
   provider: z.enum(llmProviders),
+  independent: independentSessionSchema.optional(),
   selection: z
     .object({ accountRef: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) })
     .strict()
@@ -38,6 +40,11 @@ export type StartSessionRequest = z.infer<typeof schema>;
 /** Parses only settings that are safe to send directly to Codex thread/start. */
 export function parseStartSessionRequest(input: unknown): StartSessionRequest | null {
   const result = schema.safeParse(input);
-  if (!result.success || (result.data.mandatorySkillsOnly && result.data.skillProfile)) return null;
+  if (
+    !result.success ||
+    (result.data.mandatorySkillsOnly && result.data.skillProfile) ||
+    (result.data.independent && (!result.data.selection || result.data.replaceSessionId))
+  )
+    return null;
   return result.data;
 }

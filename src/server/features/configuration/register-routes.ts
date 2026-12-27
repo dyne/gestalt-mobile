@@ -16,6 +16,8 @@ import type { StartupSettings } from './startup-settings/use-case.js';
 import { registerGoalSettings, type GoalSettings } from './goal-supervision/endpoint.js';
 
 import { registerOrgPlanModels, type OrgPlanModels } from './org-plan-models/endpoint.js';
+import { registerCodexAccounts } from './codex-accounts/endpoint.js';
+import type { CodexAccounts } from './codex-accounts/use-case.js';
 
 export function registerConfigurationRoutes(
   app: FastifyInstance,
@@ -25,7 +27,9 @@ export function registerConfigurationRoutes(
   goalSettings?: GoalSettings,
   orgPlanModels?: OrgPlanModels,
   gitCommitSettings?: GitCommitConfiguration,
+  codexAccounts?: CodexAccounts,
 ): void {
+  if (codexAccounts) registerCodexAccounts(app, codexAccounts);
   if (gitCommitSettings) registerGitCommitSettings(app, gitCommitSettings);
   if (orgPlanModels) registerOrgPlanModels(app, orgPlanModels);
   if (goalSettings) registerGoalSettings(app, goalSettings);

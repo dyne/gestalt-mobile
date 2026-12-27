@@ -7,6 +7,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 <script lang="ts">
   import AppControl from '../../components/AppControl.svelte';
   import CodexAllowance from './CodexAllowance.svelte';
+  import SessionAccountPicker from './SessionAccountPicker.svelte';
+  import SessionAccountStatus from './SessionAccountStatus.svelte';
+  import {
+    createSessionAccountStatusReader,
+    sessionAccountStatusRevision,
+    type SessionAccountStatusReader,
+  } from './session-account-status-reader.js';
+  import type { SessionAccountSelection } from '../../../shared/contracts/session-account-choice.js';
   import type { WorkspaceOption } from '../catalog/bootstrap-client.js';
   import FilesystemTree from '../filesystem-tree/FilesystemTree.svelte';
   import { findTreeNode, treeNodePolicies } from '../filesystem-tree/tree-state.js';
@@ -41,6 +49,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   type Props = {
     rosterOnly?: boolean;
     allowanceFetcher?: typeof fetch;
+    accountFetcher?: typeof fetch;
+    accountStatusReader?: SessionAccountStatusReader;
+    onaccounterror?: () => void;
+    independentSourceId?: string | null;
+    onindependent?: (id: string | null) => void;
     onallowanceerror?: () => void;
     useWhenOver?: boolean | null;
     savingAutoReset?: boolean;
@@ -97,7 +110,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     onopenrecent: (session: RecentSession) => void;
     onforget: (id: string, keepFilesFor?: string) => void;
     oncopyresume: (command: string) => void;
-    onstart: () => void;
+    onstart: (accounts?: SessionAccountSelection) => void;
     savingDefaults?: boolean;
     advancedExpanded?: boolean;
     onsavedefaults?: () => void;
@@ -109,6 +122,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let {
     rosterOnly = false,
     allowanceFetcher,
+    accountFetcher,
+    accountStatusReader,
+    onaccounterror = () => {},
+    independentSourceId = null,
+    onindependent = () => {},
     onallowanceerror = () => {},
     useWhenOver,
     savingAutoReset,
@@ -169,6 +187,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     onsavedefaults = () => {},
     ondebugtrace = () => {},
   }: Props = $props();
+  const readAccountStatus = $derived(
+    accountStatusReader ??
+      (accountFetcher ? createSessionAccountStatusReader(accountFetcher) : undefined),
+  );
+  let accountChoice = $state<SessionAccountSelection | null>(null);
+  const accountReady = $derived(
+    !accountFetcher ||
+      (accountChoice !== null &&
+        (accountChoice.independent?.sourceSessionId ?? null) === independentSourceId),
+  );
 
   let openSessions = $derived(
     sessions.filter((session) => session.state === 'ready' || session.state === 'turnActive'),
@@ -421,6 +449,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               {@render forgettingStatus(forgetState)}
               {@render debugDetails(session)}
               <div class="session-summary">
+                {#if readAccountStatus}<SessionAccountStatus
+                    sessionId={session.id}
+                    revision={sessionAccountStatusRevision(
+                      session,
+                      autopilotSnapshots.get(session.id),
+                    )}
+                    reader={readAccountStatus}
+                    {onindependent}
+                    onerror={onaccounterror}
+                  />{/if}
                 <SessionActivityStatus status={session.sessionStatus} />
                 {#if details.updatedAt !== null}
                   <time datetime={new Date(details.updatedAt).toISOString()}>
@@ -520,6 +558,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               <div>{formatRelativeTime(null)}</div>
             {/if}
             <div class="workspace-path">{displayWorkspacePath(details.workspacePath)}</div>
+            {#if readAccountStatus}<SessionAccountStatus
+                sessionId={session.id}
+                revision={sessionAccountStatusRevision(session, autopilotSnapshots.get(session.id))}
+                reader={readAccountStatus}
+                {onindependent}
+                onerror={onaccounterror}
+              />{/if}
             {#if session.model}
               <span class="profile-badge">Model: {session.model}</span>
             {/if}
@@ -547,10 +592,23 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <form
       onsubmit={(event) => {
         event.preventDefault();
-        onstart();
+        if (accountReady) onstart(accountChoice ?? undefined);
       }}
     >
       <h3 class="new-session-title">New session</h3>
+      {#if accountFetcher}
+        <SessionAccountPicker
+          fetcher={accountFetcher}
+          sourceSessionId={independentSourceId}
+          onchange={(value) => (accountChoice = value)}
+          onerror={onaccounterror}
+        />
+        {#if independentSourceId}<button
+            class="cancel-independent"
+            type="button"
+            onclick={() => onindependent(null)}>Cancel independent session</button
+          >{/if}
+      {/if}
       <div class="session-base">
         <FilesystemTree
           roots={workspaceTree}
@@ -685,6 +743,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           full
           primary
           disabled={!selectedWorkspace ||
+            !accountReady ||
             startingSession ||
             modelsLoading ||
             (models.length > 0 && !selectedModel)}
@@ -951,6 +1010,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
   .new-session-title {
     margin: 0 0 1rem;
+  }
+  .cancel-independent {
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    scroll-margin-block: var(--sticky-header-clearance) var(--bottom-navigation-clearance);
   }
   .essential-settings,
   .session-setting-controls,

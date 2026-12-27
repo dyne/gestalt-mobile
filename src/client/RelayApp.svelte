@@ -6,6 +6,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <script lang="ts">
   import IconTooltip from './components/IconTooltip.svelte';
+  import type { SessionAccountSelection } from '../shared/contracts/session-account-choice.js';
+  import { createSessionAccountStatusReader } from './features/sessions/session-account-status-reader.js';
   import Icon from './components/Icon.svelte';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { selectTheme } from './features/theme/browser-theme.js';
@@ -472,6 +474,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     return '';
   });
   const relay = createRelayClient((input, init) => authorizedFetch(input, init));
+  const accountStatusReader = createSessionAccountStatusReader((input, init) =>
+    authorizedFetch(input, init),
+  );
   $effect(() => {
     const id = selectedSession?.id;
     const hasSelection = selectedSession?.effectiveSkillSelection !== undefined;
@@ -749,6 +754,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   const showCodexResets = createCodexResetFeedback(toastQueue, browserNotificationHistoryStorage());
   const codexResetUrl = '/api/codex/allowance/auto-reset';
   let useWhenOver = $state<boolean | null>(null);
+  let independentSourceId = $state<string | null>(null);
   let savingAutoReset = $state(false);
   let autoResetRevision = 0;
   const autoResetRequest = new AbortController();
@@ -1096,7 +1102,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     }
   }
 
-  async function startSession() {
+  async function startSession(accounts?: SessionAccountSelection) {
     if (!sessionWorkspaceId || startingSession || preparingReplacement) return;
     const provider = activeSessionProvider;
     const errors = validateStartForm({
@@ -1109,6 +1115,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       return;
     }
     const settings: StartSessionSettings = {
+      ...accounts,
       provider,
       sandbox,
       approvalPolicy,
@@ -1136,7 +1143,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         'SESSION_START_FAILED',
       );
     }
-    if (!session && conflict && !settings.replaceSessionId && isCurrent()) {
+    if (
+      !session &&
+      conflict &&
+      !settings.replaceSessionId &&
+      !settings.independent &&
+      isCurrent()
+    ) {
       preparingReplacement = true;
       try {
         const source = await relay.getSession(conflict.sessionId);
@@ -1151,6 +1164,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       }
     }
     if (!session) return;
+    if (settings.independent) independentSourceId = null;
     try {
       await presentStartedSession(session, settings.replaceSessionId ? 'load' : 'empty', isCurrent);
       if (session.pendingHandoffFile) {
@@ -2459,6 +2473,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   <SessionsView
     {rosterOnly}
     allowanceFetcher={authorizedFetch}
+    accountFetcher={authorizedFetch}
+    {accountStatusReader}
+    onaccounterror={() => reportRelayError({ code: 'ACCOUNT_UNAVAILABLE' }, 'ACCOUNT_UNAVAILABLE')}
+    {independentSourceId}
+    onindependent={(id) => {
+      independentSourceId = id;
+      selectTab('sessions');
+    }}
     {useWhenOver}
     {savingAutoReset}
     onautoreset={(enabled) => void saveCodexAutoReset(enabled)}
@@ -2527,7 +2549,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     onopenrecent={(session) => void openRecentSession(session)}
     onforget={forgetSession}
     oncopyresume={(command) => void copyResumeCommand(command)}
-    onstart={() => void startSession()}
+    onstart={(accounts) => void startSession(accounts)}
     ondebugtrace={(session, trigger) => void openDebugTrace(session, trigger)}
   />
 {/snippet}

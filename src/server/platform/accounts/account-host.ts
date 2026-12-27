@@ -10,6 +10,8 @@ import type { AccountBinding } from '../../features/sessions/model/account-bindi
 import type { PreparedAccount } from '../../features/sessions/model/account-binding.js';
 import type { AppServer, AppServerLaunchInput } from '../codex/session-runtime.js';
 import type { CodexAllowance } from '../../../shared/contracts/codex-allowance.js';
+import type { CodexAccountManager } from '../../features/configuration/codex-accounts/use-case.js';
+import type { IndependentSessionHost } from '../../features/sessions/account-choice/use-case.js';
 
 type UsageBinding = { binding: AccountBinding; workspaceId: string; workspacePath: string };
 export type CatalogInput = Pick<
@@ -26,6 +28,11 @@ export type CatalogIdentity = Pick<
  * createBinding reserves against the manager's default in one protected transaction.
  */
 export interface AccountHostConnection {
+  /** Optional private M createCodexAccountManager instance, authorized by the
+   * trusted host operator channel. Login material stays in its native provider.
+   * Presence never grants managed process admission or changes legacy state. */
+  management?: CodexAccountManager;
+  independentSessions?: IndependentSessionHost;
   inspect(): Promise<'unconfigured' | 'managed'>;
   hello(request: {
     api: 'account-host';

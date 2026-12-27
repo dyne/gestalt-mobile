@@ -193,6 +193,13 @@ export function registerStartSession(
 /** Public guidance is allowlisted; runtime messages can contain private paths or credentials. */
 function sessionStartProblem(code: string) {
   switch (code) {
+    case 'INDEPENDENT_SESSION_DENIED':
+      return problem(
+        code,
+        403,
+        'An independent session is not permitted by current host/provider policy. Wait for usage to reset. The original session remains pinned.',
+        false,
+      );
     case 'MANAGED_UNSUPPORTED':
     case 'OUTCOME_UNKNOWN':
     case 'DOWNGRADE_DENIED':

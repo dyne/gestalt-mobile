@@ -9,6 +9,30 @@ type AuthRouteHost = Pick<Page, 'route'> | Pick<BrowserContext, 'route'>;
 
 /** Installs the current public auth-status contract before a legacy UI fixture navigates. */
 export async function mockAuthenticatedStatus(host: AuthRouteHost): Promise<void> {
+  await host.route('**/api/session-accounts', (route) =>
+    route.fulfill({
+      json: {
+        available: false,
+        defaultAccountRef: null,
+        accounts: [],
+        pinned: null,
+        limited: false,
+        episodeRef: null,
+      },
+    }),
+  );
+  await host.route('**/api/sessions/*/account-choice', (route) =>
+    route.fulfill({
+      json: {
+        available: false,
+        defaultAccountRef: null,
+        accounts: [],
+        pinned: null,
+        limited: false,
+        episodeRef: null,
+      },
+    }),
+  );
   await host.route('**/api/sessions/recent-threads', (route) => route.fulfill({ json: [] }));
   // Legacy fixtures model an older server; readiness scenarios override this route.
   await host.route('**/api/sessions/*/retrieval-readiness', (route) =>
