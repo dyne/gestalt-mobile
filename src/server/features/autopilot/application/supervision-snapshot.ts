@@ -21,7 +21,9 @@ export type HostRunSummary = Readonly<{
   running: number;
   unread: number;
   omitted: number;
-  runs: readonly Pick<HostTestResult, 'runId' | 'suite' | 'state'>[];
+  runs: readonly (Pick<HostTestResult, 'runId' | 'suite' | 'state'> & {
+    evidenceEligible?: boolean;
+  })[];
 }>;
 
 type Input = Readonly<{

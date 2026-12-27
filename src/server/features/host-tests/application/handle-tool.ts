@@ -5,7 +5,7 @@
  */
 
 import { hostTestRequest, type HostTestResult } from '../../../../shared/contracts/host-tests.js';
-import type { HostTestRunner } from './ports.js';
+import type { HostTestRunner, HostTestArtifactWriter } from './ports.js';
 
 /** Authority comes from the runtime's thread binding, never from tool arguments. */
 export async function handleHostTestTool(
@@ -15,6 +15,7 @@ export async function handleHostTestTool(
     workspace: string;
     root: boolean;
     provider: string;
+    artifactWriter?: () => Promise<HostTestArtifactWriter | undefined>;
     waitForRun?: (runId: string, maxWaitMs: number) => boolean | 'wakeAlreadySatisfied';
   },
   args: unknown,
@@ -52,7 +53,13 @@ export async function handleHostTestTool(
       };
     }
     return await runner.request(
-      { sessionId: context.sessionId, workspace: context.workspace },
+      {
+        sessionId: context.sessionId,
+        workspace: context.workspace,
+        ...(['retrieveArtifact', 'verifyArtifact'].includes(parsed.data.operation)
+          ? { artifactWriter: await context.artifactWriter?.() }
+          : {}),
+      },
       parsed.data,
     );
   } catch {

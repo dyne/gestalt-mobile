@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "sourceManifestSha256": "69285bebca444ecea6a54499012f50012eda55d3ae981473a2880ee2d8a8463a",
+  "sourceCommit": "1dfa34575403810d1ddf257f66ef38c7f8d76e81",
+  "candidate": {
+    "diffDigest": "edf0aab771a12068b1e57dfba997f8e3ab3b119a99e69f69b00e18c1a0617f02",
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "run": "synthetic-run-v1",
+  "attempt": 1,
+  "environment": {
+    "kind": "synthetic",
+    "nativeWindowsDpi": null
+  },
+  "case": {
+    "assertions": {
+      "badge-correct": [528, 268, 106, 27],
+      "caption-complete": [58, 96, 192, 26],
+      "progress-clear": [58, 160, 437, 42]
+    },
+    "id": "a368c4b54cc8",
+    "original": {
+      "dimensions": [1366, 768],
+      "path": "a368c4b54cc8.png",
+      "sha256": "c4ca65acd2c486ca758a578a3f17b7d06c0a4a7c74c94c46a287eca0d6dd4550"
+    },
+    "preview": {
+      "assertionIds": ["caption-complete", "progress-clear"],
+      "bounds": [40, 81, 469, 166],
+      "dimensions": [469, 166],
+      "parentSha256": "c4ca65acd2c486ca758a578a3f17b7d06c0a4a7c74c94c46a287eca0d6dd4550",
+      "path": "a368c4b54cc8-preview.png",
+      "sha256": "9afe645be12a63f0ba59501e2e812158ed5ac05273a23bad78d4f5b3609a0558"
+    },
+    "scaleLabelPercent": 200,
+    "viewport": [1366, 768]
+  }
+}

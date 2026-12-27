@@ -51,6 +51,7 @@ import { findImpeccableHelper } from './platform/previews/impeccable.js';
 import { PreviewPublication } from './platform/previews/publication.js';
 import { hasImpeccableSkill } from '../shared/contracts/impeccable.js';
 import { LocalHostTestRunner } from './platform/host-tests/runner.js';
+import type { HostTestTargetBinding } from './features/host-tests/application/ports.js';
 import { FilesystemSessionScratch } from './platform/scratch/filesystem-session-scratch.js';
 import { FilesystemScratchCleanup } from './platform/scratch/filesystem-scratch-cleanup.js';
 import { ForgetSession } from './features/sessions/forget-session/use-case.js';
@@ -291,6 +292,8 @@ export type ComposeRelayAppOptions = {
   staticDir?: string;
   pwaIcon?: PwaIcon;
   testRunnerEnabled?: boolean;
+  /** Trusted host integration only; no target is authorized by workspace/tool input. */
+  hostTestTargets?: readonly HostTestTargetBinding[];
   profiles: ProfileCatalog;
   installedCodexVersion: string | null;
   componentVersions?: readonly ComponentVersion[];
@@ -2069,6 +2072,48 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                 workspace: session.workspacePath,
                 root: origin?.kind === 'root',
                 provider: session.provider,
+                artifactWriter: async () => {
+                  const identity = () => {
+                    const current = sessions.find(sessionId);
+                    if (
+                      origin.kind !== 'root' ||
+                      !current ||
+                      origin.physicalThreadId !== current?.threadId ||
+                      current.workspacePath !== session.workspacePath ||
+                      current.executionPolicy?.sandbox === 'read-only' ||
+                      autopilot.reconcileExecutorBinding(sessionId).status !== 'ready'
+                    )
+                      return undefined;
+                    const state = autopilotStore.find(sessionId);
+                    const assignment = state?.executor?.assignment;
+                    if (!assignment || assignment.state !== 'resumable') return undefined;
+                    return createHash('sha256')
+                      .update(
+                        JSON.stringify([
+                          sessionId,
+                          current.threadId,
+                          current.workspacePath,
+                          state?.planIdentity,
+                          assignment.canonicalPosition,
+                          assignment.threadId,
+                          assignment.taskPath,
+                          assignment.generation,
+                        ]),
+                      )
+                      .digest('hex');
+                  };
+                  const selected = identity();
+                  if (!selected) return undefined;
+                  const scratch = await sessionScratch.allocate({
+                    id: sessionId,
+                    workspacePath: session.workspacePath,
+                  });
+                  return {
+                    identity: selected,
+                    taskDirectory: scratch.environment.TMPDIR!,
+                    current: () => identity() === selected,
+                  };
+                },
                 waitForRun: (runId, maxWaitMs) => {
                   const current = sessions.find(sessionId);
                   if (
@@ -3643,6 +3688,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           return loadWorkspaceHostTestConfig(workspace);
         },
         sessionScratch,
+        options.hostTestTargets,
       );
       await hostTests.initialize();
     }
