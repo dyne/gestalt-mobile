@@ -12,6 +12,7 @@ import type {
   EffectiveSkillSelection,
   RelaySessionSnapshot,
 } from '../../sessions/model/relay-session.js';
+import type { SessionAccount, PreparedAccount } from '../../sessions/model/account-binding.js';
 
 export type OrgPlanLaunchPhase = 'reserved' | 'creating' | 'session' | 'submitting' | 'accepted';
 export type OrgPlanLaunchRecord = {
@@ -31,6 +32,9 @@ export type OrgPlanLaunchRecord = {
   manualRecoveryTurnId?: string;
   /** Fences a revoked publisher without assuming anything about its process lifetime. */
   publicationRevision?: number;
+  /** Verified session association, never the later installation default. */
+  account?: SessionAccount;
+  preparedAccount?: PreparedAccount;
 };
 
 export type OrgPlanPublicationSessions = {
@@ -38,7 +42,11 @@ export type OrgPlanPublicationSessions = {
   save(session: RelaySessionSnapshot): void;
 };
 
-export type OrgPlanInitialActivation = Readonly<{ sessionId: string; revision: number }>;
+export type OrgPlanInitialActivation = Readonly<{
+  sessionId: string;
+  revision: number;
+  accountKey?: string;
+}>;
 
 /** Feature-owned durable reservation; independent of plan attachment and Autopilot. */
 export interface OrgPlanLaunchStore {

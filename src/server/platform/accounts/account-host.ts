@@ -7,7 +7,19 @@
 import { parseSessionAccount } from '../../features/sessions/model/account-binding.js';
 import type { startSession } from '../../features/sessions/start-session/use-case.js';
 import type { AccountBinding } from '../../features/sessions/model/account-binding.js';
+import type { PreparedAccount } from '../../features/sessions/model/account-binding.js';
 import type { AppServer, AppServerLaunchInput } from '../codex/session-runtime.js';
+import type { CodexAllowance } from '../../../shared/contracts/codex-allowance.js';
+
+type UsageBinding = { binding: AccountBinding; workspaceId: string; workspacePath: string };
+export type CatalogInput = Pick<
+  PreparedAccount,
+  'workspaceId' | 'workspacePath' | 'profile' | 'sandbox' | 'approvalPolicy'
+> & { selection?: { accountRef: string } };
+export type CatalogIdentity = Pick<
+  PreparedAccount,
+  'accountRef' | 'principalRef' | 'sessionEpoch' | 'credentialGeneration' | 'scopeRevision'
+>;
 
 /** Private authenticated connection, supplied by the trusted installation owner.
  * Implementations derive workspace identity from the durable association, never the path alone.
@@ -41,6 +53,31 @@ export interface AccountHostConnection {
   launch?(
     input: AppServerLaunchInput & { binding: AccountBinding; workspaceId: string },
   ): Promise<AppServer>;
+  /** Optional native read-only preparation capability. No binding, thread,
+   * credential mutation or default mutation is permitted. The native adapter
+   * proves isolation and principal identity at every catalog dispatch and
+   * refuses unsupported policy; paths/IDs supplied here never grant authority.
+   */
+  catalog?: {
+    read(input: CatalogInput): Promise<CatalogIdentity>;
+    launch(input: CatalogInput & { expected: CatalogIdentity }): Promise<AppServer>;
+  };
+  /** Optional private native capability. Account methods remain forbidden on
+   * the model-facing process. Revalidate native principal/generation at each
+   * dispatch. claimRef is a short-lived opaque handle, never a provider credit ID.
+   * consumeReset must check allowed immediately before its native side effect.
+   */
+  usage?: {
+    read(input: UsageBinding): Promise<CodexAllowance>;
+    resetCandidate(input: UsageBinding & { now: number }): Promise<{
+      claimRef: string;
+      weeklyResetsAt: number;
+    } | null>;
+    consumeReset(
+      input: UsageBinding & { claimRef: string; requestId: string },
+      allowed: () => boolean,
+    ): Promise<boolean>;
+  };
 }
 
 export async function negotiateAccountHost(

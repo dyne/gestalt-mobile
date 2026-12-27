@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { CodexAllowance } from '../../../shared/contracts/codex-allowance.js';
 import type { WeeklyResetCandidate } from '../../features/catalog/application/codex-auto-reset.js';
 import { launchCodexAppServer, type CodexProcess } from './codex-process-launcher.js';
+import type { RelaySessionSnapshot } from '../../features/sessions/model/relay-session.js';
 
 const windowSchema = z.object({
   windowDurationMins: z.literal(10_080),
@@ -100,10 +101,18 @@ type Server = Pick<CodexProcess, 'close'> & {
   rpc: { request(method: string, params: unknown): Promise<unknown> };
 };
 
+/** Constructed by trusted account composition, never from a caller-supplied key. */
+export type AllowanceScope = {
+  key: string;
+  read(): Promise<CodexAllowance>;
+  assertCurrent(): Promise<void>;
+};
+
 /** A bounded account read also works before a user has opened a session. */
 export class CodexAllowanceReader {
-  private pending?: Promise<CodexAllowance>;
-  private cached?: { value: CodexAllowance; expires: number };
+  private readonly pending = new Map<string, Promise<CodexAllowance>>();
+  private readonly cached = new Map<string, { value: CodexAllowance; expires: number }>();
+  private revision = 0;
 
   constructor(
     private readonly cwd: string,
@@ -113,21 +122,70 @@ export class CodexAllowanceReader {
     }) => Server | Promise<Server> = launchCodexAppServer,
     private readonly timeoutMs = 5_000,
     private readonly beforeRead?: () => Promise<void>,
+    private readonly scopeFor?: (session: RelaySessionSnapshot) => Promise<AllowanceScope>,
   ) {}
 
-  async read(): Promise<CodexAllowance> {
-    await this.beforeRead?.();
-    if (this.cached && this.cached.expires > Date.now()) return Promise.resolve(this.cached.value);
-    if (this.pending) return this.pending;
-    this.pending = this.readFresh()
-      .then((value) => {
-        this.cached = { value, expires: Date.now() + 30_000 };
-        return value;
-      })
-      .finally(() => {
-        this.pending = undefined;
-      });
-    return this.pending;
+  invalidate(): void {
+    this.revision++;
+    this.cached.clear();
+    this.pending.clear();
+  }
+
+  async read(session?: RelaySessionSnapshot): Promise<CodexAllowance> {
+    if (session && !this.scopeFor) throw new Error('CODEX_ALLOWANCE_UNAVAILABLE');
+    const scope = session
+      ? await this.scopeFor!(session)
+      : {
+          key: 'legacy',
+          read: () => this.readFresh(),
+          assertCurrent: async () => {
+            await this.beforeRead?.();
+          },
+        };
+    await scope.assertCurrent();
+    const revision = this.revision;
+    const cached = this.cached.get(scope.key);
+    let value: CodexAllowance;
+    if (cached && cached.expires > Date.now()) value = cached.value;
+    else {
+      let pending = this.pending.get(scope.key);
+      if (!pending) {
+        pending = this.boundedRead(scope)
+          .then(async (value) => {
+            await scope.assertCurrent();
+            if (revision !== this.revision) throw new Error('CODEX_ALLOWANCE_UNAVAILABLE');
+            // Keep the cache bounded even when many generations/accounts are observed.
+            if (this.cached.size >= 64) this.cached.delete(this.cached.keys().next().value!);
+            this.cached.set(scope.key, { value, expires: Date.now() + 30_000 });
+            return value;
+          })
+          .finally(() => {
+            if (this.pending.get(scope.key) === pending) this.pending.delete(scope.key);
+          });
+        this.pending.set(scope.key, pending);
+      }
+      value = await pending;
+    }
+    await scope.assertCurrent();
+    if (revision !== this.revision) throw new Error('CODEX_ALLOWANCE_UNAVAILABLE');
+    return value;
+  }
+
+  private async boundedRead(scope: AllowanceScope): Promise<CodexAllowance> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        scope.read(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('CODEX_ALLOWANCE_UNAVAILABLE')),
+            this.timeoutMs,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private async readFresh(): Promise<CodexAllowance> {

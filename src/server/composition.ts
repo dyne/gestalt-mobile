@@ -19,6 +19,15 @@ import { debuglog } from 'node:util';
 
 import { SqliteTransportDiagnostics } from './platform/persistence/sqlite-transport-diagnostics.js';
 import { buildApp } from './app.js';
+import { resolvePolicyModel } from '../shared/model-class.js';
+import {
+  sessionAccountKey,
+  type PreparedAccount,
+} from './features/sessions/model/account-binding.js';
+import {
+  resolveNewSessionDefaults,
+  sessionDefaultsSchema,
+} from '../shared/contracts/session-defaults.js';
 import { createHostStatusReader } from './features/configuration/get-host-status/use-case.js';
 import { createStartupSettings } from './features/configuration/startup-settings/use-case.js';
 import { createHttpProxySettings } from './features/configuration/http-proxy/use-case.js';
@@ -126,6 +135,7 @@ import {
   RelaySession,
   type PendingInteraction,
   type RelaySessionSnapshot,
+  type EffectiveSkillSelection,
 } from './features/sessions/model/relay-session.js';
 import {
   AgentActivityRegistry,
@@ -382,6 +392,10 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       'configured',
     ),
     options.accountHost,
+    (session) => {
+      if (sessions.find(session.id) && !orgPlanLaunches.bindAccount(session, sessions))
+        throw new Error('SESSION_STALE');
+    },
   );
   const relayMaintenance = new RelayDatabaseMaintenance(databasePath, () =>
     sessions
@@ -490,6 +504,47 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       supervisedPlans.find(sessionId),
       supervisedPlans.modelPolicyStatus(sessionId),
     );
+  const dispatchFence = (
+    session: RelaySessionSnapshot,
+    automatic = false,
+    allowed?: () => boolean,
+  ) => {
+    const account = sessionAccountKey(session);
+    const policy = JSON.stringify([session.executionPolicy, session.model, session.modelSettings]);
+    const launch = orgPlanLaunches.forSession(session.id);
+    return () => {
+      const current = sessions.find(session.id);
+      if (
+        closing ||
+        !current ||
+        current.desiredState !== 'active' ||
+        forgetOperations.find(session.id) ||
+        current.threadId !== session.threadId ||
+        sessionAccountKey(current) !== account ||
+        JSON.stringify([current.executionPolicy, current.model, current.modelSettings]) !==
+          policy ||
+        !orgPlanLaunches.accountCurrent(current) ||
+        allowed?.() === false ||
+        supervisorOwnership(session.id) === 'replaced' ||
+        (automatic &&
+          (supervisorOwnership(session.id) !== 'owned' || blockingInteractions(session.id).length))
+      )
+        return false;
+      if (
+        launch &&
+        ((orgPlanLaunches.forSession(session.id)?.publicationRevision ?? 0) !==
+          (launch.publicationRevision ?? 0) ||
+          (automatic && orgPlanLaunches.owner(launch.canonicalPath)?.sessionId !== session.id))
+      )
+        return false;
+      try {
+        assertWorkspaceOwner(current);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+  };
   const planStatusSource = new FilesystemPlanStatusSource(join(dirname(databasePath), 'plans'));
   const planMeasurementHelperPath =
     options.planMeasurementHelperPath ?? process.env.GESTALT_MOBILE_ORG_PLAN_HELPER;
@@ -788,6 +843,15 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           )
             throw new Error('AUTOPILOT_START_UNAVAILABLE');
           requireOrgExecutionAdmission(sessionId);
+          let selectedPlanFence: string | undefined = undefined;
+          const admitted = dispatchFence(session, true, () => {
+            requireOrgExecutionAdmission(sessionId);
+            return (
+              current() &&
+              (selectedPlanFence === undefined ||
+                JSON.stringify(supervisedPlans.find(sessionId)) === selectedPlanFence)
+            );
+          });
           if (
             !current() ||
             sessions.find(sessionId)?.activeTurnId ||
@@ -801,7 +865,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           if (!current() || writer.session.activeTurnId || blockingInteractions(sessionId).length)
             throw new Error('AUTOPILOT_START_UNAVAILABLE');
           const selectedPlan = supervisedPlans.find(sessionId);
-          const selectedPlanFence = JSON.stringify(selectedPlan);
+          selectedPlanFence = JSON.stringify(selectedPlan);
           const executorStep =
             selectedPlan && !selectedPlan.executionComplete
               ? selectedPlan.steps[currentExecutableL1Index(selectedPlan)]
@@ -852,6 +916,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             continuationPrompt + reviewInstruction + recoveryInstruction,
             controlId,
             new Date().toISOString(),
+            admitted,
           );
           if (!started.activeTurnId) throw new Error('AUTOPILOT_START_UNAVAILABLE');
           sessions.save(started);
@@ -878,6 +943,35 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           if (!session || !runtime || blockingInteractions(sessionId).length)
             throw new Error('AUTOPILOT_EXECUTOR_UNAVAILABLE');
           requireOrgExecutionAdmission(sessionId);
+          const prior = autopilotStore.find(sessionId);
+          const issued = prior?.executor?.commands?.find(
+            (command) =>
+              command.status === 'issued' &&
+              !command.processAction &&
+              command.threadId === threadId &&
+              command.generation === generation,
+          );
+          const physical = (state: typeof prior) =>
+            JSON.stringify([
+              state?.executor?.canonicalTaskName,
+              state?.executor?.taskPath,
+              state?.executor?.assignment?.generation ?? state?.executor?.continuationGeneration,
+            ]);
+          const identity = physical(prior);
+          const current = dispatchFence(session, true, () => {
+            const state = autopilotStore.find(sessionId);
+            return Boolean(
+              state?.requestedEnabled &&
+              state.generation === prior?.generation &&
+              state.executor?.threadId === threadId &&
+              physical(state) === identity &&
+              issued &&
+              state.executor.commands?.some(
+                (command) => command.commandId === issued.commandId && command.status === 'issued',
+              ),
+            );
+          });
+          if (!current()) throw new Error('AUTOPILOT_EXECUTOR_UNAVAILABLE');
           const writer = await runtime.ensureWriter(session, new Date().toISOString());
           if (blockingInteractions(sessionId).length)
             throw new Error('AUTOPILOT_EXECUTOR_UNAVAILABLE');
@@ -898,6 +992,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               threadId,
               `${AUTOPILOT_EXECUTOR_CONTINUATION_PROMPT}${context}`,
               clientId,
+              current,
             );
           } catch (error) {
             // A confirmed app-server missing-rollout response is a rejection;
@@ -971,6 +1066,15 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   const gitSettings = gitSettingsStore(homeDirectory);
   const codexResetStore = new SqliteCodexResetStore(homeDirectory);
   const codexAutoReset = new CodexAutoReset(codexResetStore, randomUUID);
+  const resetPrincipal = async (id?: string) => {
+    if (id === undefined) {
+      await accountRuntime.assertLegacy();
+      return 'legacy';
+    }
+    const session = sessions.find(id);
+    if (!session || session.provider !== 'codex') throw new Error('CODEX_ALLOWANCE_UNAVAILABLE');
+    return accountRuntime.resetPrincipal(session);
+  };
   const sessionScratch = new FilesystemSessionScratch(
     (id) => forgetOperations.assertAvailable(id),
     ({ id }) => {
@@ -1444,7 +1548,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           providerContinuationPrompt,
           `provider-retry-${randomUUID()}`,
           new Date().toISOString(),
-          current,
+          dispatchFence(session, false, current),
         );
         saveSession(started);
         activity.observe({
@@ -1467,6 +1571,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       sessionId,
       provider: session.provider,
       rootThreadId: session.threadId ?? null,
+      accountKey: accountRuntime.key(session),
       planIdentity: supervisedPlans.identity(sessionId),
       modelPolicyStatus: supervisedPlans.modelPolicyStatus(sessionId),
       plan,
@@ -1753,20 +1858,35 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             (typeof (notification.params as { turnId?: unknown })?.turnId === 'string'
               ? (notification.params as { turnId: string }).turnId
               : resolvedOrigin.physicalTurnId);
-          const resetAccount =
+          let resetGeneration = autopilotStore.find(sessionId)?.generation;
+          const resetAllowed = () => {
+            const control = autopilotStore.find(sessionId);
+            // Ordinary Chat starts disabled at generation zero; its independent
+            // billing opt-in remains valid. An explicit Off has a durable epoch
+            // or supervised plan scope and forbids unattended spending.
+            const manualOff =
+              control?.stopReason === 'manualDisabled' &&
+              (control.generation > 0 || !!control.planIdentity || !!control.supervision);
+            return (
+              !closing &&
+              sessions.find(sessionId)?.desiredState === 'active' &&
+              control?.generation === resetGeneration &&
+              !manualOff
+            );
+          };
+          const resetCandidateAccount =
             providerFailure?.code === 'usageLimitExceeded' &&
             currentSession?.provider === 'codex' &&
             currentSession.activeTurnId &&
             currentSession.desiredState === 'active' &&
             resolvedOrigin.runtimeId &&
             (resolvedOrigin.kind === 'child' ||
-              (resolvedOrigin.kind === 'root' && failureTurnId === currentSession.activeTurnId)) &&
-            codexAutoReset.isEnabled()
-              ? runtime?.weeklyResetAccount(
-                  sessionId,
-                  resolvedOrigin.runtimeId,
-                  () => !closing && sessions.find(sessionId)?.desiredState === 'active',
-                )
+              (resolvedOrigin.kind === 'root' && failureTurnId === currentSession.activeTurnId))
+              ? runtime?.weeklyResetAccount(sessionId, resolvedOrigin.runtimeId, resetAllowed)
+              : null;
+          const resetAccount =
+            resetCandidateAccount && codexAutoReset.isEnabled(resetCandidateAccount.principal)
+              ? resetCandidateAccount
               : null;
           const failureRecorded =
             resolvedOrigin.kind !== 'unknown' &&
@@ -1777,6 +1897,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               settled: notification.method === 'turn/completed',
               awaitAllowanceReset: Boolean(resetAccount),
             });
+          resetGeneration = autopilotStore.find(sessionId)?.generation;
           if (resetAccount && failureRecorded) {
             const generation = autopilotStore.find(sessionId)?.generation;
             void codexAutoReset.blocked(resetAccount).then((confirmed) => {
@@ -1789,10 +1910,10 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                   confirmed,
                 );
               if (!confirmed) return;
-              // The allowance belongs to this relay's Codex account. Resolve
-              // existing manual warnings without starting work in other sessions.
+              // Only resolve existing manual warnings for the same verified principal.
               for (const peer of sessions.list()) {
                 if (
+                  peer.id === sessionId ||
                   peer.provider !== 'codex' ||
                   peer.desiredState !== 'active' ||
                   !runtime?.ownsWriter(peer.id)
@@ -1803,13 +1924,15 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                   state?.providerFailure?.code === 'usageLimitExceeded' &&
                   state.providerFailureTurnId &&
                   (state.state === 'disabled' || state.state === 'completed')
-                )
+                ) {
+                  if (!accountRuntime.sharesResetScope(peer, resetAccount)) continue;
                   void autopilot.allowanceResetFinished(
                     peer.id,
                     state.providerFailureTurnId,
                     state.generation,
                     true,
                   );
+                }
               }
             });
           }
@@ -1884,7 +2007,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               journal.append(sessionId, 'session.updated', completedSession, occurredAt),
             );
         },
-        async (sessionId, request, origin) => {
+        async (sessionId, request, origin, respond) => {
           let rawInteraction = toPendingInteraction(request);
           const compactCheckpointKind = compactOrgPlanCheckpointKind(request);
           if (compactCheckpointKind || rawInteraction?.kind === 'orgPlanCheckpoint') {
@@ -1902,7 +2025,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                 origin.physicalTurnId === session.activeTurnId,
             );
             return (
-              runtime?.resolveServerRequest(sessionId, String(request.id), {
+              respond({
                 success: true,
                 contentItems: [{ type: 'inputText', text: JSON.stringify(result) }],
               }) === true
@@ -1944,7 +2067,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               toolCall.arguments,
             );
             return (
-              runtime?.resolveServerRequest(sessionId, String(request.id), {
+              respond({
                 success: true,
                 contentItems: [{ type: 'inputText', text: JSON.stringify(result) }],
               }) === true
@@ -1994,7 +2117,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                   .catch(() => ({ error: 'GIT_SETTINGS_UNAVAILABLE' }))
               : { error: 'INACTIVE_CALLER' };
             return (
-              runtime?.resolveServerRequest(sessionId, String(request.id), {
+              respond({
                 success: !('error' in result),
                 contentItems: [{ type: 'inputText', text: JSON.stringify(result) }],
               }) === true
@@ -2004,7 +2127,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             const accepted =
               currentRoot && continuity(sessionId)?.record(toolCall.arguments) === true;
             return (
-              runtime?.resolveServerRequest(sessionId, String(request.id), {
+              respond({
                 success: true,
                 contentItems: [{ type: 'inputText', text: JSON.stringify({ accepted }) }],
               }) === true
@@ -2122,7 +2245,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                     ...(executorBinding ? { executorBinding } : {}),
                   };
             return (
-              runtime?.resolveServerRequest(sessionId, String(request.id), {
+              respond({
                 success: true,
                 contentItems: [
                   {
@@ -2153,7 +2276,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                   )
                 : { accepted: false as const, reason: 'CURRENT_ROOT_REQUIRED' };
             return (
-              runtime?.resolveServerRequest(sessionId, String(request.id), {
+              respond({
                 success: true,
                 contentItems: [{ type: 'inputText', text: JSON.stringify(result) }],
               }) === true
@@ -2180,7 +2303,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                   }
                 : result;
             return (
-              runtime?.resolveServerRequest(sessionId, String(request.id), {
+              respond({
                 success: true,
                 contentItems: [{ type: 'inputText', text: JSON.stringify(response) }],
               }) === true
@@ -2193,25 +2316,14 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               rootOwned &&
               scheduleAgentCapacityRecovery(
                 sessionId,
-                () =>
-                  runtime?.resolveServerRequest(
-                    sessionId,
-                    String(request.id),
-                    agentCapacityRecoveryToolResponse(),
-                  ) === true,
+                () => respond(agentCapacityRecoveryToolResponse()) === true,
               )
             );
           }
           if (!rawInteraction && isAutopilotWaitLeaseCall(request)) {
             // Invalid tool arguments are recoverable in this turn. They do not
             // establish that supervision is stalled or revoke continuation.
-            return (
-              runtime?.resolveServerRequest(
-                sessionId,
-                String(request.id),
-                autopilotWaitLeaseToolResponse(false, 'invalidWaitLease'),
-              ) === true
-            );
+            return respond(autopilotWaitLeaseToolResponse(false, 'invalidWaitLease')) === true;
           }
           if (!rawInteraction) return false;
           if (rawInteraction.kind === 'autopilotWaitLease') {
@@ -2236,9 +2348,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                   }));
             if (registration !== true) {
               return (
-                runtime?.resolveServerRequest(
-                  sessionId,
-                  rawInteraction.requestId,
+                respond(
                   autopilotWaitLeaseToolResponse(
                     false,
                     registration === 'wakeAlreadySatisfied'
@@ -2248,13 +2358,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                 ) === true
               );
             }
-            return (
-              runtime?.resolveServerRequest(
-                sessionId,
-                rawInteraction.requestId,
-                autopilotWaitLeaseToolResponse(),
-              ) === true
-            );
+            return respond(autopilotWaitLeaseToolResponse()) === true;
           }
           if (rawInteraction.kind === 'orgPlanCheckpoint')
             return checkpoints.accept(sessionId, rawInteraction, {
@@ -2265,19 +2369,12 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           if (rawInteraction.kind === 'orgPlanAttention') {
             try {
               acceptPendingInteraction(sessionId, rawInteraction, session, true);
-              const acknowledged =
-                runtime?.resolveServerRequest(
-                  sessionId,
-                  rawInteraction.requestId,
-                  toOrgPlanAttentionAcknowledgement(),
-                ) === true;
+              const acknowledged = respond(toOrgPlanAttentionAcknowledgement()) === true;
               if (acknowledged) attentionAcknowledgement.arm(sessionId, rawInteraction.requestId);
               return acknowledged;
             } catch {
               const rejected =
-                runtime?.resolveServerRequest(
-                  sessionId,
-                  rawInteraction.requestId,
+                respond(
                   toOrgPlanAttentionAcknowledgement({
                     accepted: false,
                     reason: 'persistenceFailed',
@@ -2356,6 +2453,9 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           requireOrgExecutionAdmission(sessionId);
           const plan = supervisedPlans.find(sessionId);
           if (plan?.modelPolicyVersion !== 1) return;
+          const admittedSession = sessions.find(sessionId);
+          if (!admittedSession) throw new Error('EXECUTOR_AUTHORITY_CHANGED');
+          const admitted = dispatchFence(admittedSession, true);
           const planFence = JSON.stringify(plan);
           const fence = () => {
             const state = autopilotStore.find(sessionId);
@@ -2367,6 +2467,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           const assertCurrent = () => {
             requireOrgExecutionAdmission(sessionId);
             if (
+              !admitted() ||
               !before ||
               fence() !== before ||
               JSON.stringify(supervisedPlans.find(sessionId)) !== planFence ||
@@ -2635,6 +2736,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                 writer.session.activeTurnId,
                 text,
                 operationKey,
+                dispatchFence(writer.session),
               );
             else {
               const started = await runtime!.startTurn(
@@ -2642,6 +2744,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                 text,
                 operationKey,
                 new Date().toISOString(),
+                dispatchFence(writer.session),
               );
               sessions.save(started);
               activity.observe({
@@ -2753,14 +2856,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             text,
             clientUserMessageId,
             new Date().toISOString(),
-            () => {
-              const current = sessions.find(session.id);
-              return Boolean(
-                current?.desiredState === 'active' &&
-                current.threadId === session.threadId &&
-                !forgetOperations.find(session.id),
-              );
-            },
+            dispatchFence(session),
           );
         return owner.startTurn(session, text, clientUserMessageId, new Date().toISOString());
       }),
@@ -2772,16 +2868,19 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             dismissPendingInteractions(session.id, new Date().toISOString());
             const owner = ownerRuntime(session);
             if (!owner) throw new Error('LLM_RUNTIME_UNAVAILABLE');
+            const assertCurrent =
+              session.provider === 'codex' ? runtime.writerAdmissionFence(session.id) : () => {};
             if (!session.threadId && orgPlanLaunches.forSession(session.id))
               return {
                 session: await activateInitialPlanSession(session),
                 replacementCreated: false,
                 persisted: true,
               };
-            return owner.ensureWriter(
-              await recoverExecutionPolicy(session),
-              new Date().toISOString(),
-            );
+            const prepared = await recoverExecutionPolicy(session);
+            assertCurrent();
+            if (sessions.find(session.id)?.desiredState !== session.desiredState)
+              throw new Error('CODEX_SESSION_START_FENCED');
+            return owner.ensureWriter(prepared, new Date().toISOString());
           })
       : undefined,
     releaseWriter: runtime
@@ -2991,13 +3090,65 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       }
     },
   });
-  const prepareOrgPlan = (
+  const preparedAccounts = new WeakMap<
+    object,
+    {
+      account: PreparedAccount;
+      skills: EffectiveSkillSelection;
+      models: readonly { id: string; reasoningEfforts: readonly string[] }[];
+    }
+  >();
+  const catalogReaders = (
+    catalog: NonNullable<Awaited<ReturnType<AccountRuntime['prepareCatalog']>>>,
+  ) => ({
+    models: new CodexModelCatalog(
+      catalog.scope.workspacePath,
+      catalog.launch,
+      undefined,
+      async () => {
+        throw new Error('MANAGED_CATALOG_UNSUPPORTED');
+      },
+    ),
+    skillCatalog: () =>
+      new VerifiedSkillCatalog(
+        new CodexSkillCatalog(
+          catalog.scope.profile,
+          catalog.launch,
+          undefined,
+          undefined,
+          codexHome,
+        ),
+        skillProvenance,
+      ),
+  });
+  const preparedModelAllowed = (
+    settings: import('../shared/contracts/org-plan-execution.js').OrgPlanLaunchSettings,
+    models: readonly { id: string; reasoningEfforts: readonly string[] }[],
+  ) =>
+    models.some(
+      (model) =>
+        model.id === settings.model && model.reasoningEfforts.includes(settings.reasoningEffort),
+    );
+  const prepareOrgPlan = async (
     reference: import('../shared/contracts/org-plan-execution.js').OrgPlanReference,
     expectedRevision?: string,
     skillProfile?: string,
     ownUnpublishedLaunchId?: string,
   ) => {
-    return prepareOrgPlanSupervision(
+    let workspace: import('../shared/contracts/org-plan-execution.js').OrgPlanWorkspace | undefined;
+    let policies: { model: string; reasoningEffort: string }[] = [];
+    let useDefaults = false;
+    let prepared:
+      | {
+          account: PreparedAccount;
+          skills: EffectiveSkillSelection;
+          models: readonly { id: string; reasoningEfforts: readonly string[] }[];
+        }
+      | undefined;
+    const expected = expectedRevision?.split(':');
+    const expectedBase =
+      expected?.length === 3 && expected[0] === 'account-v1' ? expected[1] : expectedRevision;
+    const result = await prepareOrgPlanSupervision(
       reference,
       {
         resolveReference: (ref) => orgPlanContext.resolveReference(ref),
@@ -3014,7 +3165,11 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           }
           return occupant;
         },
-        workspace: (path, revision) => orgPlanContext.workspace(path, revision),
+        workspace: async (path, revision) => {
+          const value = await orgPlanContext.workspace(path, revision);
+          workspace = value?.workspace;
+          return value;
+        },
         read: (workspacePath, planName) =>
           workspacePlanCatalog.readExecution(workspacePath, planName),
         runtimeAvailable: async () =>
@@ -3026,19 +3181,101 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                 reason:
                   'Codex CLI was not found when Mobile started. Install Codex and restart Mobile.',
               },
-        policy: assessModelPolicyAdmission,
-        settings: (workspacePath, selectedProfile) =>
-          prepareOrgPlanSettings(
-            workspacePath,
-            {
-              defaults: sessionDefaults,
-              models: sessionModels,
-              profiles: options.profiles,
-              skillProfiles,
-              skillCatalog,
-            },
-            selectedProfile,
-          ),
+        policy: (plan) => {
+          policies = plan.steps
+            .filter((step) => step.state !== 'DONE' || step.reviewStatus !== 'REVIEWED')
+            .flatMap((step) => (step.modelPolicy ? [step.modelPolicy] : []));
+          if (plan.terminalReview) policies.push(plan.terminalReview);
+          useDefaults = plan.modelPolicyVersion !== 1;
+          return assessModelPolicyAdmission(plan);
+        },
+        settings: async (workspacePath, selectedProfile) => {
+          try {
+            const read = await sessionDefaults.read();
+            const saved = read === null ? null : sessionDefaultsSchema.parse(read);
+            const defaults = resolveNewSessionDefaults(saved, 'codex', []);
+            if (!workspace) throw new Error('ACCOUNT_UNAVAILABLE');
+            const prior = ownUnpublishedLaunchId
+              ? orgPlanLaunches.find(ownUnpublishedLaunchId)?.preparedAccount
+              : undefined;
+            const catalog = await accountRuntime.prepareCatalog(
+              {
+                workspaceId: workspace.id,
+                workspacePath,
+                profile: 'default',
+                sandbox: defaults.sandbox,
+                approvalPolicy: defaults.approvalPolicy,
+              },
+              prior,
+            );
+            const readers = catalog ? catalogReaders(catalog) : undefined;
+            const models = readers ? await readers.models.roleModels() : undefined;
+            if (models) {
+              const defaults = useDefaults ? Object.values(roleDefaults.read()) : [];
+              if (
+                [...policies, ...defaults].some(
+                  (policy) =>
+                    !resolvePolicyModel(policy.model, models)?.reasoningEfforts.includes(
+                      policy.reasoningEffort,
+                    ),
+                )
+              )
+                return {
+                  kind: 'unavailable' as const,
+                  code: 'MODEL_POLICY_UNAVAILABLE' as const,
+                  reason:
+                    'A supervisor role model or reasoning effort is unavailable in the verified account catalog.',
+                };
+            }
+            const settings = await prepareOrgPlanSettings(
+              workspacePath,
+              {
+                defaults: { read: async () => saved },
+                models: models
+                  ? { list: async () => models.map((model) => model.id) }
+                  : sessionModels,
+                profiles: options.profiles,
+                skillProfiles,
+                skillCatalog: readers?.skillCatalog ?? skillCatalog,
+              },
+              selectedProfile,
+            );
+            await catalog?.assertCurrent();
+            if (settings.kind === 'available' && catalog && models) {
+              if (!preparedModelAllowed(settings.settings, models))
+                return {
+                  kind: 'unavailable' as const,
+                  code: 'MODEL_UNAVAILABLE' as const,
+                  reason:
+                    'The saved model or reasoning effort is unavailable for the selected account.',
+                };
+              await catalog.assertCurrent();
+              prepared = {
+                account: catalog.scope,
+                skills: settings.effectiveSkillSelection,
+                models,
+              };
+            }
+            return settings;
+          } catch (error) {
+            const code = error instanceof Error ? error.message : '';
+            return {
+              kind: 'unavailable' as const,
+              code:
+                code === 'ISOLATION_UNPROVEN'
+                  ? ('ISOLATION_UNPROVEN' as const)
+                  : code === 'MANAGED_CATALOG_UNSUPPORTED'
+                    ? ('MANAGED_CATALOG_UNSUPPORTED' as const)
+                    : ('ACCOUNT_UNAVAILABLE' as const),
+              reason:
+                code === 'ISOLATION_UNPROVEN'
+                  ? 'Managed preparation requires saved workspace-write permissions and approval never, with native isolation admission.'
+                  : code === 'MANAGED_CATALOG_UNSUPPORTED'
+                    ? 'The private host does not support read-only account-scoped catalog preparation.'
+                    : 'The selected account or its catalog could not be verified. Refresh and retry.',
+            };
+          }
+        },
         owner: async (canonicalPath, workspacePath) => {
           const pending =
             orgPlanLaunches.owner(canonicalPath) ?? orgPlanLaunches.workspaceOwner(workspacePath);
@@ -3078,9 +3315,25 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           return owner ? { sessionId: owner.id } : null;
         },
       },
-      expectedRevision,
+      expectedBase,
       skillProfile,
     );
+    if (result.kind !== 'eligible') return result;
+    const revision = prepared
+      ? `account-v1:${result.revision}:${createHash('sha256')
+          .update(JSON.stringify([prepared, result.settings]))
+          .digest('hex')}`
+      : result.revision;
+    if (expectedRevision && expectedRevision !== revision)
+      return {
+        kind: 'blocked' as const,
+        code: 'CONTEXT_CHANGED' as const,
+        reason:
+          'The plan, saved settings or verified account catalog changed. Refresh and confirm again.',
+      };
+    const context = { ...result, revision };
+    if (prepared) preparedAccounts.set(context, prepared);
+    return context;
   };
   // Both transports and future internal consumers retain the same scoped admission boundary.
   const startPlanSupervision = (
@@ -3106,16 +3359,47 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             record.context.workspace.id,
             record.context.workspace.path,
           );
-          return workspace.realPath === record.context.workspace.path;
+          if (workspace.realPath !== record.context.workspace.path) return false;
+          const existing = sessions.find(record.sessionId);
+          if (existing) await accountRuntime.revalidate(existing);
+          else if (record.preparedAccount)
+            await accountRuntime.prepareCatalog(record.preparedAccount, record.preparedAccount);
+          return true;
         } catch {
           return false;
         }
       },
-      captureSkills: (context) =>
-        resolveSupervisorSkillSelection(context.workspace.path, context.settings.skillProfile, {
-          skillProfiles,
-          skillCatalog,
-        }),
+      captureSkills: async (context) => {
+        const prepared = preparedAccounts.get(context);
+        if (!prepared) {
+          if (context.revision.startsWith('account-v1:')) throw new Error('ACCOUNT_UNAVAILABLE');
+          await accountRuntime.assertLegacy();
+          return resolveSupervisorSkillSelection(
+            context.workspace.path,
+            context.settings.skillProfile,
+            { skillProfiles, skillCatalog },
+          );
+        }
+        const catalog = await accountRuntime.prepareCatalog(prepared.account, prepared.account);
+        if (!catalog) throw new Error('MANAGED_CATALOG_UNSUPPORTED');
+        const readers = catalogReaders(catalog);
+        const models = await readers.models.roleModels();
+        if (
+          !preparedModelAllowed(context.settings, models) ||
+          JSON.stringify(models) !== JSON.stringify(prepared.models)
+        )
+          throw new Error('CREDENTIAL_STALE');
+        const skills = await resolveSupervisorSkillSelection(
+          context.workspace.path,
+          context.settings.skillProfile,
+          { skillProfiles, skillCatalog: readers.skillCatalog },
+        );
+        await catalog.assertCurrent();
+        if (JSON.stringify(skills) !== JSON.stringify(prepared.skills))
+          throw new Error('CREDENTIAL_STALE');
+        return skills;
+      },
+      preparedAccount: (context) => preparedAccounts.get(context)?.account,
       sessions: {
         create: async (id, context, selection, publication) => {
           orgPlanStarting.set(id, (orgPlanStarting.get(id) ?? 0) + 1);
@@ -3128,6 +3412,14 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               { ...context.settings, workspaceId: context.workspace.id },
               {
                 ...ordinarySessionLifecycle,
+                ...(publication.preparedAccount
+                  ? {
+                      accounts: {
+                        create: (input) =>
+                          accountRuntime.selectPrepared(input, publication.preparedAccount!),
+                      },
+                    }
+                  : {}),
                 workspaces: { resolve: (id) => workspaces.resolve(id, context.workspace.path) },
                 createId: () => id,
                 inheritedSkillSelection: selection,
@@ -3251,6 +3543,13 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       await hostTests.initialize();
     }
     const transportDiagnostics = new SqliteTransportDiagnostics(database);
+    const allowanceReader = new CodexAllowanceReader(
+      root,
+      launchAppServer,
+      undefined,
+      () => accountRuntime.assertLegacy(),
+      (session) => accountRuntime.allowanceScope(session),
+    );
     app = await buildApp({
       transportDiagnostic: (id, event) => transportDiagnostics.record(id, event),
       hostStatus: createHostStatusReader(
@@ -3360,7 +3659,11 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       pwaIcon: options.pwaIcon,
       recentThreads,
       sessionDefaults,
-      codexAutoReset: codexResetStore,
+      codexAutoReset: {
+        status: async (id) => codexResetStore.status(await resetPrincipal(id)),
+        setEnabled: async (enabled, id) =>
+          codexResetStore.setEnabled(enabled, await resetPrincipal(id)),
+      },
       codexAllowance:
         options.installedCodexVersion === null
           ? {
@@ -3370,9 +3673,15 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                 resetsAvailable: null,
               }),
             }
-          : new CodexAllowanceReader(root, launchAppServer, undefined, () =>
-              accountRuntime.assertLegacy(),
-            ),
+          : {
+              read: () => allowanceReader.read(),
+              readForSession: async (id) => {
+                const session = sessions.find(id);
+                if (!session || session.provider !== 'codex')
+                  throw new Error('CODEX_ALLOWANCE_UNAVAILABLE');
+                return allowanceReader.read(session);
+              },
+            },
       bootstrap: {
         sessionDefaults,
         workspaces,

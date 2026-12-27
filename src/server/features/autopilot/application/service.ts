@@ -1131,6 +1131,8 @@ export class AutopilotCoordinator {
     if (
       !prior.requestedEnabled &&
       prior.state === 'disabled' &&
+      prior.stopReason === 'manualDisabled' &&
+      prior.generation > 0 &&
       !cancelled &&
       !prior.supervision?.waitLease &&
       !prior.providerFailure &&
@@ -1343,6 +1345,17 @@ export class AutopilotCoordinator {
         };
         break;
       case 'disable':
+        // Observing an already idle disabled controller is not a new user Off.
+        // Keep its epoch stable so unrelated opted-in Chat billing checks can
+        // finish; explicit disable() still advances the durable generation.
+        if (
+          prior.state === 'disabled' &&
+          prior.stopReason === decision.reason &&
+          !prior.nextEvaluationAt &&
+          !prior.lastControlId &&
+          !prior.supervision?.waitLease
+        )
+          break;
         next = {
           ...prior,
           state: 'disabled',

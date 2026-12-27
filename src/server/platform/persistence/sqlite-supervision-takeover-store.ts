@@ -15,6 +15,10 @@ import type { AutopilotSession } from '../../features/autopilot/domain/autopilot
 import type { AutopilotAuditEvent } from '../../features/autopilot/application/ports.js';
 import type { SqliteAutopilotStore } from './sqlite-autopilot-store.js';
 import { parsePersistedSupervisedLifecycle } from '../../features/autopilot/domain/supervised-lifecycle.js';
+import {
+  parseSessionAccount,
+  type SessionAccount,
+} from '../../features/sessions/model/account-binding.js';
 
 /** A durable plan-scoped reservation also fences a superseded supervisor after relay restart. */
 export class SqliteSupervisionTakeoverStore implements SupervisionTakeoverStore {
@@ -273,19 +277,22 @@ export class SqliteSupervisionTakeoverStore implements SupervisionTakeoverStore 
     claim: TakeoverClaim,
     state: AutopilotSession,
     events: readonly AutopilotAuditEvent[],
-    root: Readonly<{ threadId: string; turnId: string }>,
+    root: Readonly<{ threadId: string; turnId: string; account?: SessionAccount }>,
   ): boolean {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const current = this.owner(claim.planIdentity);
       const base = this.autopilot.find(state.sessionId);
       const session = this.db
-        .prepare('SELECT thread_id,active_turn_id FROM relay_sessions WHERE id=?')
-        .get(state.sessionId) as { thread_id: string; active_turn_id: string } | undefined;
+        .prepare('SELECT thread_id,active_turn_id,account_json FROM relay_sessions WHERE id=?')
+        .get(state.sessionId) as
+        { thread_id: string; active_turn_id: string; account_json: string } | undefined;
       if (
         !session ||
         session.thread_id !== root.threadId ||
         session.active_turn_id !== root.turnId ||
+        JSON.stringify(parseSessionAccount(JSON.parse(session.account_json))) !==
+          JSON.stringify(parseSessionAccount(root.account ?? { mode: 'legacy' })) ||
         !current ||
         current.sessionId !== claim.sessionId ||
         current.epoch !== claim.epoch ||

@@ -136,6 +136,7 @@ function launchFence(context: LaunchPolicyContext | null): string {
   const index = context?.plan ? currentExecutableL1Index(context.plan) : -1;
   const step = context?.plan?.steps[index];
   return JSON.stringify([
+    context?.accountKey,
     context?.sessionId,
     context?.provider,
     context?.rootThreadId,

@@ -12,6 +12,7 @@ import type { OrgPlanLaunchRecord } from '../../features/plans/application/org-p
 import { newSessionFallback } from '../../../shared/contracts/session-defaults.js';
 import { SqliteSessionRepository } from './sqlite-session-repository.js';
 import { RelaySession } from '../../features/sessions/model/relay-session.js';
+import type { AccountBinding } from '../../features/sessions/model/account-binding.js';
 
 function record(): OrgPlanLaunchRecord {
   return {
@@ -36,6 +37,59 @@ function record(): OrgPlanLaunchRecord {
     },
   };
 }
+
+it('stamps publication account epochs and rejects stale activation, publisher saves and principal changes', () => {
+  using db = new DatabaseSync(':memory:');
+  migrate(db);
+  const store = new SqliteOrgPlanLaunchStore(db);
+  const sessions = new SqliteSessionRepository(db);
+  const initial = { ...record(), phase: 'creating' as const };
+  const binding: AccountBinding = {
+    bindingRef: 'binding',
+    accountRef: 'a',
+    principalRef: 'p',
+    workspaceRef: 'project',
+    sessionRef: initial.sessionId,
+    sessionEpoch: 1,
+    credentialGeneration: 1,
+    scopeRevision: 1,
+  };
+  store.reserve(initial);
+  const session = RelaySession.create({
+    id: initial.sessionId,
+    provider: 'codex',
+    workspaceId: 'project',
+    workspacePath: '/project',
+    profile: 'default',
+    effectiveSkillSelection: { skills: [] },
+    account: { mode: 'managed', binding },
+    now: 't',
+  }).snapshot;
+  store.publishSession(initial, session, sessions);
+  const published = store.find(initial.launchId)!;
+  expect(published.account).toEqual(session.account);
+  const attempt = store.claimInitialActivation(session.id, sessions)!;
+  expect(store.initialActivationCurrent(attempt, sessions)).toBe(true);
+  const account = {
+    mode: 'managed' as const,
+    binding: { ...binding, bindingRef: 'renewed', sessionEpoch: 2, credentialGeneration: 2 },
+  };
+  sessions.renewAccount(session.id, session.account!, account);
+  const fresh = sessions.find(session.id)!;
+  expect(store.bindAccount(fresh, sessions)).toBe(true);
+  expect(store.accountCurrent(session)).toBe(false);
+  expect(store.initialActivationCurrent(attempt, sessions)).toBe(false);
+  expect(store.save({ ...published, phase: 'submitting' }, 'session')).toBe(false);
+  expect(store.bindAccount(session, sessions)).toBe(false);
+  const forged = {
+    ...fresh,
+    account: { mode: 'managed' as const, binding: { ...account.binding, principalRef: 'other' } },
+  };
+  expect(store.bindAccount(forged, { find: () => forged })).toBe(false);
+  expect(store.save({ ...store.find(initial.launchId)!, phase: 'submitting' }, 'session')).toBe(
+    true,
+  );
+});
 
 it('releases session reservations without erasing history or allowing stale saves to reclaim them', () => {
   const db = new DatabaseSync(':memory:');

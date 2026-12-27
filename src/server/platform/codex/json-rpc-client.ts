@@ -82,7 +82,8 @@ export class JsonRpcClient {
   ) {
     createInterface({ input, crlfDelay: Infinity }).on('line', (line) => this.receive(line));
   }
-  request(method: string, params: unknown): Promise<unknown> {
+  request(method: string, params: unknown, current?: () => boolean): Promise<unknown> {
+    if (current && !current()) return Promise.reject(new Error('CODEX_RESET_SESSION_CHANGED'));
     if (this.failure) return Promise.reject(this.failure);
     const id = ++this.sequence;
     this.output.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);

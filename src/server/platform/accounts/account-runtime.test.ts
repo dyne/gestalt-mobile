@@ -19,6 +19,8 @@ import {
   type AccountBinding,
 } from '../../features/sessions/model/account-binding.js';
 import { CodexAllowanceReader } from '../codex/codex-allowance.js';
+import { CodexAutoReset } from '../../features/catalog/application/codex-auto-reset.js';
+import { CodexJsonRpcError } from '../codex/json-rpc-client.js';
 import { CodexSessionRuntime, type AppServer } from '../codex/session-runtime.js';
 import fastify from 'fastify';
 import { registerRestoreSession } from '../../features/sessions/restore-session/endpoint.js';
@@ -862,6 +864,340 @@ it('denies a cached legacy allowance after managed enablement', async () => {
     await expect(reader.read()).rejects.toThrow('DOWNGRADE_DENIED');
     expect(f.legacy).toHaveBeenCalledTimes(1);
   } finally {
+    await f.close();
+  }
+});
+
+it.each(['root', 'executor', 'reviewer', 'sub-agent', 'child-resume', 'steer', 'goal'] as const)(
+  'fences %s at the actual managed dispatch after delayed admission',
+  async (kind) => {
+    const f = await fixture();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let active = true;
+    const args: ConstructorParameters<typeof CodexSessionRuntime> = [
+      (input) => f.runtime.launch(input),
+    ];
+    args[14] = async () => ({
+      model: 'gpt-6.1-sol',
+      reasoningEffort: 'medium',
+      assertCurrent: () => {
+        if (!active) throw new Error('EXECUTOR_AUTHORITY_CHANGED');
+      },
+    });
+    args[19] = f.runtime;
+    const runtime = new CodexSessionRuntime(...args);
+    let pending: Promise<unknown> | undefined;
+    try {
+      await runtime.restoreWithOutcome(f.session, 't');
+      f.process.rpc.request.mockClear();
+      f.process.rpc.request.mockImplementation(async (method) => {
+        if (kind === 'child-resume' && method === 'turn/start')
+          throw new CodexJsonRpcError(-32600, 'thread not found: child-resume');
+        if (method === 'thread/goal/get') return { goal: null };
+        if (method === 'turn/start') return { turn: { id: 'unexpected' } };
+        return {};
+      });
+      let checks = 0;
+      const threshold = kind === 'goal' || kind === 'child-resume' ? 3 : 2;
+      f.host.validateBinding = async ({ binding }) => {
+        if (++checks === threshold) {
+          entered.resolve();
+          await release.promise;
+        }
+        return binding;
+      };
+      pending =
+        kind === 'root'
+          ? runtime.startTurn(f.session, 'synthetic', undefined, 't', () => active)
+          : kind === 'steer'
+            ? runtime.queueTurnInput(f.session, 'turn', 'synthetic', undefined, () => active)
+            : kind === 'goal'
+              ? runtime.updatePlanGoal(
+                  f.session.id,
+                  'thread-a',
+                  'synthetic goal',
+                  'active',
+                  true,
+                  () => active,
+                )
+              : runtime.startExecutorTurn(f.session, kind, 'synthetic', 'id', () => active);
+      void pending.catch(() => undefined);
+      await bounded(entered.promise, 'dispatch admission not entered');
+      active = false;
+      release.resolve();
+      await expect(pending).rejects.toThrow();
+      const methods = f.process.rpc.request.mock.calls.map(([method]) => method);
+      expect(methods.filter((method) => method === 'turn/start')).toHaveLength(
+        kind === 'child-resume' ? 1 : 0,
+      );
+      expect(methods).not.toContain('thread/resume');
+      expect(methods).not.toContain('turn/steer');
+      expect(methods).not.toContain('thread/goal/set');
+      expect(f.legacy).not.toHaveBeenCalled();
+    } finally {
+      release.resolve();
+      await pending?.catch(() => undefined);
+      runtime.stopAll();
+      await f.close();
+    }
+  },
+);
+
+it('cannot deliver an old runtime reply into a recycled request ID after writer replacement', async () => {
+  const f = await fixture();
+  const listeners: Array<Parameters<AppServer['rpc']['onServerRequest']>[0]> = [];
+  const responses: Array<(result: unknown) => boolean> = [];
+  const origins: string[] = [];
+  f.host.launch = async () => {
+    const process = fakeProcess();
+    process.rpc.onServerRequest = (listener) => {
+      listeners.push(listener);
+      return () => {};
+    };
+    return process;
+  };
+  const args: ConstructorParameters<typeof CodexSessionRuntime> = [
+    (input) => f.runtime.launch(input),
+  ];
+  args[3] = async (_id, _request, origin, respond) => {
+    origins.push(origin.runtimeId!);
+    responses.push(respond);
+    return true;
+  };
+  args[19] = f.runtime;
+  const runtime = new CodexSessionRuntime(...args);
+  let old: Promise<unknown> | undefined, fresh: Promise<unknown> | undefined;
+  try {
+    await runtime.restoreWithOutcome(f.session, 't');
+    old = listeners[0]!({ id: 7, method: 'item/tool/call', params: {} });
+    void old.catch(() => undefined);
+    await vi.waitFor(() => expect(responses).toHaveLength(1));
+    runtime.stop(f.session.id);
+    await old.catch(() => undefined);
+    await runtime.restoreWithOutcome(f.session, 't');
+    fresh = listeners[1]!({ id: 7, method: 'item/tool/call', params: {} });
+    void fresh.catch(() => undefined);
+    await vi.waitFor(() => expect(responses).toHaveLength(2));
+    expect(origins[0]).not.toBe(origins[1]);
+    expect(responses[0]!({ source: 'old' })).toBe(false);
+    expect(responses[1]!({ source: 'new' })).toBe(true);
+    expect(await bounded(fresh, 'new response did not settle')).toEqual({ source: 'new' });
+  } finally {
+    runtime.stopAll();
+    await Promise.allSettled([old, fresh].filter((value) => value !== undefined));
+    await f.close();
+  }
+});
+
+it('reads managed counters through private authority, invalidates on renewal and never uses account RPC', async () => {
+  const f = await fixture();
+  const value = { weeklyRemainingPercent: 0, weeklyResetsAt: null, resetsAvailable: 1 };
+  const held = Promise.withResolvers<typeof value>();
+  const read = vi.fn(async () => held.promise);
+  f.host.usage = { read, resetCandidate: async () => null, consumeReset: async () => false };
+  const reader = new CodexAllowanceReader(
+    f.root,
+    (input) => f.runtime.launch(input),
+    1000,
+    () => f.runtime.assertLegacy(),
+    (session) => f.runtime.allowanceScope(session),
+  );
+  const pending = reader.read(f.session);
+  const rejected = expect(pending).rejects.toThrow('CREDENTIAL_STALE');
+  try {
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+    const renewed = f.renew();
+    held.resolve(value);
+    await rejected;
+    // The next explicit read uses the renewed binding, without an account switch.
+    expect(await reader.read(f.repository.find(f.session.id)!)).toEqual(value);
+    expect(read).toHaveBeenLastCalledWith({
+      binding: renewed,
+      workspaceId: 'w',
+      workspacePath: f.root,
+    });
+    await reader.read(f.repository.find(f.session.id)!);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(f.process.rpc.request).not.toHaveBeenCalled();
+    expect(f.legacy).not.toHaveBeenCalled();
+  } finally {
+    held.resolve(value);
+    await pending.catch(() => undefined);
+    await f.close();
+  }
+});
+
+it('fences managed reset handles after refresh and manual cancellation during verification', async () => {
+  const f = await fixture();
+  let allowed = true;
+  const consume = vi.fn(
+    async (
+      _input: Parameters<NonNullable<AccountHostConnection['usage']>['consumeReset']>[0],
+      current: () => boolean,
+    ) => current(),
+  );
+  f.host.usage = {
+    read: async () => ({ weeklyRemainingPercent: 0, weeklyResetsAt: null, resetsAvailable: 1 }),
+    resetCandidate: async () => ({ claimRef: 'synthetic-claim', weeklyResetsAt: 1_800_000_000 }),
+    consumeReset: consume,
+  };
+  try {
+    await f.runtime.revalidate(f.session);
+    const account = f.runtime.weeklyResetAccount(f.session, () => allowed)!;
+    expect(f.runtime.sharesResetScope(f.session, account)).toBe(true);
+    expect(f.runtime.sharesResetScope(f.session, { ...account, principal: 'other' })).toBe(false);
+    expect(f.runtime.sharesResetScope(f.session, { ...account, generation: 'stale' })).toBe(false);
+    expect(f.runtime.sharesResetScope({ ...f.session, id: 'unknown' }, account)).toBe(false);
+    expect(await account.readCandidate(1)).toEqual({
+      creditId: 'synthetic-claim',
+      weeklyResetsAt: 1_800_000_000,
+    });
+    f.host.validateBinding = async ({ binding }) => {
+      allowed = false;
+      return binding;
+    };
+    await expect(account.redeem('synthetic-claim', 'request')).rejects.toThrow(
+      'CODEX_RESET_SESSION_CHANGED',
+    );
+    expect(consume).not.toHaveBeenCalled();
+    allowed = true;
+    const renewed = f.renew();
+    f.host.validateBinding = async () => renewed;
+    await expect(account.redeem('synthetic-claim', 'request')).rejects.toThrow('CREDENTIAL_STALE');
+    expect(consume).not.toHaveBeenCalled();
+    expect(f.process.rpc.request).not.toHaveBeenCalled();
+  } finally {
+    await f.close();
+  }
+});
+
+it.each(['before', 'after'] as const)(
+  'fences a timed-out native debit %s dispatch and records actual late success once',
+  async (mode) => {
+    const f = await fixture();
+    const held = Promise.withResolvers<void>();
+    let spent = 0;
+    const recorded = vi.fn();
+    const consume = vi.fn<NonNullable<AccountHostConnection['usage']>['consumeReset']>(
+      async (_input, current) => {
+        if (mode === 'before') await held.promise;
+        if (!current()) return false;
+        spent++;
+        if (mode === 'after') await held.promise;
+        return true;
+      },
+    );
+    f.host.usage = {
+      read: async () => ({ weeklyRemainingPercent: 0, weeklyResetsAt: null, resetsAvailable: 1 }),
+      resetCandidate: async () => ({
+        claimRef: 'synthetic-claim',
+        weeklyResetsAt: Math.floor(Date.now() / 1000) + 3600,
+      }),
+      consumeReset: consume,
+    };
+    let pending: Promise<boolean> | undefined;
+    try {
+      await f.runtime.revalidate(f.session);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const service = new CodexAutoReset(
+        { enabled: () => true, claim: () => true, recordReset: recorded },
+        () => 'request',
+      );
+      pending = service.blocked(f.runtime.weeklyResetAccount(f.session, () => true)!);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(consume).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await pending).toBe(false);
+      expect(spent).toBe(mode === 'after' ? 1 : 0);
+      held.resolve();
+      await consume.mock.results[0].value;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(spent).toBe(mode === 'after' ? 1 : 0);
+      expect(recorded).toHaveBeenCalledTimes(mode === 'after' ? 1 : 0);
+      expect(await pending).toBe(false);
+    } finally {
+      held.resolve();
+      await pending;
+      vi.useRealTimers();
+      await f.close();
+    }
+  },
+);
+
+it('fences a legacy debit whose asynchronous admission finishes after timeout', async () => {
+  const f = await fixture(false);
+  const held = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  let pending: Promise<boolean> | undefined;
+  let debit: Promise<boolean> | undefined;
+  try {
+    const process = await f.runtime.launch({ session: f.session, profile: 'default', cwd: f.root });
+    f.runtime.assertLegacy = async () => {
+      entered.resolve();
+      await held.promise;
+    };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const record = vi.fn();
+    const service = new CodexAutoReset(
+      { enabled: () => true, claim: () => true, recordReset: record },
+      () => 'request',
+    );
+    pending = service.blocked({
+      readCandidate: async () => ({
+        creditId: 'synthetic-credit',
+        weeklyResetsAt: Math.floor(Date.now() / 1000) + 3600,
+      }),
+      redeem: (_credit, _id, current) => {
+        debit = process.rpc
+          .request('account/rateLimitResetCredit/consume', {}, current)
+          .then(() => true);
+        return debit;
+      },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await entered.promise;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await pending).toBe(false);
+    held.resolve();
+    await expect(debit).rejects.toThrow('CODEX_RESET_SESSION_CHANGED');
+    expect(f.process.rpc.request).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+  } finally {
+    held.resolve();
+    await pending;
+    await debit?.catch(() => undefined);
+    vi.useRealTimers();
+    await f.close();
+  }
+});
+
+it('discards queued old-generation usage notifications before they reach recovery', async () => {
+  const f = await fixture();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let notify: ((notification: { method: string; params: unknown }) => void) | undefined;
+  const listener = vi.fn();
+  try {
+    f.process.rpc.onNotification = (callback) => {
+      notify = callback;
+      return () => {};
+    };
+    const process = await f.runtime.launch({ session: f.session, profile: 'default', cwd: f.root });
+    process.rpc.onNotification(listener);
+    f.host.validateBinding = async () => {
+      entered.resolve();
+      await release.promise;
+      return renewed;
+    };
+    notify!({ method: 'account/rateLimits/updated', params: { synthetic: true } });
+    await bounded(entered.promise, 'notification verification not entered');
+    const renewed = f.renew();
+    release.resolve();
+    await vi.waitFor(() => expect(f.process.close).toHaveBeenCalled());
+    expect(listener).not.toHaveBeenCalled();
+  } finally {
+    release.resolve();
     await f.close();
   }
 });

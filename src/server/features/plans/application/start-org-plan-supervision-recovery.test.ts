@@ -283,6 +283,56 @@ async function fixture() {
   return { open, request, context, calls, faults, controls, planPath, source };
 }
 
+it.each(['started', 'partial'] as const)(
+  'projects public %s and replay sessions at the shared application boundary',
+  async (kind) => {
+    const f = await fixture();
+    const run = f.open();
+    const find = run.deps.sessions.find;
+    run.deps.sessions.find = (id) => {
+      const session = find(id);
+      return session
+        ? {
+            ...session,
+            account: {
+              mode: 'managed' as const,
+              binding: {
+                bindingRef: 'private-binding',
+                accountRef: 'private-account',
+                principalRef: 'private-principal',
+                workspaceRef: session.workspaceId,
+                sessionRef: id,
+                sessionEpoch: 1,
+                credentialGeneration: 1,
+                scopeRevision: 1,
+              },
+            },
+          }
+        : null;
+    };
+    if (kind === 'partial') f.faults.activation = true;
+    const result = await startOrgPlanSupervision(f.request, run.deps);
+    expect(result.kind).toBe(kind);
+    if (result.kind !== 'started' && result.kind !== 'partial') throw new Error('EXPECTED_SESSION');
+    const internal = run.deps.sessions.find(result.session.id)!;
+    const { account: _private, ...expected } = internal;
+    expect(result.session).toEqual(expected);
+    expect(_private).toBeDefined();
+    // Retain partial activation on replay so both delivery paths project the same receipt.
+    if (kind === 'partial')
+      run.deps.sessions.recover = async () => {
+        throw new Error('still unavailable');
+      };
+    const replay = await startOrgPlanSupervision(f.request, run.deps);
+    expect(replay.kind).toBe(kind);
+    if (replay.kind !== 'started' && replay.kind !== 'partial') throw new Error('EXPECTED_SESSION');
+    expect(replay.session).not.toHaveProperty('account');
+    expect(JSON.stringify([result, replay])).not.toMatch(
+      /private-binding|private-account|private-principal/,
+    );
+  },
+);
+
 it.each([
   { confirmed: undefined, replaceAllowed: true },
   { confirmed: 'stale-session', replaceAllowed: true },

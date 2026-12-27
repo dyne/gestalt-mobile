@@ -129,6 +129,9 @@ export type OrgPlanPreparation =
         | 'MODEL_UNAVAILABLE'
         | 'SKILL_PROFILE_UNAVAILABLE'
         | 'GESTALT_CAPABILITIES_UNAVAILABLE'
+        | 'MANAGED_CATALOG_UNSUPPORTED'
+        | 'ISOLATION_UNPROVEN'
+        | 'ACCOUNT_UNAVAILABLE'
         | 'ACTIVE_SUPERVISION'
         | 'WORKSPACE_BUSY';
       reason: string;

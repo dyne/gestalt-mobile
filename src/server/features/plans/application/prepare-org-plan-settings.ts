@@ -34,8 +34,12 @@ export type OrgPlanSettingsRead =
       code:
         | 'SESSION_DEFAULTS_UNAVAILABLE'
         | 'MODEL_UNAVAILABLE'
+        | 'MODEL_POLICY_UNAVAILABLE'
         | 'SKILL_PROFILE_UNAVAILABLE'
-        | 'GESTALT_CAPABILITIES_UNAVAILABLE';
+        | 'GESTALT_CAPABILITIES_UNAVAILABLE'
+        | 'MANAGED_CATALOG_UNSUPPORTED'
+        | 'ISOLATION_UNPROVEN'
+        | 'ACCOUNT_UNAVAILABLE';
       reason: string;
     };
 

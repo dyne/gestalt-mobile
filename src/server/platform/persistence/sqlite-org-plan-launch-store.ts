@@ -14,6 +14,10 @@ import type {
   OrgPlanInitialActivation,
 } from '../../features/plans/application/org-plan-launch-store.js';
 import type { RelaySessionSnapshot } from '../../features/sessions/model/relay-session.js';
+import {
+  parseSessionAccount,
+  sessionAccountKey,
+} from '../../features/sessions/model/account-binding.js';
 
 export class SqliteOrgPlanLaunchStore implements OrgPlanLaunchStore {
   readonly #operations = new Map<string, Promise<void>>();
@@ -82,7 +86,7 @@ export class SqliteOrgPlanLaunchStore implements OrgPlanLaunchStore {
     return (
       this.db
         .prepare(
-          "UPDATE org_plan_launches SET phase=?,record_json=? WHERE launch_id=? AND session_id=? AND phase=? AND coalesce(json_extract(record_json,'$.publicationRevision'),0)=?",
+          "UPDATE org_plan_launches SET phase=?,record_json=? WHERE launch_id=? AND session_id=? AND phase=? AND coalesce(json_extract(record_json,'$.publicationRevision'),0)=? AND coalesce(json_extract(record_json,'$.account'),'')=?",
         )
         .run(
           record.phase,
@@ -91,7 +95,58 @@ export class SqliteOrgPlanLaunchStore implements OrgPlanLaunchStore {
           record.sessionId,
           expected,
           record.publicationRevision ?? 0,
+          record.account ? JSON.stringify(record.account) : '',
         ).changes === 1
+    );
+  }
+  /** Only protected, freshly validated session rows may initialize/renew this
+   * stamp. Old publishers cannot overwrite it through an unrelated phase save. */
+  bindAccount(
+    session: RelaySessionSnapshot,
+    sessions: Pick<OrgPlanPublicationSessions, 'find'>,
+  ): boolean {
+    return this.activationTransaction(() => {
+      const record = this.forSession(session.id);
+      if (!record) return true;
+      const stored = sessions.find(session.id);
+      if (
+        !stored ||
+        sessionAccountKey(stored) !== sessionAccountKey(session) ||
+        record.context.workspace.path !== session.workspacePath ||
+        record.context.workspace.id !== session.workspaceId
+      )
+        return false;
+      const account = parseSessionAccount(session.account ?? { mode: 'legacy' });
+      if (record.account) {
+        const previous = parseSessionAccount(record.account);
+        if (previous.mode !== account.mode) return false;
+        if (previous.mode === 'managed' && account.mode === 'managed') {
+          const a = previous.binding,
+            b = account.binding;
+          if (
+            a.accountRef !== b.accountRef ||
+            a.principalRef !== b.principalRef ||
+            a.workspaceRef !== b.workspaceRef ||
+            a.sessionRef !== b.sessionRef ||
+            b.sessionEpoch < a.sessionEpoch ||
+            b.credentialGeneration < a.credentialGeneration ||
+            b.scopeRevision < a.scopeRevision
+          )
+            return false;
+        }
+      }
+      this.db
+        .prepare('UPDATE org_plan_launches SET record_json=? WHERE launch_id=? AND session_id=?')
+        .run(JSON.stringify({ ...record, account }), record.launchId, session.id);
+      return true;
+    });
+  }
+  accountCurrent(session: RelaySessionSnapshot): boolean {
+    const record = this.forSession(session.id);
+    if (!record) return true;
+    return (
+      JSON.stringify(record.account ?? { mode: 'legacy' }) ===
+      JSON.stringify(parseSessionAccount(session.account ?? { mode: 'legacy' }))
     );
   }
   releaseOwner(record: OrgPlanLaunchRecord): void {
@@ -135,6 +190,9 @@ export class SqliteOrgPlanLaunchStore implements OrgPlanLaunchStore {
       }
       if (
         current.phase !== 'creating' ||
+        (current.account &&
+          JSON.stringify(current.account) !==
+            JSON.stringify(parseSessionAccount(candidate.account ?? { mode: 'legacy' }))) ||
         (current.publicationRevision ?? 0) !== (record.publicationRevision ?? 0) ||
         this.owner(record.canonicalPath)?.launchId !== record.launchId
       )
@@ -150,12 +208,22 @@ export class SqliteOrgPlanLaunchStore implements OrgPlanLaunchStore {
         !this.save({ ...current, phase: 'session', notPersisted: false }, 'creating')
       )
         throw new Error('ORG_PLAN_PUBLICATION_FENCED');
+      if (!this.bindPublishedAccount(candidate)) throw new Error('ORG_PLAN_PUBLICATION_FENCED');
       this.db.exec('COMMIT');
       return { created: true, session: candidate };
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+  private bindPublishedAccount(session: RelaySessionSnapshot): boolean {
+    const record = this.forSession(session.id);
+    if (!record) return false;
+    const account = parseSessionAccount(session.account ?? { mode: 'legacy' });
+    this.db
+      .prepare('UPDATE org_plan_launches SET record_json=? WHERE session_id=?')
+      .run(JSON.stringify({ ...record, account }), session.id);
+    return true;
   }
   /** Only a tracked pre-request attempt can be superseded; null thread alone proves nothing. */
   claimInitialActivation(
@@ -170,7 +238,7 @@ export class SqliteOrgPlanLaunchStore implements OrgPlanLaunchStore {
       this.db
         .prepare('UPDATE org_plan_initial_activations SET revision=?,phase=? WHERE session_id=?')
         .run(revision, 'preparing', sessionId);
-      return { sessionId, revision };
+      return { sessionId, revision, accountKey: sessionAccountKey(sessions.find(sessionId)!) };
     });
   }
   initialActivationCurrent(
@@ -178,8 +246,14 @@ export class SqliteOrgPlanLaunchStore implements OrgPlanLaunchStore {
     sessions: Pick<OrgPlanPublicationSessions, 'find'>,
   ): boolean {
     const current = this.activation(attempt.sessionId);
+    const session = sessions.find(attempt.sessionId);
     return Boolean(
       current &&
+      session &&
+      this.accountCurrent(session) &&
+      (attempt.accountKey
+        ? attempt.accountKey === sessionAccountKey(session)
+        : session.account?.mode !== 'managed') &&
       current.revision === attempt.revision &&
       ['preparing', 'requested'].includes(current.phase) &&
       this.initialSession(attempt.sessionId, sessions),
@@ -206,6 +280,7 @@ export class SqliteOrgPlanLaunchStore implements OrgPlanLaunchStore {
       if (
         session.id !== attempt.sessionId ||
         !session.threadId ||
+        (attempt.accountKey && sessionAccountKey(session) !== attempt.accountKey) ||
         this.activation(attempt.sessionId)?.phase !== 'requested' ||
         !this.initialActivationCurrent(attempt, sessions)
       )

@@ -18,6 +18,21 @@ export type AccountBinding = Readonly<{
 
 export type SessionAccount = { mode: 'legacy' } | { mode: 'managed'; binding: AccountBinding };
 
+/** Private read-only preparation association; no session grant or credential. */
+export type PreparedAccount = Readonly<{
+  accountRef: string;
+  principalRef: string;
+  sessionEpoch: number;
+  credentialGeneration: number;
+  scopeRevision: number;
+  hostIdentity: string;
+  workspaceId: string;
+  workspacePath: string;
+  profile: string;
+  sandbox: 'workspace-write';
+  approvalPolicy: 'never';
+}>;
+
 /** Includes grant epoch/generation and account; never use labels or the installation default. */
 export function sessionAccountKey(session: {
   id: string;
