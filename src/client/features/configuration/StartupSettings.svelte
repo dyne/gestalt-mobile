@@ -176,6 +176,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     grid-column: 1 / -1;
   }
 
+  @container (max-width: 21rem) {
+    .data-directory {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 0.5rem;
+    }
+
+    .data-directory button {
+      justify-self: start;
+    }
+  }
+
   textarea {
     min-block-size: 2lh;
     max-block-size: 7lh;
@@ -187,5 +198,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .startup-status,
   .retry {
     margin-block-start: 1rem;
+  }
+
+  @media (max-height: 30rem) {
+    textarea {
+      min-block-size: 0;
+      max-block-size: 25dvh;
+    }
   }
 </style>

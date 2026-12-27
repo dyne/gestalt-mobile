@@ -365,7 +365,7 @@ describe('AppHeader', () => {
     const menu = within(document.getElementById('header-menu')!);
     expect(menu.queryByRole('combobox', { name: 'Appearance', hidden: true })).toBeNull();
     await fireEvent.click(menu.getByRole('button', { name: 'Configuration', hidden: true }));
-    const settings = screen.getByRole('region', { name: 'Settings' });
+    const settings = screen.getByRole('tabpanel', { name: 'General' });
     const appearance = within(settings).getByRole('combobox', {
       name: 'Appearance',
     }) as HTMLSelectElement;

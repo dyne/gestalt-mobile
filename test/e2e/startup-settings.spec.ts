@@ -51,6 +51,7 @@ test('chooses independent Org Plan models and offers the selected model’s supp
   });
   await page.goto('/');
   const dialog = await openConfiguration(page);
+  await dialog.getByRole('tab', { name: 'Agents and models', exact: true }).click();
   await dialog.getByText('Org Plan agents', { exact: true }).click();
   const executor = dialog.getByRole('group', { name: 'L1 executor' });
   const reviewer = dialog.getByRole('group', { name: 'Terminal reviewer' });
@@ -70,6 +71,7 @@ test('chooses independent Org Plan models and offers the selected model’s supp
   await expect(reviewer.getByRole('button')).toBeDisabled();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await openConfiguration(page);
+  await dialog.getByRole('tab', { name: 'Agents and models', exact: true }).click();
   await dialog.getByText('Org Plan agents', { exact: true }).click();
   await expect(executor.getByRole('combobox', { name: 'Thinking depth', exact: true })).toHaveValue(
     'minimal',
@@ -87,6 +89,7 @@ test('opts into goal supervision and retains the selection when Configuration re
   await mockStartupSettings(page);
   await page.goto('/');
   const dialog = await openConfiguration(page);
+  await dialog.getByRole('tab', { name: 'Agents and models', exact: true }).click();
   const control = dialog.getByRole('checkbox', { name: /Use Codex goals/ });
   await expect(control).toBeEnabled();
   await expect(control).not.toBeChecked();
@@ -94,6 +97,7 @@ test('opts into goal supervision and retains the selection when Configuration re
   await expect(control).toBeChecked();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await openConfiguration(page);
+  await dialog.getByRole('tab', { name: 'Agents and models', exact: true }).click();
   await expect(control).toBeEnabled();
   await expect(control).toBeChecked();
 });
@@ -120,7 +124,7 @@ test('retains the startup draft after host polling and a failed save', async ({ 
   await page.goto('/');
   const dialog = await openConfiguration(page);
   const input = dialog.getByRole('textbox', { name: 'Startup default' });
-  const hostStatus = dialog.getByRole('region', { name: 'Host status' });
+  const hostStatus = dialog.getByRole('region', { name: 'Host status', includeHidden: true });
   const draft = '/srv/another workspace';
   await expect(hostStatus.locator('time')).toHaveAttribute('datetime', hostStatusSample.observedAt);
   await input.fill(draft);
@@ -263,6 +267,7 @@ test('saves from the menu, retains a running turn and uses the workspace default
     const beforeProxyChanges = await running();
     expect(beforeProxyChanges.activeTurnId).toBe('settings-browser-turn');
     const proxyDialog = await openConfiguration(page);
+    await proxyDialog.getByRole('tab', { name: 'Advanced', exact: true }).click();
     const proxySettings = proxyDialog.getByRole('region', { name: 'HTTP proxy' });
     await proxySettings
       .getByRole('textbox', { name: 'Proxy URL' })

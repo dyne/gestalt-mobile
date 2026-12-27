@@ -102,6 +102,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <label
         >Model
         <select
+          aria-describedby={selection ? `configuration-model-${key}` : undefined}
           value={selection?.model ?? ''}
           onchange={(e) => selectModel(key, e.currentTarget.value)}
         >
@@ -129,6 +130,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             >{/each}
         </select>
       </label>
+      {#if selection}
+        <p class="hint selected-model" id={`configuration-model-${key}`}>
+          Selected model: <code>{selection.model}</code>
+          {#if selection.model !== available?.id}({available?.id ?? 'unavailable'}){/if}
+        </p>
+      {/if}
       <button
         class="save"
         type="button"
@@ -175,6 +182,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
   p {
     margin: 0;
+  }
+
+  .selected-model {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
   }
   @container (min-width: 26rem) {
     fieldset {
