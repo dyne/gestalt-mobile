@@ -12,7 +12,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import { relayFeedback } from '../feedback/relay-messages.js';
   import type { ToastQueue } from '../feedback/toast-queue.js';
 
-  let { active, toastQueue }: { active: boolean; toastQueue?: ToastQueue } = $props();
+  let {
+    active,
+    visible = true,
+    toastQueue,
+  }: { active: boolean; visible?: boolean; toastQueue?: ToastQueue } = $props();
 
   let snapshot = $state.raw<HttpProxySnapshot | null>(null);
   let draft = $state('');
@@ -65,6 +69,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     }
     void refresh();
     return cancelRead;
+  });
+
+  $effect(() => {
+    if (!visible) draft = '';
   });
 
   async function update(url: string | null): Promise<void> {
@@ -142,7 +150,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <input
         id="configuration-proxy-url"
         type="url"
-        aria-describedby="proxy-help"
+        aria-describedby="proxy-help proxy-draft-help"
         autocomplete="off"
         spellcheck="false"
         autocapitalize="off"
@@ -151,6 +159,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         oninput={(event) => (draft = event.currentTarget.value)}
         disabled={!canEdit}
       />
+      <p class="hint" id="proxy-draft-help">
+        Unsaved proxy URLs are cleared when you leave Advanced.
+      </p>
       <div class="settings-actions">
         <button type="button" disabled={!canEdit || !snapshot.saved} onclick={() => update(null)}>
           {action === 'clear' ? 'Clearing…' : 'Clear saved proxy'}

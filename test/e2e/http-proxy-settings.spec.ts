@@ -25,7 +25,9 @@ async function setup(page: Page) {
 async function openConfiguration(page: Page) {
   await page.getByRole('button', { name: 'Open menu' }).click();
   await page.getByRole('button', { name: 'Configuration', exact: true }).click();
-  return page.getByRole('dialog', { name: 'Configuration' });
+  const dialog = page.getByRole('dialog', { name: 'Configuration' });
+  await dialog.getByRole('tab', { name: 'Advanced', exact: true }).click();
+  return dialog;
 }
 
 test('adds, replaces and clears a next-start proxy, with retryable failures and a blank draft on reopen', async ({
@@ -154,6 +156,7 @@ for (const { width, height, text } of [
     const pending = settings.getByText(address, { exact: true });
     await expect(pending).toBeInViewport({ ratio: 1 });
     await expect(settings.getByText('Credentials hidden')).toBeInViewport({ ratio: 1 });
+    await settings.getByRole('status').scrollIntoViewIfNeeded();
     await expect(settings.getByRole('status')).toBeInViewport({ ratio: 1 });
     await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
     expect(

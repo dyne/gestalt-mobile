@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import type { HostStatusSnapshot } from '../../../shared/contracts/host-status.js';
   import ToastViewport from '../feedback/ToastViewport.svelte';
   import { relayFeedback } from '../feedback/relay-messages.js';
@@ -63,6 +63,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let dialog: HTMLDialogElement;
   let polling: (() => void) | undefined;
   let opened = $state(false);
+  const tabs = [
+    { id: 'general', label: 'General' },
+    { id: 'codex', label: 'Codex accounts' },
+    { id: 'github', label: 'GitHub accounts' },
+    { id: 'git', label: 'Git and GPG' },
+    { id: 'agents', label: 'Agents and models' },
+    { id: 'advanced', label: 'Advanced' },
+  ] as const;
+  let selected = $state<(typeof tabs)[number]['id']>('general');
   let editingGit = $state(false);
   let editingOrgModels = $state(false);
   let snapshot = $state.raw<HostStatusSnapshot | null>(null);
@@ -72,6 +81,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   export function open(): void {
     if (dialog.open) return;
     dialog.showModal();
+    selectTab('general');
+    dialog.querySelector('.configuration-content')?.scrollTo?.({ top: 0 });
     opened = true;
     if (!savingGoal) void goalSetting();
     polling = startHostStatusPolling({
@@ -105,12 +116,64 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     if (dialog.open) return;
     stopReading();
     opened = false;
+    selected = 'general';
     editingOrgModels = false;
     editingGit = false;
     onclose();
   }
 
   onDestroy(stopReading);
+
+  onMount(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    let frame = 0;
+    function revealFocus(): void {
+      if (!dialog.open) return;
+      const focused = document.activeElement;
+      const target =
+        focused instanceof HTMLElement && dialog.contains(focused)
+          ? focused
+          : dialog.querySelector('[role="tab"][aria-selected="true"]');
+      target?.scrollIntoView?.({
+        block: 'nearest',
+        inline: 'nearest',
+      });
+    }
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(revealFocus);
+    });
+    observer.observe(dialog);
+    for (const element of dialog.querySelectorAll(
+      '[role="tablist"], [role="tab"], .configuration-sections',
+    )) {
+      observer.observe(element);
+    }
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  });
+
+  function selectTab(id: (typeof tabs)[number]['id'], focus = false): void {
+    if (selected !== id) dialog.querySelector('.configuration-content')?.scrollTo?.({ top: 0 });
+    selected = id;
+    const tab = dialog.querySelector<HTMLButtonElement>(`#configuration-tab-${id}`);
+    if (focus) tab?.focus({ preventScroll: true });
+    tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+
+  function moveTab(event: KeyboardEvent, index: number): void {
+    let next: number;
+    const direction = getComputedStyle(dialog).direction === 'rtl' ? -1 : 1;
+    if (event.key === 'ArrowRight') next = (index + direction + tabs.length) % tabs.length;
+    else if (event.key === 'ArrowLeft') next = (index - direction + tabs.length) % tabs.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = tabs.length - 1;
+    else return;
+    event.preventDefault();
+    selectTab(tabs[next]!.id, true);
+  }
 
   function containTab(event: KeyboardEvent): void {
     if (event.key !== 'Tab') return;
@@ -151,51 +214,128 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       }}>Close</button
     >
   </header>
-  {#if opened && toastQueue}
-    <div class="configuration-notifications">
-      <ToastViewport queue={toastQueue} inline />
+  <div class="configuration-body">
+    {#if opened && toastQueue}
+      <div class="configuration-notifications"><ToastViewport queue={toastQueue} inline /></div>
+    {/if}
+    <div class="configuration-tabs" role="tablist" aria-label="Configuration sections">
+      {#each tabs as tab, index (tab.id)}
+        <button
+          id={`configuration-tab-${tab.id}`}
+          type="button"
+          role="tab"
+          aria-selected={selected === tab.id}
+          tabindex={selected === tab.id ? 0 : -1}
+          aria-controls={`configuration-panel-${tab.id}`}
+          onkeydown={(event) => moveTab(event, index)}
+          onclick={() => selectTab(tab.id)}>{tab.label}</button
+        >
+      {/each}
     </div>
-  {/if}
-  <div class="configuration-content">
-    <div class="configuration-sections">
-      <section class="settings" aria-labelledby="configuration-settings-title">
-        <h3 id="configuration-settings-title">Settings</h3>
-        <label class="appearance-control">
-          <span>Appearance</span>
-          <select
-            value={theme}
-            onchange={(event) => onthemechange(event.currentTarget.value as ThemeId)}
-          >
-            {#each themes as option (option.id)}
-              <option value={option.id}>{option.label}</option>
-            {/each}
-          </select>
-        </label>
-        <label class="goal-control"
-          ><input
-            type="checkbox"
-            checked={goalEnabled === true}
-            disabled={savingGoal || goalEnabled === null}
-            onchange={(event) => {
-              const enabled = event.currentTarget.checked;
-              event.currentTarget.checked = goalEnabled === true;
-              void goalSetting(enabled);
-            }}
+    <div class="configuration-content">
+      <div class="configuration-sections settings">
+        <div
+          id="configuration-panel-general"
+          role="tabpanel"
+          tabindex="0"
+          hidden={selected !== 'general'}
+          aria-labelledby="configuration-tab-general"
+        >
+          <h3 id="configuration-general-title">General</h3>
+          <label class="appearance-control">
+            <span>Appearance</span>
+            <select
+              value={theme}
+              onchange={(event) => onthemechange(event.currentTarget.value as ThemeId)}
+            >
+              {#each themes as option (option.id)}
+                <option value={option.id}>{option.label}</option>
+              {/each}
+            </select>
+          </label>
+          <StartupSettings active={opened} {toastQueue} />
+        </div>
+        <div
+          id="configuration-panel-codex"
+          role="tabpanel"
+          tabindex="0"
+          hidden={selected !== 'codex'}
+          aria-labelledby="configuration-tab-codex"
+        >
+          <h3 id="configuration-codex-title">Codex accounts</h3>
+          <p class="hint">
+            Account management is not available in this relay. Existing Codex sign-in continues to
+            be managed on the host.
+          </p>
+        </div>
+        <div
+          id="configuration-panel-github"
+          role="tabpanel"
+          tabindex="0"
+          hidden={selected !== 'github'}
+          aria-labelledby="configuration-tab-github"
+        >
+          <h3 id="configuration-github-title">GitHub accounts</h3>
+          <p class="hint">
+            Account management is not available in this relay. Existing GitHub connections continue
+            to be managed on the host.
+          </p>
+        </div>
+        <div
+          id="configuration-panel-git"
+          role="tabpanel"
+          tabindex="0"
+          hidden={selected !== 'git'}
+          aria-labelledby="configuration-tab-git"
+        >
+          <h3 id="configuration-git-title">Git and GPG</h3>
+          <details bind:open={editingGit}>
+            <summary>Git commits</summary>
+            {#if opened && editingGit}<GitCommitSettings {toastQueue} />{/if}
+          </details>
+        </div>
+        <div
+          id="configuration-panel-agents"
+          role="tabpanel"
+          tabindex="0"
+          hidden={selected !== 'agents'}
+          aria-labelledby="configuration-tab-agents"
+        >
+          <h3 id="configuration-agents-title">Agents and models</h3>
+          <label class="goal-control"
+            ><input
+              type="checkbox"
+              checked={goalEnabled === true}
+              disabled={savingGoal || goalEnabled === null}
+              onchange={(event) => {
+                const enabled = event.currentTarget.checked;
+                event.currentTarget.checked = goalEnabled === true;
+                void goalSetting(enabled);
+              }}
+            />
+            <span>Use Codex goals for new Org Plan supervision <small>(experimental)</small></span>
+          </label>
+          <details bind:open={editingOrgModels}>
+            <summary>Org Plan agents</summary>
+            {#if opened && editingOrgModels}<OrgPlanModels {toastQueue} />{/if}
+          </details>
+        </div>
+        <div
+          id="configuration-panel-advanced"
+          role="tabpanel"
+          tabindex="0"
+          hidden={selected !== 'advanced'}
+          aria-labelledby="configuration-tab-advanced"
+        >
+          <h3 id="configuration-advanced-title">Advanced</h3>
+          <HttpProxySettings
+            active={opened}
+            visible={opened && selected === 'advanced'}
+            {toastQueue}
           />
-          <span>Use Codex goals for new Org Plan supervision <small>(experimental)</small></span>
-        </label>
-        <details bind:open={editingOrgModels}>
-          <summary>Org Plan agents</summary>
-          {#if opened && editingOrgModels}<OrgPlanModels {toastQueue} />{/if}
-        </details>
-        <details bind:open={editingGit}>
-          <summary>Git commits</summary>
-          {#if opened && editingGit}<GitCommitSettings {toastQueue} />{/if}
-        </details>
-        <StartupSettings active={opened} {toastQueue} />
-        <HttpProxySettings active={opened} {toastQueue} />
-      </section>
-      <HostStatus {snapshot} {stale} {failed} />
+          <HostStatus {snapshot} {stale} {failed} />
+        </div>
+      </div>
     </div>
   </div>
 </dialog>
@@ -224,11 +364,39 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
 
   .configuration-sections {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1.5rem;
     padding-block: var(--configuration-padding);
     overflow-wrap: anywhere;
+  }
+
+  .configuration-tabs {
+    display: flex;
+    flex: none;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    gap: 0.375rem;
+    padding: 0.75rem var(--configuration-padding);
+    border-block-end: 1px solid var(--theme-divider);
+    scroll-padding-inline: var(--configuration-padding);
+  }
+
+  .configuration-tabs button {
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    padding: 0.5rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .configuration-tabs button[aria-selected='true'] {
+    background: var(--theme-accent);
+    color: var(--theme-accent-contrast);
+    border-color: var(--theme-accent);
+  }
+
+  [role='tabpanel'] {
+    scroll-margin-block: 0.5rem;
   }
 
   .configuration-heading,
@@ -266,6 +434,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     flex: none;
     max-block-size: min(12rem, 28dvh);
     overflow-y: auto;
+  }
+
+  .configuration-body {
+    display: contents;
   }
 
   .configuration-content {
@@ -350,15 +522,43 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     .configuration-dialog {
       inline-size: min(64rem, calc(100% - 4rem));
     }
-
-    .configuration-sections {
-      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-      align-items: start;
-    }
   }
 
   :global(html:has(.configuration-dialog[open])) {
     overflow: hidden;
+  }
+
+  @media (max-height: 30rem) {
+    .configuration-body {
+      display: flex;
+      flex-direction: column;
+      min-block-size: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scroll-padding-block: 0.5rem;
+    }
+
+    .configuration-content {
+      flex: none;
+      overflow: visible;
+    }
+    .configuration-heading {
+      flex-wrap: nowrap;
+      gap: 0.25rem;
+      padding-block: 0.25rem;
+    }
+
+    .configuration-heading h2 {
+      font-size: 0.875rem;
+    }
+
+    .configuration-tabs {
+      padding-block: 0.375rem;
+    }
+
+    .configuration-tabs button {
+      padding-block: 0.25rem;
+    }
   }
 
   @media (max-width: 34rem) {
