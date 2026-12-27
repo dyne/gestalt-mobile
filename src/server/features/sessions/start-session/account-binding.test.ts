@@ -227,6 +227,8 @@ describe('durable account selection at session creation', () => {
               now: 't',
             }).snapshot,
           );
+        // Historical schemas predate the guards that reference account_json.
+        db.exec('DROP TRIGGER managed_provider_insert; DROP TRIGGER managed_provider_update');
         db.exec('ALTER TABLE relay_sessions DROP COLUMN account_json');
         db.exec('DROP TABLE session_account_bindings');
         migrate(db);
@@ -239,6 +241,28 @@ describe('durable account selection at session creation', () => {
             .all()
             .filter((column) => column.name === 'account_json'),
         ).toHaveLength(1);
+        expect(
+          db
+            .prepare(
+              "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('managed_provider_insert','managed_provider_update') ORDER BY name",
+            )
+            .all(),
+        ).toEqual([{ name: 'managed_provider_insert' }, { name: 'managed_provider_update' }]);
+        repository.save(
+          RelaySession.create({
+            ...request,
+            id: 'managed-after-upgrade',
+            workspacePath: '/workspace',
+            effectiveSkillSelection: { skills: [] },
+            now: 't',
+            account: { mode: 'managed', binding: binding('account-a', 'managed-after-upgrade') },
+          }).snapshot,
+        );
+        expect(() =>
+          db
+            .prepare("UPDATE relay_sessions SET provider='codex' WHERE id='managed-after-upgrade'")
+            .run(),
+        ).toThrow('MANAGED_SESSION_WRITE_DENIED');
       } finally {
         db.close();
       }
