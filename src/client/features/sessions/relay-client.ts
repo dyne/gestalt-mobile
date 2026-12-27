@@ -147,6 +147,8 @@ export type StartSessionSettings =
     skillProfile?: string;
     mandatorySkillsOnly?: true;
     replaceSessionId?: string;
+    selection?: { accountRef: string };
+    independent?: import('../../../shared/contracts/session-account-choice.js').IndependentSession;
   };
 
 export type RelayHistoryItem = Record<string, unknown> & {

@@ -16,6 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import HostStatus from './HostStatus.svelte';
   import HttpProxySettings from './HttpProxySettings.svelte';
   import StartupSettings from './StartupSettings.svelte';
+  import CodexAccounts from './CodexAccounts.svelte';
   import { startHostStatusPolling } from './host-status-polling.js';
   import './settings.css';
 
@@ -263,10 +264,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           aria-labelledby="configuration-tab-codex"
         >
           <h3 id="configuration-codex-title">Codex accounts</h3>
-          <p class="hint">
-            Account management is not available in this relay. Existing Codex sign-in continues to
-            be managed on the host.
-          </p>
+          <CodexAccounts active={opened && selected === 'codex'} {toastQueue} />
         </div>
         <div
           id="configuration-panel-github"

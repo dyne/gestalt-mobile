@@ -28,6 +28,9 @@ async function setup(page: Page) {
   await mockStartupSettings(page);
   await mockHostStatus(page);
   await new ChatRelayFixture(page).install([]);
+  await page.route('**/api/configuration/codex-accounts', (route) =>
+    route.fulfill({ json: { available: false, defaultAccountRef: null, accounts: [] } }),
+  );
   await page.goto('/');
 }
 

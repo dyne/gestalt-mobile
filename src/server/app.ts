@@ -82,6 +82,7 @@ export type AppDependencies = {
   sessionDefaults?: SessionDefaultsStore;
   hostStatus?: HostStatusReader;
   gitCommitSettings?: import('./features/configuration/git-commit/endpoint.js').GitCommitConfiguration;
+  codexAccounts?: import('./features/configuration/codex-accounts/use-case.js').CodexAccounts;
   orgPlanModels?: import('./features/configuration/org-plan-models/endpoint.js').OrgPlanModels;
   goalSettings?: import('./features/configuration/goal-supervision/endpoint.js').GoalSettings;
   startupSettings?: StartupSettings;
@@ -96,6 +97,7 @@ export type AppDependencies = {
   bootstrap?: BootstrapDependencies;
   recentThreads?: { list(): Promise<RecentThread[]> };
   sessionRoutes?: {
+    accountChoices?: import('./features/sessions/account-choice/use-case.js').SessionAccountChoices;
     accounts?: Parameters<
       typeof import('./features/sessions/start-session/use-case.js').startSession
     >[1]['accounts'];
@@ -368,6 +370,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     deps.goalSettings,
     deps.orgPlanModels,
     deps.gitCommitSettings,
+    deps.codexAccounts,
   );
   registerSessionRoutes(app, deps);
   if (deps.selfDebug) registerSelfDebug(app, deps.selfDebug);

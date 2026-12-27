@@ -65,7 +65,12 @@ import {
 } from './features/self-debug/create-session.js';
 import { startSession } from './features/sessions/start-session/use-case.js';
 import { publicSession } from './features/sessions/application/public-session.js';
-import { type AccountHostConnection } from './platform/accounts/account-host.js';
+import {
+  negotiateAccountHost,
+  type AccountHostConnection,
+} from './platform/accounts/account-host.js';
+import { createCodexAccounts } from './features/configuration/codex-accounts/use-case.js';
+import { createSessionAccountChoices } from './features/sessions/account-choice/use-case.js';
 import { AccountRuntime } from './platform/accounts/account-runtime.js';
 import { IdleReplacements } from './features/sessions/application/idle-replacement.js';
 import {
@@ -2786,8 +2791,34 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     }
   }
   const orgPlanStarting = new Map<string, number>();
+  const sessionAccountChoices = createSessionAccountChoices({
+    legacy: () => accountRuntime.assertLegacy(),
+    list: options.accountHost?.management
+      ? async () => {
+          await negotiateAccountHost(options.accountHost!);
+          return options.accountHost!.management!.list();
+        }
+      : undefined,
+    find: (id) => sessions.find(id),
+    failure: (id) => {
+      const state = autopilotStore.find(id);
+      return state?.providerFailure && state.providerFailureTurnId
+        ? { code: state.providerFailure.code, turnId: state.providerFailureTurnId }
+        : null;
+    },
+    host: options.accountHost?.independentSessions,
+  });
   const ordinarySessionLifecycle: Parameters<typeof startSession>[1] = {
-    accounts: { create: (input) => accountRuntime.select(input) },
+    accounts: {
+      create: (input) => accountRuntime.select(input),
+      createIndependent: async (input) => {
+        try {
+          return await sessionAccountChoices.create(input);
+        } catch {
+          throw new Error('INDEPENDENT_SESSION_DENIED');
+        }
+      },
+    },
     reserveAccount: (id, account) => sessions.reserveAccount(id, account),
     catalogsForSession,
     createId: randomUUID,
@@ -3551,6 +3582,22 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       (session) => accountRuntime.allowanceScope(session),
     );
     app = await buildApp({
+      codexAccounts: createCodexAccounts(
+        options.accountHost?.management,
+        (accountRef) =>
+          sessions
+            .list()
+            .filter(
+              (session) =>
+                session.account?.mode === 'managed' &&
+                session.desiredState === 'active' &&
+                session.account.binding.accountRef === accountRef,
+            ).length,
+        async () => {
+          if (!options.accountHost) throw new Error('MANAGED_UNSUPPORTED');
+          await negotiateAccountHost(options.accountHost);
+        },
+      ),
       transportDiagnostic: (id, event) => transportDiagnostics.record(id, event),
       hostStatus: createHostStatusReader(
         { data: effectiveDataDir, workspace: root },
@@ -3809,6 +3856,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           }
         : undefined,
       sessionRoutes: {
+        accountChoices: sessionAccountChoices,
         ...ordinarySessionLifecycle,
         replace: runtime ? replaceOrdinarySession : undefined,
         deliverHandoff: async (session, handoff) => {

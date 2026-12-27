@@ -18,6 +18,7 @@ import type { LlmProvider } from '../../../../shared/contracts/llm-provider.js';
 import { defaultProviderModel } from '../../../../shared/contracts/session-defaults.js';
 import { resolveSessionSkillSelection } from '../application/resolve-session-skills.js';
 import { parseSessionAccount, type SessionAccount } from '../model/account-binding.js';
+import type { IndependentSession } from '../../../../shared/contracts/session-account-choice.js';
 
 export async function startSession(
   input: {
@@ -27,6 +28,7 @@ export async function startSession(
     mandatorySkillsOnly?: true;
     replaceSessionId?: string;
     selection?: { accountRef: string };
+    independent?: IndependentSession;
   } & StartSessionSettings,
   deps: {
     createId(): string;
@@ -38,6 +40,15 @@ export async function startSession(
         workspacePath: string;
         provider: LlmProvider;
         selection?: { accountRef: string };
+      }): Promise<SessionAccount>;
+      /** Separate capability: older ordinary adapters must never silently ignore consent metadata. */
+      createIndependent?(input: {
+        sessionId: string;
+        workspaceId: string;
+        workspacePath: string;
+        provider: LlmProvider;
+        selection: { accountRef: string };
+        independent: IndependentSession;
       }): Promise<SessionAccount>;
     };
     now(): string;
@@ -67,6 +78,11 @@ export async function startSession(
     ): Promise<RelaySessionSnapshot>;
   },
 ): Promise<RelaySessionSnapshot & { pendingHandoffFile?: string }> {
+  if (
+    input.independent &&
+    (!input.selection || input.replaceSessionId || !deps.accounts?.createIndependent)
+  )
+    throw new Error('INDEPENDENT_SESSION_DENIED');
   const [workspace] = await Promise.all([
     deps.workspaces.resolve(input.workspaceId),
     ...(input.provider === 'codex' ? [deps.profiles.require(input.profile)] : []),
@@ -76,15 +92,24 @@ export async function startSession(
   if (input.selection && input.provider !== 'codex') throw new Error('ACCOUNT_UNAVAILABLE');
   if (input.selection && !deps.accounts) throw new Error('MANAGED_UNSUPPORTED');
   const account = parseSessionAccount(
-    deps.accounts
-      ? await deps.accounts.create({
+    input.independent
+      ? await deps.accounts!.createIndependent!({
           sessionId: id,
           workspaceId: workspace.id,
           workspacePath: workspace.realPath,
           provider: input.provider,
-          ...(input.selection === undefined ? {} : { selection: input.selection }),
+          selection: input.selection!,
+          independent: input.independent,
         })
-      : { mode: 'legacy' },
+      : deps.accounts
+        ? await deps.accounts.create({
+            sessionId: id,
+            workspaceId: workspace.id,
+            workspacePath: workspace.realPath,
+            provider: input.provider,
+            ...(input.selection === undefined ? {} : { selection: input.selection }),
+          })
+        : { mode: 'legacy' },
   );
   if (
     input.selection &&

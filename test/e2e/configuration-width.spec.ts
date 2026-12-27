@@ -25,6 +25,9 @@ async function setup(page: Page) {
   await mockHostStatus(page);
   await mockStartupSettings(page);
   await new ChatRelayFixture(page).install([]);
+  await page.route('**/api/configuration/codex-accounts', (route) =>
+    route.fulfill({ json: { available: false, defaultAccountRef: null, accounts: [] } }),
+  );
 }
 
 async function openConfiguration(page: Page) {
@@ -236,7 +239,9 @@ for (const { width, height } of [
           await page.screenshot({ path: info.outputPath('advanced-host-load.png') });
         } else {
           await expect(panel).toContainText('Account management is not available in this relay.');
-          const guidance = panel.locator('p');
+          const guidance = panel.getByText('Account management is not available in this relay.', {
+            exact: false,
+          });
           await guidance.scrollIntoViewIfNeeded();
           await expect(guidance).toBeInViewport({ ratio: 1 });
           await page.screenshot({ path: info.outputPath(`${name}-capability.png`) });

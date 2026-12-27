@@ -6,6 +6,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ComponentProps } from 'svelte';
 
 let controllerOptions: {
   publish(view: unknown): void;
@@ -166,6 +167,30 @@ import type { SessionForgetOperation } from '../shared/contracts/session-forget.
 import type { CleanTmpResult } from '../shared/contracts/tmp-cleanup.js';
 import type { SupervisedPlan } from './features/plans/contracts.js';
 
+/** Chat fixtures model verified legacy sign-in; account behavior has dedicated coverage. */
+function renderApp(props: ComponentProps<typeof RelayApp>) {
+  return render(RelayApp, {
+    ...props,
+    authorizedFetch: (input, init) =>
+      String(input) === '/api/session-accounts'
+        ? Promise.resolve(
+            new Response(
+              JSON.stringify({
+                available: false,
+                defaultAccountRef: null,
+                accounts: [],
+                pinned: null,
+                limited: false,
+                episodeRef: null,
+              }),
+            ),
+          )
+        : String(input).endsWith('/account-choice')
+          ? Promise.resolve(new Response(null, { status: 404 }))
+          : props.authorizedFetch(input, init),
+  });
+}
+
 const chatView = (id: string, text: string) => ({
   sessionId: id,
   cursor: 0,
@@ -202,7 +227,7 @@ async function renderChat(
     },
   );
   Element.prototype.scrollIntoView = vi.fn();
-  render(RelayApp, {
+  renderApp({
     authorizedFetch: async (input: RequestInfo | URL) =>
       new Response(
         JSON.stringify(
@@ -310,7 +335,7 @@ describe('RelayApp chat controller composition', () => {
         ),
       );
     });
-    const view = render(RelayApp, {
+    const view = renderApp({
       authorizedFetch: fetcher,
       passkeyAuthEnabled: false,
       theme: 'dyne-org',
@@ -492,7 +517,7 @@ describe('RelayApp chat controller composition', () => {
         ),
       );
     });
-    render(RelayApp, {
+    renderApp({
       authorizedFetch: fetcher,
       passkeyAuthEnabled: false,
       theme: 'dyne-org',
@@ -677,7 +702,7 @@ describe('RelayApp chat controller composition', () => {
         );
       },
     );
-    const view = render(RelayApp, {
+    const view = renderApp({
       authorizedFetch: fetcher,
       passkeyAuthEnabled: false,
       theme: 'minimal-dark',
@@ -877,7 +902,7 @@ describe('RelayApp chat controller composition', () => {
       },
     );
     Element.prototype.scrollIntoView = vi.fn();
-    render(RelayApp, {
+    renderApp({
       authorizedFetch: async (input: RequestInfo | URL) =>
         new Response(
           JSON.stringify(
@@ -1105,7 +1130,7 @@ describe('RelayApp chat controller composition', () => {
         ),
     );
 
-    render(RelayApp, {
+    renderApp({
       authorizedFetch,
       passkeyAuthEnabled: false,
       theme: 'minimal-dark',
@@ -1151,7 +1176,7 @@ describe('RelayApp chat controller composition', () => {
           ),
         ),
     );
-    render(RelayApp, {
+    renderApp({
       authorizedFetch,
       passkeyAuthEnabled: false,
       theme: 'minimal-dark',
@@ -1208,7 +1233,7 @@ describe('RelayApp chat controller composition', () => {
           ),
         ),
     );
-    render(RelayApp, {
+    renderApp({
       authorizedFetch,
       passkeyAuthEnabled: false,
       theme: 'minimal-dark',
@@ -1292,7 +1317,7 @@ describe('RelayApp chat controller composition', () => {
           ),
         ),
     );
-    render(RelayApp, {
+    renderApp({
       authorizedFetch: fetcher,
       passkeyAuthEnabled: false,
       theme: 'minimal-dark',
@@ -1359,7 +1384,7 @@ describe('RelayApp chat controller composition', () => {
           ),
         ),
     );
-    render(RelayApp, {
+    renderApp({
       authorizedFetch,
       passkeyAuthEnabled: false,
       theme: 'minimal-dark',

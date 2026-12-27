@@ -25,6 +25,7 @@ import { registerSelectModel } from './select-model/endpoint.js';
 import { registerListSessionModels } from './list-models/endpoint.js';
 import { registerSessionEvents } from './session-events/endpoint.js';
 import { registerStartSession } from './start-session/endpoint.js';
+import { registerSessionAccountChoices } from './account-choice/endpoint.js';
 import { registerStartTurn } from './start-turn/endpoint.js';
 import { registerStopSession } from './stop-session/endpoint.js';
 import { registerRefreshActivity } from './refresh-activity/endpoint.js';
@@ -57,6 +58,7 @@ export function registerSessionRoutes(
     });
   }
   if (sessions) {
+    if (sessions.accountChoices) registerSessionAccountChoices(app, sessions.accountChoices);
     if (sessions.impeccableAvailable) registerGetImpeccable(app, sessions.impeccableAvailable);
     const conflict = (request: import('fastify').FastifyRequest) => {
       if (!request.routeOptions.url?.startsWith('/api/sessions/:id')) return null;

@@ -27,6 +27,8 @@ import {
   planStatusFilePath,
 } from './platform/plans/filesystem-plan-status-source.js';
 import { newSessionFallback } from '../shared/contracts/session-defaults.js';
+import { SqliteSessionRepository } from './platform/persistence/sqlite-session-repository.js';
+import { RelaySession } from './features/sessions/model/relay-session.js';
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'relay-account-composition-'));
@@ -247,6 +249,212 @@ async function fixture() {
   };
 }
 const headers = { origin: 'http://localhost:3000' };
+
+it('reports active account impact separately from stopped history, other accounts and legacy sessions', async () => {
+  const f = await fixture();
+  f.host.management = {
+    list: async () => ({
+      accounts: ['a', 'b'].map((suffix) => ({
+        accountRef: `account-${suffix}`,
+        label: `Account ${suffix}`,
+        status: 'active',
+      })),
+      defaultAccountRef: 'account-a',
+    }),
+    status: async () => null,
+    add: async () => null,
+    authenticate: async () => null,
+    refresh: async () => null,
+    rename: async () => null,
+    setDefault: async () => null,
+    remove: async () => null,
+  };
+  const app = await f.compose(true, { startAppServers: false });
+  const db = new DatabaseSync(join(f.data, 'relay.sqlite'));
+  try {
+    const repository = new SqliteSessionRepository(db);
+    for (const [id, accountRef, desiredState] of [
+      ['a-active', 'account-a', 'active'],
+      ['a-stopped', 'account-a', 'stopped'],
+      ['a-stopping', 'account-a', 'stopped'],
+      ['b-active', 'account-b', 'active'],
+      ['legacy-active', null, 'active'],
+    ] as const) {
+      const session = RelaySession.create({
+        id,
+        workspaceId: `workspace-${id}`,
+        workspacePath: join(f.workspace, id),
+        provider: 'codex',
+        profile: 'default',
+        effectiveSkillSelection: { skills: [] },
+        now: '2026-12-26T00:00:00Z',
+        account: accountRef
+          ? {
+              mode: 'managed',
+              binding: {
+                bindingRef: `binding-${id}`,
+                accountRef,
+                principalRef: `principal-${accountRef}`,
+                workspaceRef: `workspace-${id}`,
+                sessionRef: id,
+                sessionEpoch: 1,
+                credentialGeneration: 1,
+                scopeRevision: 1,
+              },
+            }
+          : { mode: 'legacy' },
+      }).snapshot;
+      repository.save({
+        ...session,
+        desiredState,
+        state: id === 'a-stopped' ? 'stopped' : 'ready',
+      });
+    }
+    const response = await app.inject('/api/configuration/codex-accounts');
+    expect(response.statusCode).toBe(200);
+    expect(
+      response
+        .json()
+        .accounts.map((account: { accountRef: string; activeSessions: number }) => [
+          account.accountRef,
+          account.activeSessions,
+        ]),
+    ).toEqual([
+      ['account-a', 1],
+      ['account-b', 1],
+    ]);
+    const active = repository.find('a-active')!;
+    repository.save({ ...active, desiredState: 'stopped', state: 'stopped' });
+    expect(
+      (await app.inject('/api/configuration/codex-accounts'))
+        .json()
+        .accounts.map((account: { activeSessions: number }) => account.activeSessions),
+    ).toEqual([0, 1]);
+    expect(repository.list()).toHaveLength(5);
+    expect(f.legacy).not.toHaveBeenCalled();
+  } finally {
+    db.close();
+    await app.close();
+    await f.close();
+  }
+});
+
+/** Synthetic private authority with a verified local skill receipt; no installed host claim. */
+it.each(['permit', 'deny-at-create', 'no-port'] as const)(
+  'enforces %s native independent-session policy without modifying the original session',
+  async (policy) => {
+    const f = await fixture();
+    const oldBase = join(f.workspace, 'old-base'),
+      newBase = join(f.workspace, 'new-base');
+    await Promise.all([mkdir(oldBase), mkdir(newBase)]);
+    f.host.management = {
+      list: async () => ({
+        accounts: ['a', 'b'].map((suffix) => ({
+          accountRef: `account-${suffix}`,
+          label: `Account ${suffix}`,
+          status: 'active',
+        })),
+        defaultAccountRef: f.currentDefault(),
+      }),
+      status: async () => null,
+      add: async () => null,
+      authenticate: async () => null,
+      refresh: async () => null,
+      rename: async () => null,
+      setDefault: async () => null,
+      remove: async () => null,
+    };
+    const nativeCreate = vi.fn(
+      async (
+        input: Parameters<NonNullable<AccountHostConnection['independentSessions']>['create']>[0],
+      ) => {
+        if (policy !== 'permit') throw new Error('SYNTHETIC_PRIVATE_POLICY_ERROR');
+        expect(input.source.accountRef).toBe('account-a');
+        expect(input.selection.accountRef).toBe('account-b');
+        return f.createBinding(input);
+      },
+    );
+    if (policy !== 'no-port')
+      f.host.independentSessions = {
+        read: async () => ({ accountRefs: ['account-b'] }),
+        create: nativeCreate,
+      };
+    const app = await f.compose();
+    const db = new DatabaseSync(join(f.data, 'relay.sqlite'));
+    try {
+      const first = await app.inject({
+        method: 'POST',
+        url: '/api/sessions',
+        headers,
+        payload: {
+          workspaceId: workspaceId(oldBase),
+          profile: 'default',
+          provider: 'codex',
+          selection: { accountRef: 'account-a' },
+        },
+      });
+      expect(first.statusCode).toBe(202);
+      const sourceId = first.json().id;
+      const repository = new SqliteSessionRepository(db);
+      repository.save({
+        ...repository.find(sourceId)!,
+        lastOrgPlan: { filename: 'original.org', title: 'Original plan', attached: true },
+      });
+      const store = new SqliteAutopilotStore(db);
+      store.save({
+        ...disabledAutopilot(sourceId, '2026-12-26T00:00:00Z'),
+        providerFailure: { code: 'usageLimitExceeded' },
+        providerFailureTurnId: 'original-failed-turn',
+      });
+      const original = repository.find(sourceId)!;
+      const control = store.find(sourceId);
+      const choiceResponse = await app.inject(`/api/sessions/${sourceId}/account-choice`);
+      expect(choiceResponse.statusCode).toBe(200);
+      const choices = choiceResponse.json();
+      expect(choices.pinned).toEqual({ label: 'Account a', managed: true });
+      expect(choices.accounts).toHaveLength(policy === 'no-port' ? 0 : 1);
+      f.changeDefault();
+      f.mismatch();
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/sessions',
+        headers,
+        payload: {
+          workspaceId: workspaceId(newBase),
+          profile: 'default',
+          provider: 'codex',
+          selection: { accountRef: 'account-b' },
+          independent: {
+            sourceSessionId: sourceId,
+            episodeRef: choices.episodeRef,
+            confirmed: true,
+          },
+        },
+      });
+      expect(created.statusCode).toBe(policy === 'permit' ? 202 : 403);
+      expect(created.body).not.toContain('SYNTHETIC_PRIVATE_POLICY_ERROR');
+      if (policy === 'permit') {
+        const successor = repository.find(created.json().id)!;
+        expect(successor.account).toMatchObject({
+          binding: { accountRef: 'account-b', principalRef: 'principal-b' },
+        });
+        expect(successor.threadId).not.toBe(original.threadId);
+        expect(successor.lastOrgPlan).toBeUndefined();
+        expect(successor.pendingInteractions).toEqual([]);
+        expect(created.json().pendingHandoffFile).toBeUndefined();
+        expect(f.calls.filter((call) => call.method === 'thread/start')).toHaveLength(2);
+      } else expect(f.calls.filter((call) => call.method === 'thread/start')).toHaveLength(1);
+      expect(f.calls.filter((call) => call.method === 'turn/start')).toHaveLength(0);
+      expect(repository.find(sourceId)).toEqual(original);
+      expect(store.find(sourceId)).toEqual(control);
+      expect(f.legacy).not.toHaveBeenCalled();
+    } finally {
+      db.close();
+      await app.close();
+      await f.close();
+    }
+  },
+);
 
 /** Synthetic private authority with a verified local skill receipt; no installed host claim. */
 async function managedPlanFixture() {
