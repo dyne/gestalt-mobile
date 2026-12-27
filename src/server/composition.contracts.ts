@@ -8354,6 +8354,136 @@ describe('production composition', () => {
       }
     }
 
+    it('retains goal progress, steering and completion before a reconnect without a second scheduler', async () => {
+      const { fixture, app, id, handle, launched, session } = await activeGoalFixture();
+      const turnId = launched.bootstrap.turnId;
+      const threadId = session.threadId;
+      let requestId = 700;
+      const health = async (sinceRevision?: string) => {
+        const response = (await handle.request!({
+          id: ++requestId,
+          method: 'item/tool/call',
+          params: {
+            threadId,
+            turnId,
+            tool: 'gestalt_org_plan_health',
+            arguments: { view: 'compact', ...(sinceRevision ? { sinceRevision } : {}) },
+          },
+        })) as { contentItems: Array<{ text: string }> };
+        return JSON.parse(response.contentItems[0]!.text);
+      };
+      const message = (index: number, phase: string) =>
+        handle.notify!({
+          method: 'item/completed',
+          params: {
+            threadId,
+            turnId,
+            item: {
+              id: `goal-message-${index}`,
+              type: 'agentMessage',
+              phase,
+              text: `Step ${index}`,
+            },
+          },
+        });
+      try {
+        const initial = await health();
+        expect(initial.snapshot.control).toMatchObject({
+          driver: 'codexGoal',
+          goalStatus: 'active',
+          autopilotEnabled: false,
+        });
+        for (let n = 0; n < 8; n++) message(n, 'commentary');
+        expect(await health(initial.revision)).toEqual({
+          revision: initial.revision,
+          unchanged: true,
+        });
+        expect((await app.inject(`/api/sessions/${id}`)).json().activeTurnId).toBe(turnId);
+        const wrongStart = await app.inject({
+          method: 'POST',
+          url: `/api/sessions/${id}/turns`,
+          payload: { text: 'Preserve this user steering.' },
+        });
+        expect(wrongStart.statusCode, wrongStart.body).toBe(409);
+        expect(wrongStart.json()).toMatchObject({ code: 'SESSION_TURN_ACTIVE' });
+        const steering = await app.inject({
+          method: 'POST',
+          url: `/api/sessions/${id}/turns/${turnId}/queue`,
+          headers: { 'idempotency-key': 'goal-steering' },
+          payload: { text: 'Preserve this user steering.' },
+        });
+        expect(steering.statusCode, steering.body).toBe(202);
+        expect(steering.json()).toEqual({ accepted: true, activeTurnId: turnId });
+        expect(fixture.requests('turn/steer')).toHaveLength(1);
+        expect(fixture.requests('turn/steer')[0]!.params).toEqual({
+          threadId,
+          expectedTurnId: turnId,
+          input: [{ type: 'text', text: 'Preserve this user steering.', text_elements: [] }],
+          clientUserMessageId: 'goal-steering',
+        });
+        message(8, 'final_answer');
+        handle.notify!({
+          method: 'turn/completed',
+          params: { threadId, turn: { id: turnId, status: 'completed' } },
+        });
+
+        // The entire sequence precedes registration of the browser reader.
+        // Replay tests Mobile delivery, not Codex's private mailbox wait.
+        await app.listen({ host: '127.0.0.1', port: 0 });
+        const address = app.server.address();
+        if (!address || typeof address === 'string') throw new Error('Expected TCP listener');
+        const replay = async () => {
+          const events: Array<{ type: string; payload: { text?: string }; sequence: number }> = [];
+          const socket = new WebSocket(
+            `ws://127.0.0.1:${address.port}/api/sessions/${id}/events?after=0`,
+            {
+              headers: {
+                origin: relyingParty.publicOrigin,
+                cookie: 'gestalt_mobile_session=test-session',
+              },
+            },
+          );
+          socket.on('message', (data) => {
+            const value = JSON.parse(String(data));
+            if (value.event) events.push(value.event);
+          });
+          try {
+            await once(socket, 'open');
+            await vi.waitFor(() =>
+              expect(events.some((e) => e.type === 'turnCompleted')).toBe(true),
+            );
+            return events.filter((e) => e.type === 'agentMessageCompleted');
+          } finally {
+            socket.close();
+            await once(socket, 'close');
+          }
+        };
+        const first = await replay();
+        expect(first.map((e) => e.payload.text)).toEqual(
+          Array.from({ length: 9 }, (_, n) => `Step ${n}`),
+        );
+        expect(await replay()).toEqual(first);
+        expect((await app.inject(`/api/sessions/${id}`)).json()).toMatchObject({
+          activeTurnId: null,
+          autopilot: { enabled: false, goalStatus: 'active' },
+        });
+        expect(fixture.requests('turn/start')).toHaveLength(1);
+        expect(fixture.requests('thread/goal/set')).toHaveLength(1);
+        expect(
+          fixture.database(
+            (db) =>
+              db
+                .prepare(
+                  "SELECT COUNT(*) AS count FROM session_events WHERE session_id=? AND type='autopilot.wait-registered'",
+                )
+                .get(id)?.count,
+          ),
+        ).toBe(0);
+      } finally {
+        await app.close();
+      }
+    });
+
     it.each(['resume', 'disableAutopilot'] as const)(
       'clears answered goal attention on %s without starting a second scheduler',
       async (action) => {

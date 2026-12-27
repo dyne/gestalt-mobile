@@ -10,8 +10,10 @@ import {
   SupervisionSnapshots,
 } from './supervision-snapshot.js';
 import { autopilotSnapshot, disabledAutopilot } from '../domain/autopilot-session.js';
-import { createAgentActivitySnapshot } from '../../agent-activity/model.js';
+import { createAgentActivitySnapshot, projectAgentActivity } from '../../agent-activity/model.js';
 import type { SupervisedPlan } from '../../plans/domain/supervised-plan.js';
+import { decodeAgentActivityFacts } from '../../../platform/codex/activity-facts.js';
+import sender from '../../../platform/codex/fixtures/goal-wait-sender-v1.json' with { type: 'json' };
 
 const input = () => ({
   autopilot: autopilotSnapshot(disabledAutopilot('s', '2026-10-28T00:00:00Z'), 3),
@@ -148,6 +150,71 @@ it('advises an event wait only for a confirmed working goal executor and withdra
     revision: first.revision,
     unchanged: true,
   });
+  // Progress reaches Mobile, but its text/clock is not a new supervision decision.
+  for (let n = 0; n < 8; n++) {
+    const progress = compactSupervisionSnapshot({
+      ...active,
+      activity: {
+        ...active.activity,
+        subagents: [
+          {
+            ...worker,
+            latestProgress: { text: `Step ${n}`, occurredAt: `t-${n}` },
+            lastActivityAt: `t-${n}`,
+          },
+        ],
+      },
+    });
+    expect(cache.read('s', progress, first.revision)).toEqual({
+      revision: first.revision,
+      unchanged: true,
+    });
+  }
+  // Progress cannot hide an actionable change while the writer remains active.
+  const note = sender.visibleProgress.find((progress) => progress.id === 'p3')!.note;
+  const updatedActivity = decodeAgentActivityFacts('s', '2026-10-28T00:00:01Z', {
+    method: 'item/completed',
+    params: {
+      threadId: 'writer',
+      item: { type: 'agentMessage', phase: 'commentary', text: note },
+    },
+  }).reduce(projectAgentActivity, active.activity);
+  expect(updatedActivity.subagents[0]?.latestProgress?.text).toBe(note);
+  expect(updatedActivity.subagents[0]?.state).toBe('working');
+  const unreadResult = {
+    ...active.tests,
+    unread: 1,
+    runs: [
+      {
+        runId: '00000000-0000-4000-8000-000000000001',
+        suite: 'L2-completion',
+        state: 'passed' as const,
+        evidenceEligible: true,
+      },
+    ],
+  };
+  for (const actionable of [{ pendingInteractions: 1 }, { tests: unreadResult }]) {
+    const snapshot = compactSupervisionSnapshot({
+      ...active,
+      ...actionable,
+      activity: updatedActivity,
+    });
+    const delta = cache.read('s', snapshot, first.revision);
+    expect(delta.changes?.control).toEqual(snapshot.control);
+    expect(snapshot.control.next).not.toContain('wait_agent');
+    expect(delta.changes?.activity).toBeUndefined();
+    if ('tests' in actionable) {
+      expect(delta.changes?.tests).toEqual(unreadResult);
+      expect(cache.read('s', snapshot, delta.revision)).toMatchObject({ unchanged: true });
+      expect(snapshot.tests.unread).toBe(1);
+    } else {
+      expect(delta.changes?.control).toMatchObject({ pendingInteractions: 1 });
+    }
+  }
+  // A timeout has no state transition and grants no dispatch or replacement.
+  expect(cache.read('s', compactSupervisionSnapshot(active), first.revision)).toMatchObject({
+    unchanged: true,
+  });
   const idle = compactSupervisionSnapshot({
     ...active,
     activity: {
@@ -165,9 +232,28 @@ it('advises an event wait only for a confirmed working goal executor and withdra
     { ...active, activity: { ...active.activity, confidence: 'stale' as const } },
     { ...active, activity: { ...active.activity, subagents: [{ ...worker, threadId: 'other' }] } },
     { ...active, autopilot: { ...active.autopilot, goalStatus: 'paused' } },
+    { ...active, autopilot: { ...active.autopilot, goalStatus: 'conflict' } },
+    { ...active, autopilot: { ...active.autopilot, goalStatus: 'blocked' } },
     { ...active, autopilot: { ...active.autopilot, goalStatus: undefined } },
+    {
+      ...active,
+      activity: {
+        ...active.activity,
+        subagents: [{ ...worker, state: 'blocked' as const, reason: 'agentError' as const }],
+      },
+    },
   ])
     expect(compactSupervisionSnapshot(other).control.next).not.toContain('wait_agent');
+
+  // Completion before the first read, after a baseline, or across cache loss
+  // stays observable. Reading a snapshot never consumes the completion.
+  expect(new SupervisionSnapshots().read('s', idle).snapshot).toEqual(idle);
+  expect(cache.read('s', idle, first.revision).changes?.activity).toEqual(idle.activity);
+  expect(new SupervisionSnapshots().read('s', idle, first.revision)).toMatchObject({
+    reset: true,
+    snapshot: idle,
+  });
+  expect(working.control).toMatchObject({ driver: 'codexGoal', autopilotEnabled: false });
 });
 
 it('publishes a durable replacement identity as a compact delta without exposing its evidence', () => {
