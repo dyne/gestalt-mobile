@@ -5,6 +5,7 @@
  */
 
 import type { FastifyInstance } from 'fastify';
+import { publicSession } from '../application/public-session.js';
 import { createStartTurn, type StartTurnDependencies, type SubmitSessionTurn } from './use-case.js';
 
 export function registerStartTurn(
@@ -20,7 +21,7 @@ export function registerStartTurn(
       ...(typeof key === 'string' ? { key } : {}),
     });
     return result.kind === 'accepted'
-      ? reply.code(202).send(result.session)
+      ? reply.code(202).send(publicSession(result.session))
       : reply.code(result.statusCode).send(result.problem);
   });
 }

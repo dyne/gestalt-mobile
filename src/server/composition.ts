@@ -55,6 +55,9 @@ import {
   debugExecutionSettings,
 } from './features/self-debug/create-session.js';
 import { startSession } from './features/sessions/start-session/use-case.js';
+import { publicSession } from './features/sessions/application/public-session.js';
+import { type AccountHostConnection } from './platform/accounts/account-host.js';
+import { AccountRuntime } from './platform/accounts/account-runtime.js';
 import { IdleReplacements } from './features/sessions/application/idle-replacement.js';
 import {
   createSessionReplacement,
@@ -77,7 +80,11 @@ import { CodexAutoReset } from './features/catalog/application/codex-auto-reset.
 import { SqliteCodexResetStore } from './platform/persistence/sqlite-codex-reset-store.js';
 import { ProviderModelCatalog } from './platform/catalog/provider-model-catalog.js';
 import { createRecentThreadLister } from './platform/codex/recent-thread-lister.js';
-import { CodexSessionRuntime, type AppServer } from './platform/codex/session-runtime.js';
+import {
+  CodexSessionRuntime,
+  type AppServer,
+  type AppServerLaunchInput,
+} from './platform/codex/session-runtime.js';
 import { normalizeCodexNotification } from './platform/codex/normalizer.js';
 import { decodeCodexFailure } from './platform/codex/codex-failure.js';
 import { providerContinuationPrompt } from '../shared/contracts/provider-failure.js';
@@ -243,6 +250,8 @@ const checkpointDiagnostic = debuglog('gestalt-mobile:checkpoint');
 const attentionDiagnostic = debuglog('gestalt-mobile:attention');
 
 export type ComposeRelayAppOptions = {
+  /** Trusted account-host adapter; never constructed from request or workspace configuration. */
+  accountHost?: AccountHostConnection;
   root: string;
   dataDir?: string;
   startupConfig?: {
@@ -339,12 +348,13 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     : launchEnvironment;
   const launchProvider: NonNullable<ComposeRelayAppOptions['launchAppServer']> =
     options.launchAppServer ?? ((input) => launchCodexAppServer(input, outboundEnvironment));
-  const launchAppServer: typeof launchProvider = (input) =>
+  const legacyLaunch: typeof launchProvider = (input) =>
     launchProvider(
       proxyOverrides
         ? { ...input, environment: { ...input.environment, ...proxyOverrides } }
         : input,
     );
+  const launchAppServer = (input: AppServerLaunchInput) => accountRuntime.launch(input);
   const transportGit = gitTransport(outboundEnvironment, proxyOverrides !== undefined);
   let hostTests: LocalHostTestRunner | undefined;
   const supervisionSnapshots = new SupervisionSnapshots();
@@ -363,6 +373,16 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     throw error;
   }
   const sessions = new SqliteSessionRepository(database, new SqliteWorkspaceLifecycle(database));
+  const accountRuntime = new AccountRuntime(
+    sessions,
+    legacyLaunch,
+    join(
+      launchEnvironment.GESTALT_HOME || join(options.homeDirectory ?? homedir(), '.gestalt'),
+      'account-management',
+      'configured',
+    ),
+    options.accountHost,
+  );
   const relayMaintenance = new RelayDatabaseMaintenance(databasePath, () =>
     sessions
       .list()
@@ -958,7 +978,9 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       const current = sessions.find(id);
       if (!current) throw new Error('SESSION_NOT_FOUND');
       sessions.save(
-        RelaySession.rehydrate(current).beginRecovery(new Date().toISOString()).snapshot,
+        current.state === 'recovering' && current.desiredState === 'active'
+          ? current
+          : RelaySession.rehydrate(current).beginRecovery(new Date().toISOString()).snapshot,
         true,
       );
     },
@@ -972,6 +994,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     undefined,
     undefined,
     outboundEnvironment,
+    () => accountRuntime.assertLegacy(),
   );
   const models = new ProviderModelCatalog({
     codex: options.installedCodexVersion === null ? { list: async () => [] } : codexModels,
@@ -1014,6 +1037,38 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       new CodexSkillCatalog(profile, launchAppServer, undefined, undefined, codexHome),
       skillProvenance,
     );
+  const sessionSkillCatalog = (session: RelaySessionSnapshot) =>
+    new VerifiedSkillCatalog(
+      new CodexSkillCatalog(
+        session.profile,
+        (input) => launchAppServer({ ...input, session, purpose: 'catalog' }),
+        undefined,
+        undefined,
+        codexHome,
+      ),
+      skillProvenance,
+    );
+  const catalogsForSession: NonNullable<
+    Parameters<typeof startSession>[1]['catalogsForSession']
+  > = (session) => ({
+    models: {
+      list: async () => {
+        const current = await accountRuntime.revalidate(session, 'catalog');
+        return new CodexModelCatalog(
+          current.workspacePath,
+          (input) => launchAppServer({ ...input, session: current, purpose: 'catalog' }),
+          undefined,
+          undefined,
+          undefined,
+          async () => {
+            if (current.account?.mode === 'managed') throw new Error('MANAGED_UNSUPPORTED');
+            await accountRuntime.assertLegacy();
+          },
+        ).list();
+      },
+    },
+    skillCatalog: () => sessionSkillCatalog(session),
+  });
   const editorSkillCatalog = new CachedSkillCatalog(
     (_provider, profile, workspace) =>
       new VerifiedSkillCatalog(
@@ -1021,6 +1076,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         skillProvenance,
       ).list(workspace),
     async (provider, _profile, workspace, result) => {
+      await accountRuntime.assertLegacy();
       if (provider !== 'codex') return result;
       const serenaStatus = result.skills.some(
         (skill) => skill.name === 'gestalt:serena' && skill.enabled,
@@ -1051,7 +1107,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       return hasImpeccableSkill(session.effectiveSkillSelection.skills);
     try {
       const [catalog, project] = await Promise.all([
-        skillCatalog(session.provider, session.profile).list(session.workspacePath),
+        sessionSkillCatalog(session).list(session.workspacePath),
         skillProfiles.readWorkspaceDefault(session.workspacePath),
       ]);
       const effective = compileSkillOverride({
@@ -1080,11 +1136,18 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   const recoverExecutionPolicy = async (
     session: RelaySessionSnapshot,
   ): Promise<RelaySessionSnapshot> => {
+    session = await accountRuntime.revalidate(session);
     if (session.executionPolicy || !session.threadId) return session;
+    if (session.account?.mode === 'managed') throw new Error('SESSION_EXECUTION_POLICY_INVALID');
     const executionPolicy = await recentThreads.executionPolicy(session.threadId);
-    return executionPolicy
-      ? { ...session, executionPolicy, updatedAt: new Date().toISOString() }
-      : session;
+    if (!executionPolicy) return session;
+    // Recheck the durable association/lifecycle after the legacy history read.
+    // Persist only trusted recovered policy so subsequent admission keeps it.
+    const current = await accountRuntime.revalidate(session);
+    if (current.executionPolicy) return current;
+    const recovered = { ...current, executionPolicy };
+    sessions.save(recovered);
+    return recovered;
   };
   const protocol = protocolCompatibility(options.installedCodexVersion);
   const providerAvailability: ProviderAvailability = {
@@ -2241,13 +2304,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         (session) => sessionModelConfig.resolve(session),
         {
           prepare: async (session, rpc, config, deadline) => {
-            const catalog = await new CodexSkillCatalog(
-              session.profile,
-              launchAppServer,
-              Math.max(1, deadline - Date.now()),
-              undefined,
-              codexHome,
-            ).list(session.workspacePath);
+            const catalog = await sessionSkillCatalog(session).list(session.workspacePath);
             const mandatorySkillsOnly = session.effectiveSkillSelection?.mandatorySkillsOnly;
             const project = mandatorySkillsOnly
               ? undefined
@@ -2344,6 +2401,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         runtimeReleases,
         (id) => Boolean(goalStatus(id)),
         async () => commitEnvironment(await gitSettings.read(), launchEnvironment),
+        accountRuntime,
       )
     : null;
   runtime?.onServerResponseSettled((sessionId, requestId, outcome) => {
@@ -2366,7 +2424,9 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     prior: RelaySessionSnapshot | null,
   ) => {
     reconcileOrgPlanReceipt(session.id);
-    events.publish(journal.append(session.id, 'session.updated', session, session.updatedAt));
+    events.publish(
+      journal.append(session.id, 'session.updated', publicSession(session), session.updatedAt),
+    );
     const becameRuntimeReady =
       prior &&
       prior.state !== 'ready' &&
@@ -2624,6 +2684,9 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   }
   const orgPlanStarting = new Map<string, number>();
   const ordinarySessionLifecycle: Parameters<typeof startSession>[1] = {
+    accounts: { create: (input) => accountRuntime.select(input) },
+    reserveAccount: (id, account) => sessions.reserveAccount(id, account),
+    catalogsForSession,
     createId: randomUUID,
     now: () => new Date().toISOString(),
     save: saveSession,
@@ -3307,7 +3370,9 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                 resetsAvailable: null,
               }),
             }
-          : new CodexAllowanceReader(root, launchAppServer),
+          : new CodexAllowanceReader(root, launchAppServer, undefined, () =>
+              accountRuntime.assertLegacy(),
+            ),
       bootstrap: {
         sessionDefaults,
         workspaces,
@@ -3319,7 +3384,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               const plan = supervisedPlans.find(session.id);
               const forgetOperation = forgetOperations.find(session.id);
               return {
-                ...withPendingInteractions(session)!,
+                ...publicSession(withPendingInteractions(session)!),
                 ...(plan ? { plan } : {}),
                 ...(forgetOperation ? { forgetOperation } : {}),
               };
@@ -3452,6 +3517,15 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         forget: (id, keepFilesFor) => forgetSessions.execute(id, keepFilesFor),
         forgetOperation: (id) => forgetOperations.find(id),
         createId: randomUUID,
+        accounts: ordinarySessionLifecycle.accounts,
+        reserveAccount: ordinarySessionLifecycle.reserveAccount,
+        catalogsForSession,
+        sessionModelsFor: async (session) => {
+          const current = await accountRuntime.revalidate(session);
+          return catalogsForSession(current).models.list(current.provider);
+        },
+        validateRestore: (session) =>
+          runtime ? runtime.revalidateSession(session) : accountRuntime.revalidate(session),
         now: () => new Date().toISOString(),
         save: saveSession,
         publish: publishSession,
@@ -3509,10 +3583,28 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           ? async (session) => {
               const owner = ownerRuntime(session);
               if (!owner) throw new Error('LLM_RUNTIME_UNAVAILABLE');
+              const recovery = sessions.find(session.id);
+              const assertCurrent = () => {
+                const current = sessions.find(session.id);
+                if (
+                  !recovery ||
+                  recovery.state !== 'recovering' ||
+                  current?.state !== 'recovering' ||
+                  current.desiredState !== 'active' ||
+                  current.threadId !== recovery.threadId ||
+                  current.updatedAt !== recovery.updatedAt ||
+                  current.failureCount !== recovery.failureCount
+                )
+                  throw new Error('CODEX_SESSION_START_FENCED');
+              };
+              assertCurrent();
               const restored = await owner.restoreWithOutcome(
                 await recoverExecutionPolicy(session),
                 new Date().toISOString(),
+                assertCurrent,
+                session,
               );
+              assertCurrent();
               // An exit can be reported while resume is resolving. Do not let the
               // route persist a stale ready snapshot over that recovered exit.
               if (!owner.ownsWriter(session.id))
@@ -3523,6 +3615,10 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                 };
               return restored;
             }
+          : undefined,
+        cleanupFailedRestore: runtime
+          ? (recovery, stillCurrent) =>
+              ownerRuntime(recovery)?.releaseFailedRestore(recovery, stillCurrent)
           : undefined,
         ownsWriter: (id) => {
           const session = sessions.find(id);
@@ -3538,7 +3634,20 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                 save: saveSession,
                 publish: (session) =>
                   withHistoryScratchContainment(session.workspacePath, () => saveSession(session)),
-                read: (session) => {
+                read: async (session) => {
+                  if (!sessions.find(session.id)) {
+                    // Legacy imports validate history before publishing a row.
+                    // Every RPC still passes the installation legacy deny fence.
+                    await accountRuntime.assertLegacy();
+                    const reader = new CodexSessionRuntime((input) =>
+                      launchAppServer({ ...input, cwd: root }),
+                    );
+                    try {
+                      return await reader.readHistory(session);
+                    } finally {
+                      reader.stopAll();
+                    }
+                  }
                   const owner = ownerRuntime(session);
                   if (!owner) throw new Error('LLM_RUNTIME_UNAVAILABLE');
                   return owner.readHistory(session);

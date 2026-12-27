@@ -110,11 +110,13 @@ export class CodexAllowanceReader {
     private readonly launch: (input: {
       profile: string;
       cwd: string;
-    }) => Server = launchCodexAppServer,
+    }) => Server | Promise<Server> = launchCodexAppServer,
     private readonly timeoutMs = 5_000,
+    private readonly beforeRead?: () => Promise<void>,
   ) {}
 
-  read(): Promise<CodexAllowance> {
+  async read(): Promise<CodexAllowance> {
+    await this.beforeRead?.();
     if (this.cached && this.cached.expires > Date.now()) return Promise.resolve(this.cached.value);
     if (this.pending) return this.pending;
     this.pending = this.readFresh()
@@ -129,7 +131,7 @@ export class CodexAllowanceReader {
   }
 
   private async readFresh(): Promise<CodexAllowance> {
-    const server = this.launch({ profile: '', cwd: this.cwd });
+    const server = await this.launch({ profile: '', cwd: this.cwd });
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([

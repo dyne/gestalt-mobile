@@ -42,6 +42,16 @@ export function createSessionReplacement(deps: {
         deps.workspaceKey(session.workspacePath) !== workspace
       )
         throw new Error('SESSION_REPLACEMENT_CHANGED');
+      const currentAccount = session.account ?? { mode: 'legacy' };
+      const nextAccount = successor.account ?? { mode: 'legacy' };
+      if (
+        currentAccount.mode !== nextAccount.mode ||
+        (currentAccount.mode === 'managed' &&
+          nextAccount.mode === 'managed' &&
+          (currentAccount.binding.accountRef !== nextAccount.binding.accountRef ||
+            currentAccount.binding.principalRef !== nextAccount.binding.principalRef))
+      )
+        throw new Error('BINDING_INVALID');
       return session;
     };
     const waitForIdle = async (turnId?: string) => {

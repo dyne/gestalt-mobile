@@ -11,6 +11,7 @@ import {
 } from '../../../../shared/contracts/profile-capabilities.js';
 import type { RelaySessionEvent } from './events.js';
 import type { LlmProvider } from '../../../../shared/contracts/llm-provider.js';
+import { parseSessionAccount, type SessionAccount } from './account-binding.js';
 import type { SessionModelSettings } from '../../../../shared/contracts/session-model-settings.js';
 import type { SelfDebugSession } from '../../../../shared/contracts/self-debug.js';
 import {
@@ -152,6 +153,8 @@ export function createEffectiveSkillSelection(
 }
 
 export type RelaySessionSnapshot = {
+  /** Absent only in pre-binding in-memory callers; persisted old rows are explicitly legacy. */
+  account?: SessionAccount;
   modelSettings?: SessionModelSettings;
   id: string;
   workspaceId: string;
@@ -185,6 +188,7 @@ export class RelaySession {
   ) {}
 
   static create(input: {
+    account?: SessionAccount;
     modelSettings?: SessionModelSettings;
     id: string;
     workspaceId: string;
@@ -199,6 +203,7 @@ export class RelaySession {
     now: string;
   }): RelaySession {
     return new RelaySession({
+      account: parseSessionAccount(input.account ?? { mode: 'legacy' }),
       id: sessionId(input.id),
       workspaceId: workspaceId(input.workspaceId),
       workspacePath: workspacePath(input.workspacePath),
@@ -372,6 +377,7 @@ export class RelaySession {
 function copy(snapshot: RelaySessionSnapshot): RelaySessionSnapshot {
   return {
     ...snapshot,
+    ...(snapshot.account ? { account: parseSessionAccount(snapshot.account) } : {}),
     ...(snapshot.modelSettings ? { modelSettings: { ...snapshot.modelSettings } } : {}),
     ...(snapshot.selfDebug ? { selfDebug: structuredClone(snapshot.selfDebug) } : {}),
     ...(snapshot.effectiveSkillSelection === undefined

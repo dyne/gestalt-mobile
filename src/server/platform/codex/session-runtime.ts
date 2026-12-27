@@ -5,6 +5,7 @@
  */
 
 import { gitCommitTool } from '../../../shared/contracts/git-commit.js';
+import { sessionAccountKey } from '../../features/sessions/model/account-binding.js';
 import { resolvePolicyModel } from '../../../shared/model-class.js';
 import { ORG_PLAN_CAPABILITIES } from '../plans/org-plan-capabilities.js';
 import { matchesGoal } from '../../features/plans/application/org-plan-goal.js';
@@ -88,6 +89,8 @@ export type AppServer = {
 };
 
 export type AppServerLaunchInput = {
+  session?: RelaySessionSnapshot;
+  purpose?: 'catalog';
   profile: string;
   cwd: string;
   environment?: Readonly<Record<string, string>>;
@@ -164,6 +167,8 @@ export type OwnedChildProcess = Readonly<{
 
 /** One private owner for every resource acquired for a live Codex child. */
 class SessionResource {
+  accountKey = '';
+  sessionSnapshot?: RelaySessionSnapshot;
   scratchLease?: ServiceScratchLease;
   private disposed = false;
   private explicitShutdown = false;
@@ -269,7 +274,7 @@ export class CodexSessionRuntime {
     ) => void
   >();
   constructor(
-    private readonly launch: (input: AppServerLaunchInput) => AppServer,
+    private readonly launch: (input: AppServerLaunchInput) => AppServer | Promise<AppServer>,
     // Kept as an ignored compatibility slot while callers migrate from the old
     // correlated-map constructor shape.  Live ownership is `sessions` only.
     _legacyProcesses: Map<string, AppServer> | undefined = undefined,
@@ -325,6 +330,10 @@ export class CodexSessionRuntime {
     private readonly runtimeReleases?: RuntimeReleaseStore,
     private readonly goalDriver: (id: string) => boolean = () => false,
     private readonly gitEnvironment?: () => Promise<Record<string, string>>,
+    private readonly accountBoundary?: {
+      revalidate(session: RelaySessionSnapshot): Promise<RelaySessionSnapshot>;
+      key?(session: RelaySessionSnapshot): string;
+    },
   ) {
     void _legacyProcesses;
     void _legacyRequestTimeoutMs;
@@ -337,13 +346,51 @@ export class CodexSessionRuntime {
   >();
   private readonly childTopologyReads = new Map<string, Promise<readonly DirectChildThread[]>>();
   private readonly writerAcquisitions = new Map<string, Promise<WriterAcquisition>>();
+  private readonly writerAcquisitionTasks = new Map<string, Set<Promise<WriterAcquisition>>>();
+  private readonly releaseEpochs = new Map<string, number>();
+  private readonly releasingSessions = new Set<string>();
+  private readonly forgetReleases = new Map<string, Promise<void>>();
   private readonly liveResources = new Map<string, Set<SessionResource>>();
   private readonly confirmedWorkspaceReleases = new Set<string>();
   private readonly resourceCreations = new Map<string, Set<Promise<SessionResource>>>();
   private readonly resourceReleases = new Map<SessionResource, Promise<void>>();
 
+  private async accountSession(session: RelaySessionSnapshot): Promise<RelaySessionSnapshot> {
+    if (!this.accountBoundary && session.account?.mode === 'managed')
+      throw new Error('MANAGED_UNSUPPORTED');
+    let current: RelaySessionSnapshot;
+    try {
+      current = (await this.accountBoundary?.revalidate(session)) ?? session;
+    } catch (error) {
+      const owner = this.sessions.get(session.id)?.sessionSnapshot;
+      if (owner && sessionAccountKey(owner) === sessionAccountKey(session)) this.stop(session.id);
+      throw error;
+    }
+    const resource = this.sessions.get(session.id);
+    if (resource && resource.accountKey !== this.accountKey(current)) {
+      resource.dispose();
+      await this.confirmResourceRelease(resource);
+    }
+    return current;
+  }
+  revalidateSession(session: RelaySessionSnapshot): Promise<RelaySessionSnapshot> {
+    return this.accountSession(session);
+  }
+  private accountKey(session: RelaySessionSnapshot): string {
+    return this.accountBoundary?.key?.(session) ?? sessionAccountKey(session);
+  }
+  private creationFence(id: string): () => void {
+    const epoch = this.releaseEpochs.get(id) ?? 0;
+    return () => {
+      if (this.releasingSessions.has(id) || (this.releaseEpochs.get(id) ?? 0) !== epoch)
+        throw new Error('CODEX_SESSION_START_FENCED');
+    };
+  }
+
   /** Current runtime observations only; durable workspace selection is never rewritten. */
   async readRetrievalReadiness(sessionId: string) {
+    const owner = this.sessions.get(sessionId)?.sessionSnapshot;
+    if (owner) await this.accountSession(owner);
     const resource = this.sessions.get(sessionId);
     if (!resource?.active || !resource.threadId || !resource.retrieval) return null;
     const current = () => resource.active && this.sessions.get(sessionId) === resource;
@@ -370,9 +417,13 @@ export class CodexSessionRuntime {
     now: string,
     fence?: { assertCurrent(): void; beforeThreadStart(): void },
   ): Promise<RelaySessionSnapshot> {
+    const releaseFence = this.creationFence(session.id);
+    session = await this.accountSession(session);
+    releaseFence();
     fence?.assertCurrent();
-    const resource = await this.createResource(session);
+    const resource = await this.createResource(session, 'execution', releaseFence);
     const assertCurrent = () => {
+      releaseFence();
       fence?.assertCurrent();
       if (fence && !resource.active) throw new Error('CODEX_SESSION_START_FENCED');
     };
@@ -422,8 +473,75 @@ export class CodexSessionRuntime {
     if (resource) void this.confirmResourceRelease(resource).catch(() => undefined);
   }
 
+  /** Confirm only resources opened for this failed recovery. Each captured
+   * resource owns its process/lease; no session-wide cancellation crosses waits.
+   */
+  async releaseFailedRestore(
+    recovery: RelaySessionSnapshot,
+    stillCurrent: () => boolean,
+  ): Promise<void> {
+    const belongsToRecovery = (resource: SessionResource) => {
+      const source = resource.sessionSnapshot;
+      return (
+        source?.id === recovery.id &&
+        source.provider === recovery.provider &&
+        source.workspaceId === recovery.workspaceId &&
+        source.workspacePath === recovery.workspacePath &&
+        source.threadId === recovery.threadId &&
+        source.state === recovery.state &&
+        source.updatedAt === recovery.updatedAt &&
+        source.failureCount === recovery.failureCount
+      );
+    };
+    const hasActiveMatch = () =>
+      [...(this.liveResources.get(recovery.id) ?? [])].some(
+        (resource) => resource.active && belongsToRecovery(resource),
+      );
+    // A marker can identify recovery metadata, never prove that a live handle
+    // failed. Runtime failure disposal is the additional ownership evidence.
+    if (stillCurrent() && hasActiveMatch()) throw new Error('SESSION_RELEASE_UNCONFIRMED');
+    const resources = [...(this.liveResources.get(recovery.id) ?? [])].filter(
+      (resource) => !resource.active && belongsToRecovery(resource),
+    );
+    for (const resource of resources) {
+      resource.beginExplicitShutdown();
+      resource.dispose();
+      await this.confirmResourceRelease(resource, true);
+    }
+    if (stillCurrent() && hasActiveMatch()) throw new Error('SESSION_RELEASE_UNCONFIRMED');
+    // Shared session services/release evidence belong to the current owner.
+    // Recheck after every awaited process release before touching them.
+    if (
+      stillCurrent() &&
+      !this.sessions.has(recovery.id) &&
+      !this.liveResources.get(recovery.id)?.size &&
+      !this.resourceCreations.get(recovery.id)?.size &&
+      !this.writerAcquisitionTasks.get(recovery.id)?.size
+    ) {
+      this.retrieval?.release?.(recovery.id);
+      if (resources.length) {
+        this.runtimeReleases?.confirm(recovery);
+        this.confirmedWorkspaceReleases.add(recovery.id);
+      }
+    }
+  }
+
   /** Forget requires actual release, including resources still starting or already closing. */
   async releaseForForget(session: RelaySessionSnapshot): Promise<void> {
+    const existing = this.forgetReleases.get(session.id);
+    if (existing) return existing;
+    this.releasingSessions.add(session.id);
+    this.releaseEpochs.set(session.id, (this.releaseEpochs.get(session.id) ?? 0) + 1);
+    const task = Promise.resolve().then(() => this.releaseSessionResources(session));
+    this.forgetReleases.set(session.id, task);
+    try {
+      await task;
+    } finally {
+      if (this.forgetReleases.get(session.id) === task) this.forgetReleases.delete(session.id);
+      this.releasingSessions.delete(session.id);
+    }
+  }
+  private async releaseSessionResources(session: RelaySessionSnapshot): Promise<void> {
     let observedResource = false;
     for (const resource of this.liveResources.get(session.id) ?? []) {
       observedResource = true;
@@ -478,8 +596,10 @@ export class CodexSessionRuntime {
     }
     await Promise.allSettled([
       ...(this.resourceCreations.get(session.id) ?? []),
-      ...[this.writerAcquisitions.get(session.id)].filter((item) => item !== undefined),
+      ...(this.writerAcquisitionTasks.get(session.id) ?? []),
     ]);
+    while (this.writerAcquisitionTasks.get(session.id)?.size)
+      await Promise.allSettled([...(this.writerAcquisitionTasks.get(session.id) ?? [])]);
     for (const resource of this.liveResources.get(session.id) ?? []) {
       observedResource = true;
       resource.beginExplicitShutdown();
@@ -540,6 +660,16 @@ export class CodexSessionRuntime {
 
   /** Replaces only this session's app-server while retaining its durable root thread. */
   async recycle(session: RelaySessionSnapshot, now: string): Promise<RelaySessionSnapshot> {
+    const current = this.sessions.get(session.id);
+    // Stock legacy checkpoint cancellation is synchronous. Only its exact
+    // existing resource may close before the asynchronous admission check.
+    if (
+      session.account?.mode !== 'managed' &&
+      current?.accountKey === this.accountKey(session) &&
+      current.threadId === session.threadId
+    )
+      this.stop(session.id);
+    session = await this.accountSession(session);
     this.stop(session.id);
     return this.restore(session, now);
   }
@@ -634,6 +764,8 @@ export class CodexSessionRuntime {
     now: string,
     mayStart?: () => boolean,
   ): Promise<RelaySessionSnapshot> {
+    if (this.accountBoundary || session.account?.mode === 'managed')
+      session = await this.accountSession(session);
     this.scratch?.assertAvailable?.(session.id);
     const resumeRequested = this.retrieval?.needsResume?.(session);
     if (resumeRequested === true || (resumeRequested && (await resumeRequested))) {
@@ -687,6 +819,7 @@ export class CodexSessionRuntime {
     text: string,
     clientUserMessageId: string,
   ): Promise<string> {
+    session = await this.accountSession(session);
     const policy = await this.requireExecutorAdmission?.(session.id, childThreadId);
     const resource = this.sessions.get(session.id);
     if (!resource) throw new Error('CODEX_SESSION_NOT_RUNNING');
@@ -791,27 +924,52 @@ export class CodexSessionRuntime {
     return this.sessions.get(sessionId)?.active === true;
   }
 
-  async ensureWriter(session: RelaySessionSnapshot, now: string): Promise<WriterAcquisition> {
+  ensureWriter(session: RelaySessionSnapshot, now: string): Promise<WriterAcquisition> {
+    if (this.releasingSessions.has(session.id))
+      return Promise.reject(new Error('CODEX_SESSION_START_FENCED'));
+    const assertCurrent = this.creationFence(session.id);
+    const tasks =
+      this.writerAcquisitionTasks.get(session.id) ?? new Set<Promise<WriterAcquisition>>();
+    const task = Promise.resolve()
+      .then(() => this.ensureWriterCurrent(session, now, assertCurrent))
+      .finally(() => {
+        tasks.delete(task);
+        if (!tasks.size) this.writerAcquisitionTasks.delete(session.id);
+      });
+    tasks.add(task);
+    this.writerAcquisitionTasks.set(session.id, tasks);
+    return task;
+  }
+  private async ensureWriterCurrent(
+    session: RelaySessionSnapshot,
+    now: string,
+    assertCurrent: () => void,
+  ): Promise<WriterAcquisition> {
+    assertCurrent();
+    session = await this.accountSession(session);
+    assertCurrent();
     this.scratch?.assertAvailable?.(session.id);
     if (this.ownsWriter(session.id)) return { session, replacementCreated: false };
-    const inflight = this.writerAcquisitions.get(session.id);
+    const key = this.accountKey(session);
+    const inflight = this.writerAcquisitions.get(key);
     if (inflight) return inflight;
-    const acquisition = this.acquireWriter(session, now);
-    this.writerAcquisitions.set(session.id, acquisition);
+    const acquisition = this.acquireWriter(session, now, assertCurrent);
+    this.writerAcquisitions.set(key, acquisition);
     try {
       return await acquisition;
     } finally {
-      if (this.writerAcquisitions.get(session.id) === acquisition)
-        this.writerAcquisitions.delete(session.id);
+      if (this.writerAcquisitions.get(key) === acquisition) this.writerAcquisitions.delete(key);
     }
   }
 
   private async acquireWriter(
     session: RelaySessionSnapshot,
     now: string,
+    assertCurrent: () => void,
   ): Promise<WriterAcquisition> {
     try {
-      const restored = await this.restoreWithOutcome(session, now);
+      const restored = await this.restoreWithOutcome(session, now, assertCurrent);
+      assertCurrent();
       return { session: restored.session, replacementCreated: restored.replacementCreated };
     } catch (error) {
       if (error instanceof WorkspaceSessionConflict) throw error;
@@ -820,12 +978,14 @@ export class CodexSessionRuntime {
   }
 
   async interruptTurn(session: RelaySessionSnapshot, turnId: string): Promise<void> {
+    session = await this.accountSession(session);
     const resource = this.sessions.get(session.id);
     if (!resource || !session.threadId) throw new Error('CODEX_SESSION_NOT_RUNNING');
     await resource.process.rpc.request('turn/interrupt', { threadId: session.threadId, turnId });
   }
 
   async interruptExecutor(session: RelaySessionSnapshot, threadId: string): Promise<boolean> {
+    session = await this.accountSession(session);
     const resource = this.sessions.get(session.id);
     if (!resource) throw new Error('CODEX_SESSION_NOT_RUNNING');
     const history = await this.decodeHistory(resource.process, threadId, resource);
@@ -848,6 +1008,7 @@ export class CodexSessionRuntime {
     }[] = [],
     executor?: { threadId: string; taskPath: string },
   ): Promise<boolean> {
+    session = await this.accountSession(session);
     // A user-confirmed Close already quiesced this root. Reopening it solely
     // for takeover would conflict with the incoming workspace's running slot.
     if (
@@ -1080,6 +1241,7 @@ export class CodexSessionRuntime {
     text: string,
     clientUserMessageId?: string,
   ): Promise<void> {
+    session = await this.accountSession(session);
     this.scratch?.assertAvailable?.(session.id);
     const resource = this.sessions.get(session.id);
     if (!resource || !session.threadId) throw new Error('CODEX_SESSION_NOT_RUNNING');
@@ -1126,6 +1288,7 @@ export class CodexSessionRuntime {
       : null;
   }
   async readPlanMeasurement(session: RelaySessionSnapshot) {
+    session = await this.accountSession(session);
     const resource = this.sessions.get(session.id);
     if (!resource?.active || !session.threadId || resource.threadId !== session.threadId)
       throw new Error('CODEX_SESSION_NOT_RUNNING');
@@ -1153,11 +1316,19 @@ export class CodexSessionRuntime {
 
   /** Activity needs status, not turn history (untouched threads may not support list_turns). */
   async readActivity(session: RelaySessionSnapshot): Promise<{ active: boolean }> {
+    session = await this.accountSession(session);
     if (!session.threadId) throw new Error('CODEX_THREAD_ID_MISSING');
     const owned = this.sessions.get(session.id);
     const process =
       owned?.process ??
-      this.launch({ profile: session.profile, cwd: this.readerCwd ?? session.workspacePath });
+      (await this.launch({
+        ...(this.accountBoundary ? { session } : {}),
+        profile: session.profile,
+        cwd:
+          session.account?.mode === 'managed'
+            ? session.workspacePath
+            : (this.readerCwd ?? session.workspacePath),
+      }));
     try {
       if (!owned)
         await process.rpc.request('initialize', {
@@ -1203,6 +1374,7 @@ export class CodexSessionRuntime {
     turns: HistoryTurn[];
     activeTurnId: string | null;
   }> {
+    session = await this.accountSession(session);
     if (!session.threadId) throw new Error('CODEX_THREAD_ID_MISSING');
     this.historyShutdown.signal.throwIfAborted();
     const owned = this.sessions.get(session.id);
@@ -1210,19 +1382,21 @@ export class CodexSessionRuntime {
       return this.historyUntilShutdown(() =>
         this.decodeHistory(owned.process, session.threadId!, owned),
       );
-    const existing = this.historyReads.get(session.id);
+    const key = this.accountKey(session);
+    const existing = this.historyReads.get(key);
     if (existing) return existing;
     const read = this.readDetachedHistory(session);
-    this.historyReads.set(session.id, read);
+    this.historyReads.set(key, read);
     try {
       return await read;
     } finally {
-      if (this.historyReads.get(session.id) === read) this.historyReads.delete(session.id);
+      if (this.historyReads.get(key) === read) this.historyReads.delete(key);
     }
   }
 
   /** Read-only ownership observation: no detached reader, model turn, resume or interruption. */
   async readExecutorTopology(session: RelaySessionSnapshot) {
+    session = await this.accountSession(session);
     const resource = this.sessions.get(session.id);
     if (!resource?.active || !session.threadId || resource.threadId !== session.threadId)
       return { kind: 'unavailable' as const, code: 'ROOT_BINDING_MISMATCH' };
@@ -1286,6 +1460,7 @@ export class CodexSessionRuntime {
 
   /** Bounded reconciliation port for direct spawned children only. */
   async listDirectChildren(session: RelaySessionSnapshot): Promise<readonly DirectChildThread[]> {
+    session = await this.accountSession(session);
     if (!session.threadId) throw new Error('CODEX_THREAD_ID_MISSING');
     const owned = this.sessions.get(session.id);
     if (!owned) return [];
@@ -1299,24 +1474,28 @@ export class CodexSessionRuntime {
   private async readDetachedChildTopology(
     session: RelaySessionSnapshot,
   ): Promise<readonly DirectChildThread[]> {
-    const existing = this.childTopologyReads.get(session.id);
+    const key = this.accountKey(session);
+    const existing = this.childTopologyReads.get(key);
     if (existing) return existing;
     const read = this.readDetachedChildTopologyOnce(session);
-    this.childTopologyReads.set(session.id, read);
+    this.childTopologyReads.set(key, read);
     try {
       return await read;
     } finally {
-      if (this.childTopologyReads.get(session.id) === read)
-        this.childTopologyReads.delete(session.id);
+      if (this.childTopologyReads.get(key) === read) this.childTopologyReads.delete(key);
     }
   }
 
   private async readDetachedChildTopologyOnce(
     session: RelaySessionSnapshot,
   ): Promise<readonly DirectChildThread[]> {
-    const process = this.launch({
+    const process = await this.launch({
+      ...(this.accountBoundary ? { session } : {}),
       profile: session.profile,
-      cwd: this.readerCwd ?? session.workspacePath,
+      cwd:
+        session.account?.mode === 'managed'
+          ? session.workspacePath
+          : (this.readerCwd ?? session.workspacePath),
     });
     try {
       await process.rpc.request('initialize', {
@@ -1474,6 +1653,7 @@ export class CodexSessionRuntime {
     session: RelaySessionSnapshot,
     child: Pick<DirectChildThread, 'id' | 'taskPath' | 'status' | 'qualified'>,
   ): Promise<readonly OwnedChildProcess[]> {
+    session = await this.accountSession(session);
     const owned = this.sessions.get(session.id);
     if (!owned) return [];
     let active: readonly OwnedChildProcess[];
@@ -1561,6 +1741,7 @@ export class CodexSessionRuntime {
     actionId?: string,
     expected?: Pick<OwnedChildProcess, 'itemId' | 'osPid'>,
   ): Promise<boolean> {
+    session = await this.accountSession(session);
     const owned = this.sessions.get(session.id);
     if (!owned) return false;
     if (actionId && owned.completedProcessActions.has(actionId))
@@ -1685,9 +1866,13 @@ export class CodexSessionRuntime {
   }> {
     // A reader is intentionally not a SessionResource: it owns no subscriptions,
     // runtime registration, plan lease, or writer state and is closed on every path.
-    const process = this.launch({
+    const process = await this.launch({
+      ...(this.accountBoundary ? { session } : {}),
       profile: session.profile,
-      cwd: this.readerCwd ?? session.workspacePath,
+      cwd:
+        session.account?.mode === 'managed'
+          ? session.workspacePath
+          : (this.readerCwd ?? session.workspacePath),
     });
     try {
       return await this.historyUntilShutdown(async () => {
@@ -1763,15 +1948,31 @@ export class CodexSessionRuntime {
   async restoreWithOutcome(
     session: RelaySessionSnapshot,
     now: string,
+    admission?: () => void,
+    eligibility: Pick<RelaySessionSnapshot, 'id' | 'threadId' | 'state'> = session,
   ): Promise<RestoreSessionResult> {
+    const releaseFence = this.creationFence(session.id);
+    const assertCurrent = () => {
+      releaseFence();
+      admission?.();
+    };
+    session = await this.accountSession(session);
+    assertCurrent();
+    if (eligibility.id !== session.id || eligibility.threadId !== session.threadId)
+      throw new Error('CODEX_SESSION_START_FENCED');
+    // Eligibility predates the durable recovering marker; all grant, policy and
+    // other operational fields still come from current admission above.
+    const recoverySource = { ...session, state: eligibility.state };
     if (!session.threadId) throw new Error('CODEX_THREAD_ID_MISSING');
-    const resource = await this.createResource(session);
+    const resource = await this.createResource(session, 'execution', assertCurrent);
     try {
+      assertCurrent();
       await resource.process.rpc.request('initialize', {
         clientInfo: { name: 'gestalt-mobile', version: '0.1.0' },
         capabilities: { experimentalApi: true },
       });
       await this.prepareRetrieval(resource, session);
+      assertCurrent();
       let result: RestoreSessionResult;
       let missingRollout: unknown;
       try {
@@ -1791,7 +1992,8 @@ export class CodexSessionRuntime {
           replacementCreated: false,
         };
       } catch (error) {
-        if (!canRebindMissingRollout(session, error)) throw error;
+        assertCurrent();
+        if (!canRebindMissingRollout(recoverySource, error)) throw error;
         missingRollout = error;
         // The retained rollout is absent: this authorized replacement is a
         // fresh instruction boundary, using the already-owned capability state.
@@ -1805,22 +2007,27 @@ export class CodexSessionRuntime {
           session,
           resource.skillsConfig,
           resource.modelConfig,
+          assertCurrent,
         );
-        result = rebindMissingRollout(session, error, replacementThreadId, now);
+        result = rebindMissingRollout(recoverySource, error, replacementThreadId, now);
         resource.historyKnownEmpty = true;
       }
       resource.threadId = result.session.threadId!;
+      assertCurrent();
       if (resource.retrieval) this.retrieval?.bound?.(resource.retrieval, resource.threadId);
       await this.verifyRetrieval(resource, session, result.replacementCreated);
       await this.scratch?.associateProviderThread(session, 'codex', resource.threadId!);
+      assertCurrent();
       if (result.replacementCreated && resource.threadId !== result.session.threadId)
-        result = rebindMissingRollout(session, missingRollout, resource.threadId!, now);
+        result = rebindMissingRollout(recoverySource, missingRollout, resource.threadId!, now);
       this.sessions.get(session.id)?.dispose();
       this.sessions.set(session.id, resource);
       await this.writePendingThreadName(session.id);
+      assertCurrent();
       return { ...result, session: this.withEffectiveRetrieval(result.session, resource) };
     } catch (error) {
       resource.dispose();
+      void this.confirmResourceRelease(resource).catch(() => undefined);
       throw error;
     }
   }
@@ -2000,9 +2207,11 @@ export class CodexSessionRuntime {
   private createResource(
     session: RelaySessionSnapshot,
     purpose: 'execution' | 'takeover' = 'execution',
+    assertCurrent: () => void = this.creationFence(session.id),
   ): Promise<SessionResource> {
+    assertCurrent();
     this.scratch?.assertAvailable?.(session.id);
-    const task = this.createResourceInner(session, purpose);
+    const task = this.createResourceInner(session, purpose, assertCurrent);
     const pending = this.resourceCreations.get(session.id) ?? new Set();
     pending.add(task);
     this.resourceCreations.set(session.id, pending);
@@ -2018,7 +2227,9 @@ export class CodexSessionRuntime {
   private async createResourceInner(
     session: RelaySessionSnapshot,
     purpose: 'execution' | 'takeover',
+    assertCurrent: () => void,
   ): Promise<SessionResource> {
+    assertCurrent();
     this.runtimeReleases?.invalidate(session.id);
     if (purpose === 'execution') this.scratch?.reserveRuntime?.(session);
     this.confirmedWorkspaceReleases.delete(session.id);
@@ -2042,7 +2253,9 @@ export class CodexSessionRuntime {
       const scratch = await this.scratch?.allocate(session);
       const scratchLease = (borrowed = await this.scratch?.borrow?.(session));
       this.scratch?.assertAvailable?.(session.id);
-      const process = this.launch({
+      assertCurrent();
+      const process = await this.launch({
+        ...(this.accountBoundary ? { session } : {}),
         profile: session.profile,
         cwd: session.workspacePath,
         ...(lease ||
@@ -2082,6 +2295,8 @@ export class CodexSessionRuntime {
         },
       );
       launched = true;
+      resource.accountKey = this.accountKey(session);
+      resource.sessionSnapshot = session;
       resource.scratchLease = scratchLease;
       const live = this.liveResources.get(session.id) ?? new Set();
       live.add(resource);

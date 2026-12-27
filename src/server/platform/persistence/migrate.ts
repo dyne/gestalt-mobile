@@ -36,6 +36,26 @@ function migrateWorkspaceGitDefaults(database: DatabaseSync): void {
 export function migrate(database: DatabaseSync): void {
   database.exec(schema);
   database.exec(
+    'CREATE TABLE IF NOT EXISTS account_installation_state (id INTEGER PRIMARY KEY CHECK(id=1), managed INTEGER NOT NULL CHECK(managed=1))',
+  );
+  // No FK: creation reserves before publication and a failed publication retains its fence.
+  database.exec(
+    'CREATE TABLE IF NOT EXISTS session_account_bindings (session_id TEXT PRIMARY KEY, account_json TEXT NOT NULL)',
+  );
+  database.exec(`CREATE TABLE IF NOT EXISTS session_account_invalidations (session_id TEXT PRIMARY KEY);
+    CREATE TRIGGER IF NOT EXISTS invalidate_deleted_managed_session AFTER DELETE ON relay_sessions
+    WHEN EXISTS (SELECT 1 FROM account_installation_state WHERE id=1) OR EXISTS (
+      SELECT 1 FROM session_account_bindings WHERE session_id=OLD.id AND account_json <> '{"mode":"legacy"}'
+    )
+    BEGIN INSERT OR IGNORE INTO session_account_invalidations(session_id) VALUES(OLD.id); END;
+    DROP TRIGGER IF EXISTS invalidate_deleted_session;
+    CREATE TRIGGER IF NOT EXISTS invalidated_session_insert BEFORE INSERT ON relay_sessions
+    WHEN EXISTS(SELECT 1 FROM session_account_invalidations WHERE session_id=NEW.id)
+    BEGIN SELECT RAISE(IGNORE); END;
+    CREATE TRIGGER IF NOT EXISTS invalidated_session_update BEFORE UPDATE ON relay_sessions
+    WHEN EXISTS(SELECT 1 FROM session_account_invalidations WHERE session_id=NEW.id)
+    BEGIN SELECT RAISE(IGNORE); END;`);
+  database.exec(
     'CREATE TABLE IF NOT EXISTS plan_continuity (identity TEXT PRIMARY KEY, state TEXT NOT NULL)',
   );
   database.exec(
@@ -144,6 +164,17 @@ export function migrate(database: DatabaseSync): void {
   const columns = database.prepare('PRAGMA table_info(relay_sessions)').all() as Array<{
     name: string;
   }>;
+  if (!columns.some((column) => column.name === 'account_json'))
+    database.exec(
+      `ALTER TABLE relay_sessions ADD COLUMN account_json TEXT NOT NULL DEFAULT '{"mode":"legacy"}'`,
+    );
+  // Retain every managed or uncertain row's installation evidence before a
+  // later deletion, including old/corrupt databases with a missing reservation.
+  database.exec(`INSERT OR IGNORE INTO account_installation_state (id,managed)
+    SELECT 1,1 WHERE EXISTS (
+      SELECT 1 FROM relay_sessions WHERE account_json <> '{"mode":"legacy"}'
+      UNION ALL SELECT 1 FROM session_account_bindings WHERE account_json <> '{"mode":"legacy"}'
+    )`);
   if (!columns.some((column) => column.name === 'effective_skill_selection_json'))
     database.exec('ALTER TABLE relay_sessions ADD COLUMN effective_skill_selection_json TEXT');
   if (!columns.some((column) => column.name === 'last_org_plan_json'))

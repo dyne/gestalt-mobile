@@ -5,6 +5,9 @@
  */
 
 import type { FastifyInstance } from 'fastify';
+import { createHash } from 'node:crypto';
+import { publicSession } from '../application/public-session.js';
+import type { RelaySessionSnapshot } from '../model/relay-session.js';
 import { idempotencyKey } from '../../../platform/http/idempotency.js';
 import { parseStartSessionRequest } from './request.js';
 import { startSession } from './use-case.js';
@@ -27,8 +30,6 @@ export function registerStartSession(
 ): void {
   app.post('/api/sessions', { bodyLimit: 4 * 1024 }, async (request, reply) => {
     const key = idempotencyKey(request.headers);
-    const prior = key ? deps.idempotency?.get('start-session', key) : null;
-    if (prior) return reply.code(prior.statusCode).send(JSON.parse(prior.body));
     const body = parseStartSessionRequest(request.body);
     if (!body)
       return reply.code(400).type('application/problem+json').send({
@@ -39,9 +40,80 @@ export function registerStartSession(
         code: 'INVALID_START_SESSION_REQUEST',
         retryable: false,
       });
+    const fingerprint = createHash('sha256').update(JSON.stringify(body)).digest('hex');
+    const prior = key ? deps.idempotency?.get('start-session', key) : null;
+    if (prior) {
+      try {
+        const cached = JSON.parse(prior.body) as {
+          fingerprint?: string;
+          response?: RelaySessionSnapshot;
+        } & RelaySessionSnapshot;
+        if (cached.fingerprint === fingerprint && cached.response)
+          return reply.code(prior.statusCode).send(publicSession(cached.response));
+        // Pre-binding receipts are compatible only with an omitted selection.
+        if (cached.fingerprint === undefined && body.selection === undefined && cached.id)
+          return reply.code(prior.statusCode).send(publicSession(cached));
+      } catch {
+        /* Corrupt receipts never become authority or echo their contents. */
+      }
+      return reply
+        .code(409)
+        .type('application/problem+json')
+        .send(
+          problem(
+            'IDEMPOTENCY_KEY_REUSED',
+            409,
+            'This request key belongs to different session settings. Use a new request key.',
+          ),
+        );
+    }
+    // Managed creation may already have reached the provider even when no
+    // success response was recorded. Never resolve a later default on retry.
+    const pending = key ? deps.idempotency?.get('start-session-request', key) : null;
+    if (pending) {
+      try {
+        const receipt = JSON.parse(pending.body) as { fingerprint?: unknown };
+        if (typeof receipt.fingerprint === 'string' && receipt.fingerprint !== fingerprint)
+          return reply
+            .code(409)
+            .type('application/problem+json')
+            .send(
+              problem(
+                'IDEMPOTENCY_KEY_REUSED',
+                409,
+                'This request key belongs to different session settings. Use a new request key.',
+              ),
+            );
+      } catch {
+        /* An uncertain receipt never permits another creation. */
+      }
+      return reply
+        .code(503)
+        .type('application/problem+json')
+        .send(
+          problem(
+            'OUTCOME_UNKNOWN',
+            503,
+            'This session creation is pending or uncertain. Review saved sessions before starting another.',
+          ),
+        );
+    }
     let started;
     try {
-      started = await startSession(body, deps);
+      started = await startSession(body, {
+        ...deps,
+        reserveAccount: deps.reserveAccount
+          ? (id, account) => {
+              if (account.mode === 'managed' && key && deps.idempotency) {
+                const receipt = JSON.stringify({ fingerprint, sessionId: id });
+                deps.idempotency.put('start-session-request', key, 503, receipt);
+                if (deps.idempotency.get('start-session-request', key)?.body !== receipt)
+                  throw new Error('OUTCOME_UNKNOWN');
+              }
+              deps.reserveAccount!(id, account);
+            }
+          : undefined,
+      });
     } catch (error) {
       deps.reportFailure?.('start-session', error);
       if (error instanceof WriterAcquisitionError) {
@@ -111,14 +183,38 @@ export function registerStartSession(
           );
       throw error;
     }
-    if (key) deps.idempotency?.put('start-session', key, 202, JSON.stringify(started));
-    return reply.code(202).send(started);
+    const response = publicSession(started);
+    if (key)
+      deps.idempotency?.put('start-session', key, 202, JSON.stringify({ fingerprint, response }));
+    return reply.code(202).send(response);
   });
 }
 
 /** Public guidance is allowlisted; runtime messages can contain private paths or credentials. */
 function sessionStartProblem(code: string) {
   switch (code) {
+    case 'MANAGED_UNSUPPORTED':
+    case 'OUTCOME_UNKNOWN':
+    case 'DOWNGRADE_DENIED':
+    case 'CREDENTIAL_STALE':
+    case 'SESSION_STALE':
+    case 'WORKSPACE_CHANGED':
+    case 'ISOLATION_UNPROVEN':
+    case 'REQUEST_INVALID':
+    case 'REVOKED':
+    case 'PRINCIPAL_MISMATCH':
+    case 'CAPABILITY_UNSUPPORTED':
+    case 'VERSION_UNSUPPORTED':
+    case 'BINDING_INVALID':
+    case 'BINDING_PERSISTENCE_UNAVAILABLE':
+    case 'ACCOUNT_UNAVAILABLE':
+    case 'ACCOUNT_REQUIRED':
+      return problem(
+        code,
+        503,
+        'The selected account cannot be verified. Check the host account configuration before trying again. Existing history is preserved.',
+        false,
+      );
     case 'SESSION_REPLACEMENT_CHANGED':
       return problem(
         code,

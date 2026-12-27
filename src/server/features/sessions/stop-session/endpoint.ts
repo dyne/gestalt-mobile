@@ -5,6 +5,7 @@
  */
 
 import type { FastifyInstance } from 'fastify';
+import { publicSession } from '../application/public-session.js';
 
 import { idempotencyKey } from '../../../platform/http/idempotency.js';
 import type { RelaySessionSnapshot } from '../model/relay-session.js';
@@ -27,13 +28,17 @@ export function registerStopSession(
     const key = idempotencyKey(request.headers);
     const scope = `stop-session:${id}`;
     const prior = key ? deps.idempotency?.get(scope, key) : null;
-    if (prior) return reply.code(prior.statusCode).send(JSON.parse(prior.body));
+    if (prior)
+      return reply
+        .code(prior.statusCode)
+        .send(publicSession(JSON.parse(prior.body) as RelaySessionSnapshot));
     const session = deps.find(id);
     if (!session) return reply.code(404).send({ code: 'SESSION_NOT_FOUND' });
     const stopped = deps.stop(session);
     deps.save(stopped);
     await deps.close(id);
-    if (key) deps.idempotency?.put(scope, key, 202, JSON.stringify(stopped));
-    return reply.code(202).send(stopped);
+    const response = publicSession(stopped);
+    if (key) deps.idempotency?.put(scope, key, 202, JSON.stringify(response));
+    return reply.code(202).send(response);
   });
 }

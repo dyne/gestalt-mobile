@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { RelaySessionSnapshot } from '../../features/sessions/model/relay-session.js';
+import { sessionAccountKey } from '../../features/sessions/model/account-binding.js';
 
 /** Finds root assignments without treating instruction strings or TOML tables as settings. */
 function replaceRootSetting(profile: string, key: string, value: string): string {
@@ -80,7 +81,9 @@ export class SessionModelConfig {
     }
     const directory = join(this.stateDirectory, 'agent-profiles');
     await mkdir(directory, { recursive: true, mode: 0o700 });
-    const name = createHash('sha256').update(session.id).digest('hex');
+    const name = createHash('sha256')
+      .update(session.account?.mode === 'managed' ? sessionAccountKey(session) : session.id)
+      .digest('hex');
     const path = join(directory, `${name}.toml`);
     const temporary = `${path}.${randomUUID()}.tmp`;
     try {

@@ -5,6 +5,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { publicSession } from '../application/public-session.js';
 import { WorkspaceSessionConflict } from '../application/workspace-conflict.js';
 import { RelaySession, type RelaySessionSnapshot } from '../model/relay-session.js';
 import {
@@ -78,7 +79,7 @@ export function createStartTurn(deps: StartTurnDependencies): SubmitSessionTurn 
           }
           const result = {
             statusCode: 202,
-            body: JSON.stringify({ fingerprint, response: started }),
+            body: JSON.stringify({ fingerprint, response: publicSession(started) }),
           };
           return result;
         });
@@ -171,7 +172,10 @@ async function startWithWriter(
         `start-turn:${session.id}`,
         key,
         202,
-        JSON.stringify({ fingerprint: fingerprintTurnInput(text), response: started }),
+        JSON.stringify({
+          fingerprint: fingerprintTurnInput(text),
+          response: publicSession(started),
+        }),
       );
     deps.onAccepted?.(started, key);
     if (current?.desiredState === 'stopped') deps.save(current);

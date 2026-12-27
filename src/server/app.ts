@@ -96,6 +96,17 @@ export type AppDependencies = {
   bootstrap?: BootstrapDependencies;
   recentThreads?: { list(): Promise<RecentThread[]> };
   sessionRoutes?: {
+    accounts?: Parameters<
+      typeof import('./features/sessions/start-session/use-case.js').startSession
+    >[1]['accounts'];
+    reserveAccount?: Parameters<
+      typeof import('./features/sessions/start-session/use-case.js').startSession
+    >[1]['reserveAccount'];
+    catalogsForSession?: Parameters<
+      typeof import('./features/sessions/start-session/use-case.js').startSession
+    >[1]['catalogsForSession'];
+    sessionModelsFor?(session: RelaySessionSnapshot): Promise<string[]>;
+    validateRestore?(session: RelaySessionSnapshot): Promise<RelaySessionSnapshot>;
     createId(): string;
     now(): string;
     save(session: RelaySessionSnapshot): void;
@@ -180,6 +191,10 @@ export type AppDependencies = {
       clientUserMessageId?: string,
     ): Promise<void>;
     restore?(session: RelaySessionSnapshot): Promise<RestoreSessionResult | RelaySessionSnapshot>;
+    cleanupFailedRestore?(
+      recovery: RelaySessionSnapshot,
+      stillCurrent: () => boolean,
+    ): void | Promise<void>;
     ownsWriter?(sessionId: string): boolean;
     promoteRecent?(thread: RecentThread): Promise<RelaySessionSnapshot>;
     release?(session: RelaySessionSnapshot): RelaySessionSnapshot;
