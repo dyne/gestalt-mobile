@@ -334,6 +334,54 @@ describe('scoped host artifacts', () => {
     }
   });
 
+  it('includes the trailing newline in the manifest limit and reopens the maximum size', async () => {
+    const f = await targetFixture();
+    const visual = await visualArtifacts();
+    const original = visual.artifacts.find((artifact) => artifact.id === visual.originalId)!;
+    const ids = Array.from({ length: 16 }, (_, i) => String(i).padStart(38, 'a'));
+    const artifacts = Array.from({ length: 16 }, () => ({
+      ...original,
+      id: randomUUID(),
+      name: 'a',
+      visual: {
+        ...original.visual!,
+        assertionIds: ids,
+        assertions: ids.map((id) => ({
+          id,
+          region: [0, 0, 1, 1] as [number, number, number, number],
+        })),
+      },
+    }));
+    artifacts[0].name += 'a'.repeat(32768 - Buffer.byteLength(JSON.stringify(artifacts)));
+    expect(artifactListSchema.safeParse(artifacts).success).toBe(false);
+    artifacts[0].name = artifacts[0].name.slice(1);
+    expect(artifactListSchema.safeParse(artifacts).success).toBe(true);
+    f.transport.artifacts = artifacts;
+    for (const artifact of artifacts)
+      f.transport.artifactContent.set(artifact.id, visual.content.get(visual.originalId)!);
+    const { runId } = (await f.start()) as HostTestResult;
+    expect((await f.finish(runId)).state).toBe('passed');
+    expect((await stat(join(f.evidence, runId, 'artifact-manifest.json'))).size).toBe(32768);
+    await f.runner.close();
+    const restarted = new LocalHostTestRunner(
+      f.evidence,
+      f.completed,
+      async () => [f.suite],
+      undefined,
+      [f.binding],
+    );
+    cleanups.push(() => restarted.close());
+    await restarted.initialize();
+    expect(await restarted.request(f.owner, { operation: 'status', runId })).toMatchObject({
+      state: 'passed',
+      evidence: { eligible: true },
+    });
+    expect(await restarted.request(f.owner, { operation: 'artifacts', runId })).toMatchObject({
+      artifacts,
+    });
+    expect(f.transport.executions).toBe(1);
+  });
+
   it('keeps duplicate names and artifact IDs scoped to their run', async () => {
     const f = await artifactFixture();
     const first = (await f.retrieve(f.previewId)) as StagedArtifact;
@@ -1350,6 +1398,56 @@ describe('host-bound process target contract', () => {
       observe.mockRestore();
     }
   });
+
+  it.each(['immediate', 'delayed', 'abandoned'] as const)(
+    'recovers from %s observation rejection without submitting again',
+    async (timing) => {
+      const f = await targetFixture();
+      f.transport.loseAcknowledgement = true;
+      const requestId = randomUUID();
+      const completion = Promise.withResolvers<null>();
+      const attachment = Promise.withResolvers<void>();
+      const observe = vi
+        .spyOn(f.transport, 'reconcile')
+        .mockResolvedValueOnce({ state: 'unknown' })
+        .mockImplementationOnce(async () => {
+          if (timing === 'abandoned') await attachment.promise;
+          if (timing !== 'delayed') completion.reject(new Error('observation lost'));
+          return { state: 'running', completion: completion.promise };
+        });
+      try {
+        const { runId } = (await f.start(requestId)) as HostTestResult;
+        await vi.waitFor(() => expect(f.completed).toHaveBeenCalledTimes(1));
+        const attached = await f.runner.request(f.owner, { operation: 'status', runId });
+        expect(observe).toHaveBeenCalledTimes(2);
+        if (timing === 'abandoned') {
+          expect(attached).toMatchObject({ state: 'interrupted' });
+          attachment.resolve();
+          await observe.mock.results[1].value;
+        } else {
+          if (timing === 'delayed') {
+            expect(attached).toMatchObject({ state: 'running' });
+            completion.reject(new Error('observation lost'));
+          }
+          await vi.waitFor(() => expect(f.completed).toHaveBeenCalledTimes(2));
+        }
+        expect(f.runner.supervisionSummary(f.owner.sessionId).running).toBe(0);
+        expect(await f.start(requestId)).toMatchObject({
+          runId,
+          state: 'passed',
+          target: { outcome: 'completed' },
+          evidence: { eligible: true },
+        });
+        expect(observe).toHaveBeenCalledTimes(3);
+        expect(f.transport.executions).toBe(1);
+      } finally {
+        attachment.resolve();
+        completion.resolve(null);
+        await Promise.allSettled(observe.mock.results.map((result) => result.value));
+        observe.mockRestore();
+      }
+    },
+  );
 
   it('confirms cancellation without executing queued target work', async () => {
     const f = await targetFixture();

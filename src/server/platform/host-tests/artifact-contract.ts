@@ -60,7 +60,7 @@ export const artifactListSchema = z
     if (
       ids.size !== artifacts.length ||
       artifacts.reduce((sum, artifact) => sum + artifact.bytes, 0) > 32 * 1024 * 1024 ||
-      Buffer.byteLength(JSON.stringify(artifacts)) > 32768
+      Buffer.byteLength(JSON.stringify(artifacts) + '\n') > 32768
     )
       context.addIssue({
         code: 'custom',
