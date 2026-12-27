@@ -67,7 +67,7 @@ export class SqliteWorkspaceLifecycle {
       )
       .all(session.id) as { id: string; workspace_path: string; provider: string | null }[]) {
       if (
-        isLlmProvider(other.provider ?? 'codex') &&
+        (other.provider === 'codex-managed-v1' || isLlmProvider(other.provider ?? 'codex')) &&
         canonicalSessionWorkspace(other.workspace_path) === path
       )
         throw new WorkspaceSessionConflict('SESSION_WORKSPACE_BUSY', other.id);

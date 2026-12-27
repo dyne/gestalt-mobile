@@ -189,7 +189,7 @@ export class SqliteSessionRepository {
           this.workspaceLifecycle
             ? canonicalSessionWorkspace(session.workspacePath)
             : session.workspacePath,
-          session.provider,
+          account.mode === 'managed' ? 'codex-managed-v1' : session.provider,
           session.profile,
           session.model ?? null,
           session.branch ?? null,
@@ -226,7 +226,7 @@ export class SqliteSessionRepository {
         'SELECT r.*, b.account_json AS reserved_account_json FROM relay_sessions r LEFT JOIN session_account_bindings b ON b.session_id=r.id WHERE r.id = ?',
       )
       .get(id) as Row | undefined;
-    const provider = row?.provider ?? 'codex';
+    const provider = row?.provider === 'codex-managed-v1' ? 'codex' : (row?.provider ?? 'codex');
     if (row && this.accountInvalidated(id)) throw new Error('BINDING_INVALID');
     return row && isLlmProvider(provider) ? map(row, provider, readAccount(row, provider)) : null;
   }
@@ -239,7 +239,7 @@ export class SqliteSessionRepository {
         .all() as Row[]
     ).flatMap((row) => {
       if (this.accountInvalidated(row.id)) return [];
-      const provider = row.provider ?? 'codex';
+      const provider = row.provider === 'codex-managed-v1' ? 'codex' : (row.provider ?? 'codex');
       if (!isLlmProvider(provider)) return [];
       let account: SessionAccount;
       try {
@@ -293,6 +293,8 @@ function parseAccountJson(value: string): SessionAccount {
 
 function readAccount(row: Row, provider: LlmProvider): SessionAccount {
   const account = parseAccountJson(row.account_json);
+  if (row.provider === 'codex-managed-v1' && account.mode !== 'managed')
+    throw new Error('BINDING_INVALID');
   if (account.mode === 'managed' && (provider !== 'codex' || account.binding.sessionRef !== row.id))
     throw new Error('BINDING_INVALID');
   if (row.reserved_account_json === null) {

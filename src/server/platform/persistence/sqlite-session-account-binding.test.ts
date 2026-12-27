@@ -92,6 +92,7 @@ it.each([
           break;
         }
         case 'migration reset':
+          db.exec('DROP TRIGGER managed_provider_insert; DROP TRIGGER managed_provider_update');
           db.exec('ALTER TABLE relay_sessions DROP COLUMN account_json');
           break;
       }
@@ -117,6 +118,8 @@ it('denies a stored managed binding on an unsupported provider', () => {
     migrate(db);
     const repository = new SqliteSessionRepository(db);
     repository.save(session('managed', managed));
+    // Simulate out-of-band corruption beyond the cooperative old-writer fence.
+    db.exec('DROP TRIGGER managed_provider_update');
     db.prepare('UPDATE relay_sessions SET provider=? WHERE id=?').run('other-provider', 'managed');
     expect(repository.find('managed')).toBeNull();
     expect(repository.list()).toEqual([]);
