@@ -5,6 +5,11 @@
  */
 
 import { gitCommitTool } from '../shared/contracts/git-commit.js';
+import { githubOperationTool } from '../shared/contracts/github-operation.js';
+import {
+  ScopedGitHubOperations,
+  type GitHubHostConnection,
+} from './platform/accounts/github-host.js';
 import { gitSettingsStore } from './platform/persistence/git-commit-settings.js';
 import { commitEnvironment } from './platform/git/commit-environment.js';
 import { commitStaged, testSigning } from './platform/git/staged-commit.js';
@@ -265,6 +270,8 @@ const checkpointDiagnostic = debuglog('gestalt-mobile:checkpoint');
 const attentionDiagnostic = debuglog('gestalt-mobile:attention');
 
 export type ComposeRelayAppOptions = {
+  /** Private manager GitHub broker, independent of the selected Codex account. */
+  githubHost?: GitHubHostConnection;
   /** Trusted account-host adapter; never constructed from request or workspace configuration. */
   accountHost?: AccountHostConnection;
   root: string;
@@ -1436,6 +1443,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     },
   });
   let closing = false;
+  const githubOperations = new ScopedGitHubOperations();
   let runtime: CodexSessionRuntime | null = null;
   const takeover = new SupervisionTakeover({
     store: takeoverStore,
@@ -1738,6 +1746,18 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         (sessionId, notification, origin) => {
           const occurredAt = new Date().toISOString();
           if (
+            notification.method === 'turn/completed' &&
+            origin.runtimeId &&
+            origin.physicalThreadId &&
+            origin.physicalTurnId
+          )
+            githubOperations.closeTurn(
+              sessionId,
+              origin.runtimeId,
+              origin.physicalThreadId,
+              origin.physicalTurnId,
+            );
+          if (
             notification.method === 'thread/goal/updated' ||
             notification.method === 'thread/goal/cleared'
           ) {
@@ -2012,7 +2032,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               journal.append(sessionId, 'session.updated', completedSession, occurredAt),
             );
         },
-        async (sessionId, request, origin, respond) => {
+        async (sessionId, request, origin, respond, requestSignal) => {
           let rawInteraction = toPendingInteraction(request);
           const compactCheckpointKind = compactOrgPlanCheckpointKind(request);
           if (compactCheckpointKind || rawInteraction?.kind === 'orgPlanCheckpoint') {
@@ -2083,6 +2103,56 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             !!session.activeTurnId &&
             origin.physicalThreadId === session.threadId &&
             origin.physicalTurnId === session.activeTurnId;
+          if (request.method === 'item/tool/call' && toolCall?.tool === githubOperationTool.name) {
+            const active = (write: boolean) => {
+              const current = sessions.find(sessionId);
+              if (
+                !current ||
+                requestSignal.aborted ||
+                current.desiredState !== 'active' ||
+                current.workspaceId !== session.workspaceId ||
+                current.workspacePath !== session.workspacePath ||
+                current.threadId !== session.threadId ||
+                !origin.runtimeId ||
+                runtime?.hasRuntime(sessionId, origin.runtimeId) !== true ||
+                (write && current.executionPolicy?.sandbox === 'read-only')
+              )
+                return false;
+              if (origin.kind === 'root')
+                return currentRoot && current.activeTurnId === origin.physicalTurnId;
+              return (
+                origin.kind === 'child' &&
+                !!origin.physicalThreadId &&
+                !!origin.physicalTurnId &&
+                runtime?.hasActiveChildTurn(
+                  sessionId,
+                  origin.physicalThreadId,
+                  origin.physicalTurnId,
+                ) === true
+              );
+            };
+            const result = await githubOperations.execute(
+              options.githubHost,
+              {
+                sessionRef: sessionId,
+                workspaceRef: session.workspaceId,
+                workspacePath: session.workspacePath,
+                callerRef: origin.physicalThreadId ?? '',
+                turnRef: origin.physicalTurnId ?? '',
+                rootRef: session.threadId ?? '',
+                runtimeRef: origin.runtimeId ?? '',
+              },
+              active,
+              toolCall.arguments,
+              requestSignal,
+            );
+            return (
+              respond({
+                success: !('error' in result),
+                contentItems: [{ type: 'inputText', text: JSON.stringify(result) }],
+              }) === true
+            );
+          }
           if (request.method === 'item/tool/call' && toolCall?.tool === gitCommitTool.name) {
             const active = () => {
               const current = sessions.find(sessionId);
@@ -2916,6 +2986,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       : undefined,
     releaseWriter: runtime
       ? async (id) => {
+          githubOperations.closeSession(id);
           providerRecovery.cancel(id);
           dismissPendingInteractions(id, new Date().toISOString());
           const session = sessions.find(id);
@@ -3050,6 +3121,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     return RelaySession.rehydrate(session).release(new Date().toISOString()).snapshot;
   };
   const closeReleasedSession = async (id: string) => {
+    githubOperations.closeSession(id);
     providerRecovery.cancel(id);
     autopilot.cancel(id, 'sessionEnded');
     await hostTests?.cancelSession(id);
@@ -4287,6 +4359,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   // history RPC must not keep us from reaching the normal runtime cleanup.
   app.addHook('preClose', async () => {
     closing = true;
+    githubOperations.close();
     replacementShutdown.abort();
     providerRecovery.dispose();
     runtime?.cancelHistoryReads();

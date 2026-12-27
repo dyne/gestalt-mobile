@@ -16,6 +16,143 @@ import {
 } from './json-rpc-client.js';
 
 describe('JsonRpcClient', () => {
+  it('preserves one authorized handler and response for duplicate still-active wire IDs', async () => {
+    const input = new PassThrough(),
+      output = new PassThrough();
+    const client = new JsonRpcClient(input, output);
+    const held = Promise.withResolvers<unknown>();
+    const requests: Array<{ instance?: symbol }> = [];
+    const replies: unknown[] = [];
+    const settlements: unknown[] = [];
+    client.onServerRequest((request) => {
+      requests.push(request);
+      return requests.length === 1 ? held.promise : { reused: true };
+    });
+    client.onServerResponseSettled((settlement) => settlements.push(settlement));
+    output.on('data', (bytes) => replies.push(JSON.parse(bytes.toString())));
+    const line = JSON.stringify({ jsonrpc: '2.0', id: 13, method: 'item/tool/call', params: {} });
+    try {
+      input.write(line + '\n' + line + '\n');
+      expect(requests).toHaveLength(1);
+      expect(replies).toEqual([]);
+      held.resolve({ original: true });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(replies).toEqual([{ jsonrpc: '2.0', id: 13, result: { original: true } }]);
+      expect(settlements).toEqual([
+        { id: 13, outcome: 'resultWritten', instance: requests[0]!.instance },
+      ]);
+      input.end(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          method: 'serverRequest/resolved',
+          params: { requestId: 13 },
+        }) +
+          '\n' +
+          line +
+          '\n',
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(requests).toHaveLength(2);
+      expect(replies).toEqual([
+        { jsonrpc: '2.0', id: 13, result: { original: true } },
+        { jsonrpc: '2.0', id: 13, result: { reused: true } },
+      ]);
+      expect(settlements).toEqual([
+        { id: 13, outcome: 'resultWritten', instance: requests[0]!.instance },
+        { id: 13, outcome: 'resultWritten', instance: requests[1]!.instance },
+      ]);
+      expect(requests[0]!.instance).not.toBe(requests[1]!.instance);
+    } finally {
+      held.resolve(null);
+      await held.promise;
+      input.destroy();
+      output.destroy();
+    }
+  });
+  it('registers a server request before a same-chunk cancellation notification', async () => {
+    const input = new PassThrough(),
+      output = new PassThrough();
+    const client = new JsonRpcClient(input, output);
+    const order: string[] = [];
+    const held = Promise.withResolvers<unknown>();
+    client.onServerRequest(() => {
+      order.push('request');
+      return held.promise;
+    });
+    client.onNotification((notification) => order.push(notification.method));
+    try {
+      input.end(
+        [
+          JSON.stringify({ jsonrpc: '2.0', id: 13, method: 'item/tool/call', params: {} }),
+          JSON.stringify({
+            jsonrpc: '2.0',
+            method: 'serverRequest/resolved',
+            params: { requestId: 13 },
+          }),
+        ].join('\n') + '\n',
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(order).toEqual(['request', 'serverRequest/resolved']);
+    } finally {
+      held.resolve(null);
+      await held.promise;
+      input.destroy();
+      output.destroy();
+    }
+  });
+  it.each(['result', 'error'] as const)(
+    'suppresses a cleared request late %s after numeric ID reuse',
+    async (lateOutcome) => {
+      const input = new PassThrough(),
+        output = new PassThrough();
+      const client = new JsonRpcClient(input, output);
+      const old = Promise.withResolvers<unknown>();
+      const current = Promise.withResolvers<unknown>();
+      const requests: Array<{ instance?: symbol }> = [];
+      const settlements: Array<{ id: number; instance?: symbol }> = [];
+      const replies: unknown[] = [];
+      client.onServerRequest((request) => {
+        requests.push(request);
+        return requests.length === 1 ? old.promise : current.promise;
+      });
+      client.onServerResponseSettled((settlement) => settlements.push(settlement));
+      output.on('data', (bytes) => replies.push(JSON.parse(bytes.toString())));
+      try {
+        input.end(
+          [
+            JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'item/tool/call', params: {} }),
+            JSON.stringify({
+              jsonrpc: '2.0',
+              method: 'serverRequest/resolved',
+              params: { requestId: 3 },
+            }),
+            JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'item/tool/call', params: {} }),
+          ].join('\n') + '\n',
+        );
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(requests).toHaveLength(2);
+        expect(typeof requests[0]!.instance).toBe('symbol');
+        expect(requests[0]!.instance).not.toBe(requests[1]!.instance);
+        if (lateOutcome === 'result') old.resolve({ old: true });
+        else old.reject(new Error('CLEARED'));
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(replies).toEqual([]);
+        expect(settlements).toEqual([]);
+        current.resolve({ current: true });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(settlements).toEqual([
+          { id: 3, outcome: 'resultWritten', instance: requests[1]!.instance },
+        ]);
+        expect(replies).toEqual([{ jsonrpc: '2.0', id: 3, result: { current: true } }]);
+      } finally {
+        old.resolve(null);
+        current.resolve(null);
+        input.destroy();
+        output.destroy();
+        await Promise.allSettled([old.promise, current.promise]);
+      }
+    },
+  );
   it('classifies only the confirmed active-writer protocol response', () => {
     expect(new CodexJsonRpcError(-32600, 'Thread thread-1 already has an active writer').kind).toBe(
       CODEX_THREAD_WRITER_BUSY,
@@ -92,7 +229,7 @@ describe('JsonRpcClient', () => {
       await new Promise((resolve) => setImmediate(resolve));
       expect({ replies, settlements }).toEqual({
         replies: [{ jsonrpc: '2.0', id: 51, error: { message: 'HANDLER_FAILED' } }],
-        settlements: [{ id: 51, outcome: 'errorWritten' }],
+        settlements: [{ id: 51, outcome: 'errorWritten', instance: expect.any(Symbol) }],
       });
     } finally {
       input.destroy();
@@ -118,10 +255,17 @@ describe('JsonRpcClient', () => {
         `${JSON.stringify({ jsonrpc: '2.0', id: 52, method: 'item/tool/call', params: { name: 'tool' } })}\n`,
       );
       await new Promise((resolve) => setImmediate(resolve));
-      expect(requests).toEqual([{ id: 52, method: 'item/tool/call', params: { name: 'tool' } }]);
+      expect(requests).toEqual([
+        {
+          id: 52,
+          method: 'item/tool/call',
+          params: { name: 'tool' },
+          instance: expect.any(Symbol),
+        },
+      ]);
       expect({ replies, settlements }).toEqual({
         replies: [{ jsonrpc: '2.0', id: 52, result: { acknowledged: true } }],
-        settlements: [{ id: 52, outcome: 'resultWritten' }],
+        settlements: [{ id: 52, outcome: 'resultWritten', instance: expect.any(Symbol) }],
       });
     } finally {
       input.destroy();
@@ -154,10 +298,12 @@ describe('JsonRpcClient', () => {
         `${JSON.stringify({ jsonrpc: '2.0', id: 54, method: 'item/tool/call', params: {} })}\n`,
       );
       await new Promise((resolve) => setImmediate(resolve));
-      expect(requests).toEqual([{ id: 54, method: 'item/tool/call', params: {} }]);
+      expect(requests).toEqual([
+        { id: 54, method: 'item/tool/call', params: {}, instance: expect.any(Symbol) },
+      ]);
       expect({ replies, settlements }).toEqual({
         replies: [{ jsonrpc: '2.0', id: 54, result: { acknowledged: true } }],
-        settlements: [{ id: 54, outcome: 'resultWritten' }],
+        settlements: [{ id: 54, outcome: 'resultWritten', instance: expect.any(Symbol) }],
       });
     } finally {
       input.destroy();
@@ -179,7 +325,9 @@ describe('JsonRpcClient', () => {
     expect(settlements).toEqual([]);
     await written;
     await new Promise((resolve) => setImmediate(resolve));
-    expect(settlements).toEqual([{ id: 42, outcome: 'resultWritten' }]);
+    expect(settlements).toEqual([
+      { id: 42, outcome: 'resultWritten', instance: expect.any(Symbol) },
+    ]);
   });
 
   it.each([
@@ -224,7 +372,9 @@ describe('JsonRpcClient', () => {
               : { result: { acknowledged: true } }),
           },
         ]);
-        expect(settlements).toEqual([{ id: 55, outcome: 'writeFailed' }]);
+        expect(settlements).toEqual([
+          { id: 55, outcome: 'writeFailed', instance: expect.any(Symbol) },
+        ]);
         expect(streamErrors).toEqual(writeFailure === 'write callback failure' ? [writeError] : []);
       } finally {
         input.destroy();
@@ -251,7 +401,7 @@ describe('JsonRpcClient', () => {
       await new Promise((resolve) => setImmediate(resolve));
       expect({ replies, settlements }).toEqual({
         replies: [],
-        settlements: [{ id: 56, outcome: 'writeFailed' }],
+        settlements: [{ id: 56, outcome: 'writeFailed', instance: expect.any(Symbol) }],
       });
     } finally {
       input.destroy();
