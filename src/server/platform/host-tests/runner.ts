@@ -585,7 +585,12 @@ export class LocalHostTestRunner implements HostTestRunner {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
-        binding.transport.reconcile(submission),
+        binding.transport.reconcile(submission).then((observation) => {
+          // Own the nested promise even when this observation loses the timeout race.
+          // A disconnected observer leaves the job unknown and eligible for reconciliation.
+          if (observation.state !== 'running') return observation;
+          return { ...observation, completion: observation.completion.catch(() => null) };
+        }),
         new Promise<HostTestTargetRecovery>((resolve) => {
           timer = setTimeout(() => resolve({ state: 'unknown' }), 1000);
         }),
