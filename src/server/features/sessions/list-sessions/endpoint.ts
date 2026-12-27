@@ -5,6 +5,7 @@
  */
 
 import type { FastifyInstance } from 'fastify';
+import { publicSession } from '../application/public-session.js';
 
 import type { RelaySessionSnapshot } from '../model/relay-session.js';
 import { buildResumeCommand } from '../application/resume-command.js';
@@ -31,7 +32,7 @@ export function registerListSessions(
       const activity = deps.activity?.(session.id) ?? null;
       const autopilot = deps.autopilot?.(session.id) ?? null;
       return {
-        ...session,
+        ...publicSession(session),
         ...(deps.forgetOperation?.(session.id)
           ? { forgetOperation: deps.forgetOperation(session.id) }
           : {}),

@@ -22,7 +22,7 @@ import { threadSkillConfig } from '../codex/session-runtime.js';
 type AppServer = Pick<CodexProcess, 'close'> & {
   rpc: { request(method: string, params: unknown): Promise<unknown> };
 };
-type Launch = (input: { profile: string; cwd: string }) => AppServer;
+type Launch = (input: { profile: string; cwd: string }) => AppServer | Promise<AppServer>;
 const optionalString = z.preprocess(
   (value) => (value === null ? undefined : value),
   z.string().optional(),
@@ -123,7 +123,7 @@ export class CodexSkillCatalog implements SkillCatalog {
   async list(workspace: string): Promise<SkillCatalogResult> {
     const deadline = Math.min(capabilityDeadline(), Date.now() + this.timeoutMs);
     const canonicalWorkspace = resolve(workspace);
-    const server = this.launch({ profile: this.profile, cwd: canonicalWorkspace });
+    const server = await this.launch({ profile: this.profile, cwd: canonicalWorkspace });
     try {
       await this.withTimeout(
         server.rpc.request('initialize', {

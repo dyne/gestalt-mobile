@@ -19,7 +19,7 @@ import {
 type AppServer = Pick<CodexProcess, 'close'> & {
   rpc: { request(method: string, params: unknown): Promise<unknown> };
 };
-type Launch = (input: { profile: string; cwd: string }) => AppServer;
+type Launch = (input: { profile: string; cwd: string }) => AppServer | Promise<AppServer>;
 
 const modelSchema = z.object({ id: z.string().min(1) });
 const page = { nextCursor: z.string().nullish() };
@@ -115,19 +115,21 @@ export class CodexModelCatalog {
     private readonly timeoutMs = 5_000,
     cliModels?: (cwd: string) => Promise<string[]>,
     launchEnvironment?: NodeJS.ProcessEnv,
+    private readonly allowCliFallback?: () => Promise<void>,
   ) {
     this.cliModels = cliModels ?? ((path) => readCliModels(path, launchEnvironment));
   }
 
   async list(): Promise<string[]> {
-    const models = await this.appServerModels().catch(() =>
-      this.cliModels(this.cwd).catch(() => []),
-    );
+    const models = await this.appServerModels().catch(async () => {
+      await this.allowCliFallback?.();
+      return this.cliModels(this.cwd).catch(() => []);
+    });
     return [...new Set(models)].sort((left, right) => left.localeCompare(right));
   }
 
   async roleModels() {
-    const server = this.launch({ profile: '', cwd: this.cwd });
+    const server = await this.launch({ profile: '', cwd: this.cwd });
     try {
       await this.withTimeout(
         server.rpc.request('initialize', {
@@ -146,7 +148,7 @@ export class CodexModelCatalog {
   }
 
   private async appServerModels(): Promise<string[]> {
-    const server = this.launch({ profile: '', cwd: this.cwd });
+    const server = await this.launch({ profile: '', cwd: this.cwd });
     try {
       await this.withTimeout(
         server.rpc.request('initialize', {

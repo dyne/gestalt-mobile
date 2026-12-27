@@ -11,6 +11,10 @@ import { thinkingLevels } from '../../../../shared/contracts/session-model-setti
 const schema = z.object({
   workspaceId: z.string().min(1),
   provider: z.enum(llmProviders),
+  selection: z
+    .object({ accountRef: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) })
+    .strict()
+    .optional(),
   profile: z.string().min(1),
   skillProfile: z.string().trim().min(1).optional(),
   mandatorySkillsOnly: z.literal(true).optional(),

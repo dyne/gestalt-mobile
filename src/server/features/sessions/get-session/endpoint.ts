@@ -5,6 +5,7 @@
  */
 
 import type { FastifyInstance } from 'fastify';
+import { publicSession } from '../application/public-session.js';
 import type { RelaySessionSnapshot } from '../model/relay-session.js';
 import { buildResumeCommand } from '../application/resume-command.js';
 import { toAgentActivityDto } from '../../agent-activity/activity-dto.js';
@@ -33,7 +34,7 @@ export function registerGetSession(
     const autopilotSnapshot = autopilot?.(session.id) ?? null;
     const retainedPlan = plan?.(session.id) ?? null;
     return reply.send({
-      ...session,
+      ...publicSession(session),
       ...(forgetOperation?.(session.id) ? { forgetOperation: forgetOperation(session.id) } : {}),
       ...(currentSequence ? { currentSequence: currentSequence(session.id) } : {}),
       ...(activitySnapshot ? { agentActivity: toAgentActivityDto(activitySnapshot) } : {}),

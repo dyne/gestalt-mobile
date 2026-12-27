@@ -5,7 +5,7 @@
  */
 
 import fastify from 'fastify';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { registerRestoreSession } from './endpoint.js';
 import {
@@ -16,6 +16,53 @@ import { CodexSessionRuntime } from '../../../platform/codex/session-runtime.js'
 import type { RelaySessionSnapshot } from '../model/relay-session.js';
 
 describe('POST /api/sessions/:id/restore', () => {
+  it('rechecks attempt ownership after scoped cleanup waits and preserves a successor snapshot', async () => {
+    const app = fastify();
+    let current = persistedSession('stopped');
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const broadClose = vi.fn();
+    const saved: RelaySessionSnapshot[] = [];
+    let pending: Promise<{ statusCode: number }> | undefined;
+    registerRestoreSession(app, {
+      find: () => current,
+      save: (snapshot) => {
+        saved.push(snapshot);
+        current = snapshot;
+      },
+      restore: async () => {
+        throw new Error('failed attempt');
+      },
+      close: broadClose,
+      cleanupFailedRestore: async (recovery, stillCurrent) => {
+        expect(recovery.state).toBe('recovering');
+        expect(stillCurrent()).toBe(true);
+        entered.resolve();
+        await release.promise;
+        expect(stillCurrent()).toBe(false);
+      },
+    });
+    try {
+      pending = app.inject({ method: 'POST', url: '/api/sessions/session-1/restore' });
+      await entered.promise;
+      const successor = {
+        ...current,
+        state: 'ready' as const,
+        updatedAt: 'successor',
+        failureCount: 0,
+      };
+      current = successor;
+      release.resolve();
+      expect((await pending).statusCode).toBe(502);
+      expect(current).toBe(successor);
+      expect(saved).toHaveLength(1);
+      expect(broadClose).not.toHaveBeenCalled();
+    } finally {
+      release.resolve();
+      await pending;
+      await app.close();
+    }
+  });
   it('keeps the workspace reserved when failed startup cannot confirm process shutdown', async () => {
     const app = fastify();
     let current = persistedSession('stopped');

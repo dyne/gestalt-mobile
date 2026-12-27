@@ -18,7 +18,7 @@ type ListedRecentThread = RecentThread & { rolloutPath?: string };
 export function createRecentThreadLister(deps: {
   root: string;
   profiles: Pick<ProfileCatalog, 'list'>;
-  launch(input: { profile: string; cwd: string }): AppServer;
+  launch(input: { profile: string; cwd: string }): AppServer | Promise<AppServer>;
   readExecutionPolicy?: (rolloutPath: string) => Promise<SessionExecutionPolicy | undefined>;
 }): {
   list(): Promise<RecentThread[]>;
@@ -56,11 +56,11 @@ export function createRecentThreadLister(deps: {
 }
 
 async function listProfileThreads(
-  launch: (input: { profile: string; cwd: string }) => AppServer,
+  launch: (input: { profile: string; cwd: string }) => AppServer | Promise<AppServer>,
   profile: string,
   cwd: string,
 ): Promise<ListedRecentThread[]> {
-  const process = launch({ profile, cwd });
+  const process = await launch({ profile, cwd });
   try {
     await process.rpc.request('initialize', {
       clientInfo: { name: 'gestalt-mobile', version: '0.1.0' },

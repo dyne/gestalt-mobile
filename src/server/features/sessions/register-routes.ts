@@ -140,7 +140,10 @@ export function registerSessionRoutes(
     if (sessions.models)
       registerSelectModel(app, {
         find: sessions.find,
-        models: (provider) => sessions.models!.list(provider),
+        models: (provider, session) =>
+          sessions.sessionModelsFor
+            ? sessions.sessionModelsFor(session)
+            : sessions.models!.list(provider),
         now: sessions.now,
         save: sessions.save,
       });
@@ -152,6 +155,8 @@ export function registerSessionRoutes(
       registerRestoreSession(app, {
         find: sessions.find,
         restore: sessions.restore,
+        cleanupFailedRestore: sessions.cleanupFailedRestore,
+        validate: sessions.validateRestore,
         close: sessions.close,
         save: sessions.save,
         ownsWriter: sessions.ownsWriter,
