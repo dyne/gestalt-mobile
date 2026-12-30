@@ -104,7 +104,7 @@ export function registerStartSession(
         ...deps,
         reserveAccount: deps.reserveAccount
           ? (id, account) => {
-              if (account.mode === 'managed' && key && deps.idempotency) {
+              if (account.mode !== 'legacy' && key && deps.idempotency) {
                 const receipt = JSON.stringify({ fingerprint, sessionId: id });
                 deps.idempotency.put('start-session-request', key, 503, receipt);
                 if (deps.idempotency.get('start-session-request', key)?.body !== receipt)

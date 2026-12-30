@@ -17,6 +17,7 @@ export type SessionAccountSelection = {
   independent?: IndependentSession;
 };
 export const sessionAccountChoiceSchema = z.strictObject({
+  local: z.literal(true).optional(),
   available: z.boolean(),
   defaultAccountRef: accountRefSchema.nullable(),
   accounts: z

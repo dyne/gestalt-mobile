@@ -113,14 +113,16 @@ export async function startSession(
   );
   if (
     input.selection &&
-    (account.mode !== 'managed' || account.binding.accountRef !== input.selection.accountRef)
+    (account.mode === 'legacy' ||
+      (account.mode === 'local' ? account.accountRef : account.binding.accountRef) !==
+        input.selection.accountRef)
   )
     throw new Error('BINDING_INVALID');
   if (account.mode === 'managed' && account.binding.sessionRef !== id)
     throw new Error('BINDING_INVALID');
   // This durable reservation also covers catalog adapters which allocate an app-server.
   // Failed publication cannot erase a managed marker or retarget this session ID.
-  if (account.mode === 'managed' && !deps.reserveAccount)
+  if (account.mode !== 'legacy' && !deps.reserveAccount)
     throw new Error('BINDING_PERSISTENCE_UNAVAILABLE');
   deps.reserveAccount?.(id, account);
   const sandbox = account.mode === 'managed' ? (input.sandbox ?? 'workspace-write') : input.sandbox;
@@ -136,10 +138,8 @@ export async function startSession(
     effectiveSkillSelection: { skills: [] },
     now: deps.now(),
   }).snapshot;
-  if (account.mode === 'managed' && !deps.catalogsForSession)
-    throw new Error('MANAGED_UNSUPPORTED');
-  const catalogs =
-    account.mode === 'managed' ? deps.catalogsForSession!(catalogSession) : undefined;
+  if (account.mode !== 'legacy' && !deps.catalogsForSession) throw new Error('MANAGED_UNSUPPORTED');
+  const catalogs = account.mode !== 'legacy' ? deps.catalogsForSession!(catalogSession) : undefined;
   let model = input.model;
   const modelCatalog = catalogs?.models ?? deps.sessionModels ?? deps.models;
   if (modelCatalog) {

@@ -46,6 +46,9 @@ export function createSessionReplacement(deps: {
       const nextAccount = successor.account ?? { mode: 'legacy' };
       if (
         currentAccount.mode !== nextAccount.mode ||
+        (currentAccount.mode === 'local' &&
+          nextAccount.mode === 'local' &&
+          currentAccount.accountRef !== nextAccount.accountRef) ||
         (currentAccount.mode === 'managed' &&
           nextAccount.mode === 'managed' &&
           (currentAccount.binding.accountRef !== nextAccount.binding.accountRef ||

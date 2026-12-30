@@ -206,10 +206,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </script>
 
 <section class="settings-section accounts" aria-label="Manage Codex accounts">
-  <p>
-    ChatGPT accounts are separate from relay passkeys, GitHub and Git signing. Changing the default
-    affects new sessions only.
-  </p>
+  {#if !snapshot?.local}
+    <p>
+      ChatGPT accounts are separate from relay passkeys, GitHub and Git signing. Changing the
+      default affects new sessions only.
+    </p>
+  {/if}
   <div class="settings-actions">
     <button
       bind:this={refreshButton}
@@ -222,7 +224,26 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   {#if stale}<p role="status">
       Account information is stale or unavailable. Refresh before making changes.
     </p>{/if}
-  {#if snapshot?.available}
+  {#if snapshot?.local}
+    {#each snapshot.accounts as account (account.accountRef)}
+      <p>
+        <strong>{account.label}</strong> — {account.status === 'active'
+          ? 'Signed in'
+          : 'Signed out'}
+      </p>
+    {/each}
+    <h4>Add a ChatGPT account</h4>
+    <p>
+      Run this on the host as the user who starts Mobile. Replace <code>work</code> with a new name for
+      each login.
+    </p>
+    <code>npx gestalt cli --account work login --device-auth</code>
+    <p>
+      Follow the terminal link and enter the code. Then refresh account choices in New session. Your
+      original login is called <strong>default</strong>.
+    </p>
+    <p>Local logins share one OS user. Only use accounts and workspaces you trust together.</p>
+  {:else if snapshot?.available}
     <p>
       Default for new sessions: <strong
         >{snapshot.accounts.find((account) => account.accountRef === snapshot?.defaultAccountRef)

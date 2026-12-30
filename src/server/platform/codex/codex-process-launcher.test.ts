@@ -30,6 +30,11 @@ afterEach(() => {
 });
 
 describe('codexChildEnvironment', () => {
+  it('keeps ambient API credentials out of a named login', () => {
+    const base = { CODEX_HOME: '/base', OPENAI_API_KEY: 'synthetic', CODEX_API_KEY: 'synthetic' };
+    expect(codexChildEnvironment({ CODEX_HOME: '/work' }, base)).toEqual({ CODEX_HOME: '/work' });
+    expect(codexChildEnvironment(undefined, base)).toEqual(base);
+  });
   it('does not pass an ambient plan status path to catalog or model discovery children', () => {
     process.env.GESTALT_MOBILE_ORG_PLAN_CAPABILITIES = 'spoofed';
     expect(codexChildEnvironment()).not.toHaveProperty('GESTALT_MOBILE_ORG_PLAN_CAPABILITIES');

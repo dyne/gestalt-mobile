@@ -365,13 +365,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 <section class:roster-only={rosterOnly} aria-labelledby="sessions-title">
   <h2 id="sessions-title" class="view-title" class:visually-hidden={rosterOnly}>Sessions</h2>
   {#if allowanceFetcher}
-    <CodexAllowance
-      fetcher={allowanceFetcher}
-      onerror={onallowanceerror}
-      {useWhenOver}
-      {savingAutoReset}
-      {onautoreset}
-    />
+    {#key selectedSessionId}
+      <CodexAllowance
+        sessionId={selectedSessionId}
+        fetcher={allowanceFetcher}
+        onerror={onallowanceerror}
+        {useWhenOver}
+        {savingAutoReset}
+        {onautoreset}
+      />
+    {/key}
   {/if}
   {#if openSessions.length}
     <section aria-labelledby="open-sessions-title">

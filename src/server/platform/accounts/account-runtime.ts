@@ -23,6 +23,8 @@ import {
 import { managedCodexRequest, managedCodexResult } from './managed-codex-translation.js';
 import type { AllowanceScope } from '../codex/codex-allowance.js';
 import type { WeeklyResetAccount } from '../../features/catalog/application/codex-auto-reset.js';
+import type { localLogins } from './local-logins.js';
+import { CodexAllowanceReader } from '../codex/codex-allowance.js';
 
 const catalogIdentitySchema = z.strictObject({
   accountRef: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
@@ -49,6 +51,7 @@ export class AccountRuntime {
     private readonly markerPath: string,
     private readonly host?: AccountHostConnection,
     private readonly verifiedSession?: (session: RelaySessionSnapshot) => void,
+    private readonly logins?: ReturnType<typeof localLogins>,
   ) {}
 
   async assertLegacy(): Promise<void> {
@@ -82,8 +85,18 @@ export class AccountRuntime {
 
   async select(input: Parameters<ReturnType<typeof accountHostSelection>['create']>[0]) {
     if (!this.host) {
-      if (input.selection !== undefined) throw new Error('MANAGED_UNSUPPORTED');
       await this.assertLegacy();
+      if (input.selection !== undefined) {
+        if (!this.logins || input.provider !== 'codex') throw new Error('MANAGED_UNSUPPORTED');
+        const { accounts } = await this.logins.list();
+        const selected = accounts.find((row) => row.accountRef === input.selection?.accountRef);
+        if (!selected || selected.status !== 'active') throw new Error('ACCOUNT_UNAVAILABLE');
+        return parseSessionAccount({
+          mode: 'local',
+          accountRef: selected.accountRef,
+          label: selected.label,
+        });
+      }
       return { mode: 'legacy' as const };
     }
     return accountHostSelection(this.host, {
@@ -238,6 +251,10 @@ export class AccountRuntime {
     const current = this.current(session, catalog);
     if (current.account?.mode !== 'managed') {
       await this.assertLegacy();
+      if (current.account?.mode === 'local') {
+        if (!this.logins || this.host) throw new Error('ACCOUNT_UNAVAILABLE');
+        return { session: current, identity: current.account.accountRef };
+      }
       return { session: current, identity: 'legacy' };
     }
     this.sessions.markAccountManaged();
@@ -356,6 +373,19 @@ export class AccountRuntime {
 
   async allowanceScope(session: RelaySessionSnapshot): Promise<AllowanceScope> {
     session = await this.revalidate(session);
+    if (session.account?.mode === 'local' || session.account?.mode === 'legacy') {
+      const key = session.account.mode === 'local' ? session.account.accountRef : 'legacy';
+      return {
+        key,
+        assertCurrent: async () => {
+          await this.pinned(session, key);
+        },
+        read: () =>
+          new CodexAllowanceReader(session.workspacePath, (input) =>
+            this.launch({ ...input, session }),
+          ).read(),
+      };
+    }
     if (session.account?.mode !== 'managed' || !this.host?.usage)
       throw new Error('MANAGED_UNSUPPORTED');
     const identity = this.identities.get(session.id)!;
@@ -399,6 +429,7 @@ export class AccountRuntime {
 
   async resetPrincipal(session: RelaySessionSnapshot): Promise<string> {
     session = await this.revalidate(session);
+    if (session.account?.mode === 'local') return session.account.accountRef;
     return session.account?.mode === 'managed' ? this.usageKeys(session).principal : 'legacy';
   }
 
@@ -406,6 +437,8 @@ export class AccountRuntime {
   sharesResetScope(session: RelaySessionSnapshot, source: WeeklyResetAccount): boolean {
     const identity = this.identities.get(session.id);
     if (!identity) return false;
+    if (session.account?.mode === 'local')
+      return identity === source.principal && identity === source.generation;
     if (session.account?.mode !== 'managed')
       return (
         identity === 'legacy' && source.principal === undefined && source.generation === undefined
@@ -481,6 +514,14 @@ export class AccountRuntime {
       } catch {
         throw new Error('MANAGED_UNSUPPORTED');
       }
+    } else if (session?.account?.mode === 'local') {
+      const home = await this.logins!.resolve(session.account);
+      await this.pinned(session, identity, catalog);
+      process = this.legacyLaunch({
+        profile: input.profile,
+        cwd: input.cwd,
+        environment: { ...input.environment, CODEX_HOME: home },
+      });
     } else
       process = this.legacyLaunch({
         profile: input.profile,

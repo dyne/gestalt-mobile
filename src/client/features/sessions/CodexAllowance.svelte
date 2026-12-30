@@ -10,12 +10,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
   let {
     fetcher,
+    sessionId = null,
     onerror,
     useWhenOver = null,
     savingAutoReset = false,
     onautoreset,
   }: {
     fetcher: typeof fetch;
+    sessionId?: string | null;
     onerror: () => void;
     useWhenOver?: boolean | null;
     savingAutoReset?: boolean;
@@ -48,7 +50,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     let reported = false;
     const refresh = async () => {
       try {
-        const response = await fetcher('/api/codex/allowance', { signal: controller.signal });
+        const query = sessionId ? '?sessionId=' + encodeURIComponent(sessionId) : '';
+        const response = await fetcher('/api/codex/allowance' + query, {
+          signal: controller.signal,
+        });
         if (!response.ok) throw new Error('Allowance unavailable');
         const value = (await response.json()) as CodexAllowance;
         if (!controller.signal.aborted) {

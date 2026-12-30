@@ -41,6 +41,7 @@ export interface IndependentSessionHost {
 const policySchema = z.strictObject({ accountRefs: z.array(accountRefSchema).max(1000) });
 export function createSessionAccountChoices(deps: {
   list?: () => Promise<unknown>;
+  local?: () => Promise<unknown>;
   legacy?(): Promise<void>;
   find(id: string): RelaySessionSnapshot | null;
   failure(id: string): { code: string; turnId: string } | null;
@@ -72,6 +73,25 @@ export function createSessionAccountChoices(deps: {
         limited: current?.limited ?? false,
         episodeRef: current?.episodeRef ?? null,
       } satisfies SessionAccountChoice;
+      if (deps.local && !deps.list) {
+        const pin = current?.session.account;
+        if (current)
+          return {
+            ...base,
+            local: true,
+            pinned: { managed: false, label: pin?.mode === 'local' ? pin.label : 'default' },
+          };
+        const list = accountListSchema.parse(await deps.local());
+        return {
+          ...base,
+          local: true,
+          available: true,
+          defaultAccountRef: list.defaultAccountRef,
+          accounts: list.accounts
+            .filter((row) => row.status === 'active')
+            .map(({ accountRef, label }) => ({ accountRef, label })),
+        };
+      }
       if (!deps.list) {
         if (!current) {
           if (!deps.legacy) throw new Error('ACCOUNT_UNAVAILABLE');

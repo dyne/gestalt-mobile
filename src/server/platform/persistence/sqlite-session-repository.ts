@@ -79,7 +79,7 @@ export class SqliteSessionRepository {
       .all() as Array<{ account_json: string }>;
     for (const record of records) {
       try {
-        if (parseAccountJson(record.account_json).mode === 'legacy') continue;
+        if (parseAccountJson(record.account_json).mode !== 'managed') continue;
       } catch {
         /* Corruption is never evidence of a never-managed installation. */
       }
@@ -189,7 +189,7 @@ export class SqliteSessionRepository {
           this.workspaceLifecycle
             ? canonicalSessionWorkspace(session.workspacePath)
             : session.workspacePath,
-          account.mode === 'managed' ? 'codex-managed-v1' : session.provider,
+          account.mode !== 'legacy' ? 'codex-managed-v1' : session.provider,
           session.profile,
           session.model ?? null,
           session.branch ?? null,
@@ -293,7 +293,7 @@ function parseAccountJson(value: string): SessionAccount {
 
 function readAccount(row: Row, provider: LlmProvider): SessionAccount {
   const account = parseAccountJson(row.account_json);
-  if (row.provider === 'codex-managed-v1' && account.mode !== 'managed')
+  if (row.provider === 'codex-managed-v1' && account.mode === 'legacy')
     throw new Error('BINDING_INVALID');
   if (account.mode === 'managed' && (provider !== 'codex' || account.binding.sessionRef !== row.id))
     throw new Error('BINDING_INVALID');

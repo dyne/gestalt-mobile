@@ -79,6 +79,7 @@ import { createCodexAccounts } from './features/configuration/codex-accounts/use
 import { createGitHubAccounts } from './features/configuration/github-accounts/use-case.js';
 import { createSessionAccountChoices } from './features/sessions/account-choice/use-case.js';
 import { AccountRuntime } from './platform/accounts/account-runtime.js';
+import { localLogins } from './platform/accounts/local-logins.js';
 import { IdleReplacements } from './features/sessions/application/idle-replacement.js';
 import {
   createSessionReplacement,
@@ -399,6 +400,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     throw error;
   }
   const sessions = new SqliteSessionRepository(database, new SqliteWorkspaceLifecycle(database));
+  const logins = options.accountHost ? undefined : localLogins(outboundEnvironment);
   const accountRuntime = new AccountRuntime(
     sessions,
     legacyLaunch,
@@ -412,7 +414,16 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       if (sessions.find(session.id) && !orgPlanLaunches.bindAccount(session, sessions))
         throw new Error('SESSION_STALE');
     },
+    logins,
   );
+  const listLocal = logins
+    ? async () => {
+        await accountRuntime.assertLegacy();
+        const list = await logins.list();
+        await accountRuntime.assertLegacy();
+        return list;
+      }
+    : undefined;
   const relayMaintenance = new RelayDatabaseMaintenance(databasePath, () =>
     sessions
       .list()
@@ -1181,7 +1192,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
           undefined,
           undefined,
           async () => {
-            if (current.account?.mode === 'managed') throw new Error('MANAGED_UNSUPPORTED');
+            if (current.account?.mode !== 'legacy') throw new Error('ACCOUNT_UNAVAILABLE');
             await accountRuntime.assertLegacy();
           },
         ).list();
@@ -2909,6 +2920,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   const orgPlanStarting = new Map<string, number>();
   const sessionAccountChoices = createSessionAccountChoices({
     legacy: () => accountRuntime.assertLegacy(),
+    local: listLocal,
     list: options.accountHost?.management
       ? async () => {
           await negotiateAccountHost(options.accountHost!);
@@ -3709,14 +3721,18 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             .list()
             .filter(
               (session) =>
-                session.account?.mode === 'managed' &&
                 session.desiredState === 'active' &&
-                session.account.binding.accountRef === accountRef,
+                (session.account?.mode === 'managed'
+                  ? session.account.binding.accountRef
+                  : session.account?.mode === 'local'
+                    ? session.account.accountRef
+                    : 'local_default') === accountRef,
             ).length,
         async () => {
           if (!options.accountHost) throw new Error('MANAGED_UNSUPPORTED');
           await negotiateAccountHost(options.accountHost);
         },
+        listLocal,
       ),
       transportDiagnostic: (id, event) => transportDiagnostics.record(id, event),
       hostStatus: createHostStatusReader(
