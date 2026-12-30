@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { gitCommitTool } from '../../../shared/contracts/git-commit.js';
+import { gitCommitTool, githubRouteTool } from '../../../shared/contracts/git-commit.js';
 import { githubOperationTool } from '../../../shared/contracts/github-operation.js';
 import { sessionAccountKey } from '../../features/sessions/model/account-binding.js';
 import { resolvePolicyModel } from '../../../shared/model-class.js';
@@ -3093,6 +3093,7 @@ function decodeFileChanges(
 
 export function sessionTools(goal: boolean) {
   return [
+    githubRouteTool,
     gitCommitTool,
     githubOperationTool,
     gestaltQuizDynamicTool,

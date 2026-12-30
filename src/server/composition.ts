@@ -4,13 +4,19 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { gitCommitTool } from '../shared/contracts/git-commit.js';
+import {
+  gitCommitTool,
+  githubRouteTool,
+  githubRoute,
+  gitCommitRequest,
+} from '../shared/contracts/git-commit.js';
 import { githubOperationTool } from '../shared/contracts/github-operation.js';
 import {
   ScopedGitHubOperations,
   type GitHubHostConnection,
 } from './platform/accounts/github-host.js';
 import { gitSettingsStore } from './platform/persistence/git-commit-settings.js';
+import { ghLogin } from './platform/accounts/gh-login.js';
 import { commitEnvironment } from './platform/git/commit-environment.js';
 import { commitStaged, testSigning } from './platform/git/staged-commit.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -2210,12 +2216,16 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               }) === true
             );
           }
-          if (request.method === 'item/tool/call' && toolCall?.tool === gitCommitTool.name) {
+          if (
+            request.method === 'item/tool/call' &&
+            (toolCall?.tool === gitCommitTool.name || toolCall?.tool === githubRouteTool.name)
+          ) {
+            const readRoute = toolCall.tool === githubRouteTool.name;
             const active = () => {
               const current = sessions.find(sessionId);
               if (
                 !current ||
-                current.executionPolicy?.sandbox === 'read-only' ||
+                (!readRoute && current.executionPolicy?.sandbox === 'read-only') ||
                 current.workspacePath !== session.workspacePath ||
                 current.threadId !== session.threadId
               )
@@ -2236,16 +2246,24 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             const result = active()
               ? await gitSettings
                   .read()
-                  .then((settings) =>
-                    commitStaged(
+                  .then(async (settings) => {
+                    if (!active()) return { error: 'INACTIVE_CALLER' };
+                    const route = githubRoute(settings, !!options.githubHost);
+                    if (readRoute) return route;
+                    if (
+                      route.publication === 'github-app' &&
+                      !gitCommitRequest.safeParse(toolCall.arguments).data?.localOnly
+                    )
+                      return { error: 'GITHUB_APP_SELECTED', ...route };
+                    return commitStaged(
                       root,
                       session.workspacePath,
                       toolCall.arguments,
                       settings,
                       launchEnvironment,
                       active,
-                    ),
-                  )
+                    );
+                  })
                   .catch(() => ({ error: 'GIT_SETTINGS_UNAVAILABLE' }))
               : { error: 'INACTIVE_CALLER' };
             return (
@@ -2633,7 +2651,12 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         sessionScratch,
         runtimeReleases,
         (id) => Boolean(goalStatus(id)),
-        async () => commitEnvironment(await gitSettings.read(), launchEnvironment),
+        async () => {
+          const settings = await gitSettings.read();
+          // Avoid overriding repository signing rules for app publication.
+          if (githubRoute(settings, !!options.githubHost).publication === 'github-app') return {};
+          return commitEnvironment(settings, launchEnvironment);
+        },
         accountRuntime,
       )
     : null;
@@ -3713,7 +3736,15 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       (session) => accountRuntime.allowanceScope(session),
     );
     app = await buildApp({
-      githubAccounts: createGitHubAccounts(options.githubHost?.management),
+      githubAccounts: createGitHubAccounts(
+        options.githubHost?.management,
+        !options.githubHost && launchEnvironment.GESTALT_GH_TOKEN_ENTRY === '1'
+          ? {
+              selected: async () => (await gitSettings.read()).githubMethod === 'gh',
+              login: (token, signal) => ghLogin(homeDirectory, outboundEnvironment, token, signal),
+            }
+          : undefined,
+      ),
       codexAccounts: createCodexAccounts(
         options.accountHost?.management,
         (accountRef) =>
@@ -3741,6 +3772,10 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       ),
       gitCommitSettings: {
         ...gitSettings,
+        selectRoute: async (input) => {
+          if (options.githubHost && input.githubMethod) throw new Error('MANAGED_GITHUB_HOST');
+          return gitSettings.selectRoute(input);
+        },
         test: (settings) => testSigning(settings, launchEnvironment),
       },
       orgPlanModels: {

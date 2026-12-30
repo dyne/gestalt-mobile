@@ -23,8 +23,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import { relayFeedback } from '../feedback/relay-messages.js';
   import type { ToastQueue } from '../feedback/toast-queue.js';
   import GitHubTokenEntry from './GitHubTokenEntry.svelte';
+  import GitHubMethod from './GitHubMethod.svelte';
+  import GitHubTokenPreset from './GitHubTokenPreset.svelte';
+  import type { GitCommitState } from '../../../shared/contracts/git-commit.js';
 
-  let { toastQueue }: { toastQueue?: ToastQueue } = $props();
+  let {
+    toastQueue,
+    githubMethod = $bindable(),
+  }: { toastQueue?: ToastQueue; githubMethod?: GitCommitState['githubMethod'] } = $props();
   let snapshot = $state<GitHubAccountsSnapshot | null>(null);
   let loading = $state(false);
   let readingFailed = $state(false);
@@ -201,15 +207,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       if (alive) busy = false;
     }
   }
-  async function prepareEntry(): Promise<void> {
+  async function prepareEntry(cli = false): Promise<void> {
     if (
       busy ||
-      !enrollment.success ||
+      (cli
+        ? !snapshot?.ghEntryAvailable || githubMethod !== 'gh' || snapshot.available
+        : !enrollment.success || !snapshot?.available) ||
       !trust ||
       !safeBrowser ||
       loading ||
       readingFailed ||
-      !snapshot?.available ||
       document.visibilityState !== 'visible'
     )
       return;
@@ -218,7 +225,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     const revision = preparationRevision;
     const controller = new AbortController();
     preparationAbort = controller;
-    const input = enrollment.data;
+    const input = cli ? { action: 'gh-login' } : enrollment.data;
     message = '';
     try {
       if (!(await workerFree())) {
@@ -349,17 +356,82 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </script>
 
 <section class="settings-section github-accounts" aria-labelledby="github-connections-title">
-  <h4 id="github-connections-title">Connections and reminders</h4>
+  <h4 id="github-connections-title">
+    {snapshot?.available ? 'Connections and reminders' : 'Publishing from Codex sessions'}
+  </h4>
   {#if readingFailed}<p class="hint" role="status">
       GitHub connections could not be refreshed. Retry before changing connections.
     </p>
   {:else if loading || !snapshot}<p class="hint">Reading GitHub connections…</p>
   {:else if !snapshot.available}
-    <p class="hint">Account management is not available in this relay.</p>
-    <p class="hint">
-      Use the trusted host to configure its private GitHub manager. Existing connections continue to
-      be managed on the host.
-    </p>
+    <GitHubMethod
+      bind:method={githubMethod}
+      {toastQueue}
+      disabled={busy || !!ticket}
+      onselect={() => {
+        cancelEntry();
+        trust = false;
+        message = '';
+      }}
+    >
+      <h4>Use an existing token</h4>
+      <p>
+        Sign in to github.com as the host user. This can switch the active account for other gh
+        commands. Without a keyring, gh may store the token in a plain text file.
+      </p>
+      {#if snapshot.ghEntryAvailable && safeBrowser}
+        <label class="choice"
+          ><input type="checkbox" bind:checked={trust} disabled={busy || !!ticket} />I trust this
+          browser, confirm that request bodies are not recorded and authorize changing the host’s gh
+          login.</label
+        >
+        {#if ticket}
+          <GitHubTokenEntry
+            {ticket}
+            expiresAt={ticketExpires}
+            oncancel={cancelEntry}
+            onerror={failure}
+            ondone={() => {
+              cancelEntry();
+              trust = false;
+              message = 'GitHub CLI signed in on the host.';
+            }}
+          />
+        {:else}
+          <button type="button" disabled={busy || !trust} onclick={() => void prepareEntry(true)}
+            >Verify passkey to enter token</button
+          >
+        {/if}
+      {:else}
+        {#if !snapshot.ghEntryAvailable}
+          <p>
+            Browser entry requires HTTPS, passkeys and request body recording disabled. After
+            checking your proxy, start Mobile with <code>GESTALT_GH_TOKEN_ENTRY=1</code> before your usual
+            command.
+          </p>
+        {/if}
+        <p>
+          Open the <a
+            href="/?private-token-entry=1"
+            target="_blank"
+            rel="noopener noreferrer"
+            referrerpolicy="no-referrer">worker-free setup link ↗</a
+          >
+          in a fresh browser profile with no service workers. Or run
+          <code>gh auth login --hostname github.com</code> on the host and choose to paste a token.
+        </p>
+      {/if}
+      {#if message}<p role="status">{message}</p>{/if}
+      <p class="hint">
+        For Git pushes over HTTPS, run <code>gh auth setup-git --hostname github.com</code> on the host
+        if you want Git to use this login. SSH remotes use their own keys.
+      </p>
+      <p class="hint">
+        Fine-grained tokens can limit which gh commands work. Confirm access to the intended
+        repositories on GitHub.
+      </p>
+      <GitHubTokenPreset />
+    </GitHubMethod>
   {:else}
     <label for="github-connection">Connection</label>
     <select
@@ -568,9 +640,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </p>{/if}
     {#if message}<p class="hint" role="status">{message}</p>{/if}
   {/if}
-  <button type="button" disabled={busy || !!ticket} onclick={() => void read()}
-    >Refresh GitHub accounts</button
-  >
+  {#if readingFailed || snapshot?.available}<button
+      type="button"
+      disabled={busy || !!ticket}
+      onclick={() => void read()}>Refresh GitHub accounts</button
+    >{/if}
 </section>
 
 <style>

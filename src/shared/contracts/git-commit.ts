@@ -30,7 +30,45 @@ export const gitCommitSettings = z
 export type GitCommitSettings = z.infer<typeof gitCommitSettings>;
 export const defaultGitCommitSettings: GitCommitSettings = { name: '', email: '', fingerprint: '' };
 
+// Keep route changes separate from identity edits, including older clients.
+const method = z.enum(['github-app', 'gh']);
+export const gitCommitState = gitCommitSettings.safeExtend({ githubMethod: method.optional() });
+export type GitCommitState = z.infer<typeof gitCommitState>;
+export const gitRouteChange = z.strictObject({
+  githubMethod: method.nullable(),
+  confirmUnsignedFor: z
+    .string()
+    .regex(/^(?:[A-F0-9]{40}|[A-F0-9]{64})$/)
+    .optional(),
+});
+export type GitRouteChange = z.infer<typeof gitRouteChange>;
+
+export const githubRouteTool = {
+  type: 'function',
+  name: 'gestalt_github_route',
+  description:
+    'Read the current operator preference before GitHub work and before creating a commit for publication. Returns routing guidance only. It never grants permission to publish, change signing or reconstruct commits.',
+  inputSchema: { type: 'object', additionalProperties: false, properties: {}, required: [] },
+} as const;
+
+export function githubRoute(settings: GitCommitState, managed: boolean) {
+  const publication = managed ? 'host' : (settings.githubMethod ?? 'host');
+  return {
+    publication,
+    managed,
+    hostSigningRequired: Boolean(settings.fingerprint),
+    instructions:
+      (publication === 'github-app'
+        ? 'Use the connected Codex GitHub app first. For authorized GitHub publication create the original unsigned commit from the reviewed index through the app before any local commit. The operator selected unsigned app commits. Respect repository signing requirements and hooks. If the app is unavailable report the blocker.'
+        : publication === 'gh'
+          ? 'Use the authorized GitHub CLI (gh) on the host for GitHub operations, and host Git for commits and exact pushes. Preserve signing. Never switch accounts or extract credentials.'
+          : 'Use host Git for commits and preserve required signing. Publish existing objects unchanged. Respect managed GitHub scope.') +
+      ' Local-only commits stay on the host. If exact transport is unavailable, ask before reconstructing eligible commits. Require explicit one-time approval for the repository, branch and exact original SHAs after explaining new IDs, attribution and signature loss. Never bypass a denial or a signing requirement.',
+  };
+}
+
 export const gitCommitRequest = z.strictObject({
+  localOnly: z.boolean().optional(),
   repository: z
     .string()
     .min(1)
@@ -47,11 +85,15 @@ export const gitCommitTool = {
   type: 'function',
   name: 'gestalt_git_commit',
   description:
-    'Use for authorized Git commits after reviewing the staged diff. Supply a workspace-relative repository root ("." for the workspace) and commit message. Uses the configured host identity and verifies required OpenPGP signing. Does not stage or push. Preserve the returned commit when publishing. Only NOT_CONFIGURED permits falling back to ordinary git commit. Never bypass signing failures.',
+    'Read gestalt_github_route before committing for publication. Create an authorized host commit after reviewing the staged diff. Supply a workspace-relative repository root ("." for the workspace) and message. Set localOnly only for explicitly local or required host commits. Uses host identity and verifies required OpenPGP signing. Does not stage or push. Preserve existing commits unless separately authorized to reconstruct. Only NOT_CONFIGURED permits ordinary git commit. Never bypass signing failures.',
   inputSchema: {
     type: 'object',
     additionalProperties: false,
     required: ['repository', 'message'],
-    properties: { repository: { type: 'string' }, message: { type: 'string' } },
+    properties: {
+      repository: { type: 'string' },
+      message: { type: 'string' },
+      localOnly: { type: 'boolean' },
+    },
   },
 } as const;

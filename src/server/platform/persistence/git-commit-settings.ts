@@ -6,19 +6,52 @@
 
 import {
   defaultGitCommitSettings,
-  gitCommitSettings,
+  gitCommitState,
+  type GitCommitState,
+  type GitRouteChange,
   type GitCommitSettings,
 } from '../../../shared/contracts/git-commit.js';
 import { readHostConfigFile, updateHostConfigFile } from './host-config-file.js';
 
+function parse(saved: unknown): GitCommitState {
+  return saved === undefined ? defaultGitCommitSettings : gitCommitState.parse(saved);
+}
+
 export function gitSettingsStore(home: string) {
+  async function change(update: (current: GitCommitState) => GitCommitState) {
+    let result: GitCommitState;
+    await updateHostConfigFile(home, 'git', (saved) => {
+      result = gitCommitState.parse(update(parse(saved)));
+      return result;
+    });
+    return result!;
+  }
   return {
     async read() {
-      const raw = await readHostConfigFile(home, 'git');
-      return raw === undefined ? defaultGitCommitSettings : gitCommitSettings.parse(raw);
+      return parse(await readHostConfigFile(home, 'git'));
     },
     save(settings: GitCommitSettings) {
-      return updateHostConfigFile(home, 'git', () => gitCommitSettings.parse(settings));
+      return change(({ githubMethod, fingerprint }) => ({
+        ...settings,
+        ...(githubMethod &&
+        (githubMethod !== 'github-app' ||
+          !settings.fingerprint ||
+          settings.fingerprint === fingerprint)
+          ? { githubMethod }
+          : {}),
+      }));
+    },
+    selectRoute(input: GitRouteChange) {
+      return change(({ name, email, fingerprint }) => {
+        if (input.githubMethod === 'github-app' && (input.confirmUnsignedFor ?? '') !== fingerprint)
+          throw new Error('SIGNING_CONFIRMATION_REQUIRED');
+        return {
+          name,
+          email,
+          fingerprint,
+          ...(input.githubMethod ? { githubMethod: input.githubMethod } : {}),
+        };
+      });
     },
   };
 }

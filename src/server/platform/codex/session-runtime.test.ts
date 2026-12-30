@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { gitCommitTool } from '../../../shared/contracts/git-commit.js';
+import { gitCommitTool, githubRouteTool } from '../../../shared/contracts/git-commit.js';
 import { githubOperationTool } from '../../../shared/contracts/github-operation.js';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -2350,6 +2350,7 @@ describe('CodexSessionRuntime', () => {
       sandbox: 'workspace-write',
       approvalPolicy: 'never',
       dynamicTools: [
+        githubRouteTool,
         gitCommitTool,
         githubOperationTool,
         gestaltQuizDynamicTool,
@@ -2895,6 +2896,7 @@ describe('CodexSessionRuntime', () => {
         model: 'gpt-5.4',
         sandbox: 'workspace-write',
         dynamicTools: [
+          githubRouteTool,
           gitCommitTool,
           githubOperationTool,
           gestaltQuizDynamicTool,

@@ -219,7 +219,7 @@ export const githubOperationTool = {
   type: 'function',
   name: 'gestalt_github_operation',
   description:
-    'Perform a constrained GitHub operation using the trusted workspace selection, independently of Codex identity. Never supply credentials, URLs, account or repository selectors. Writes require fresh host confirmation. Unknown outcomes must not be retried with a new request reference. Git commits use gestalt_git_commit.',
+    'Check gestalt_github_route first. Perform a constrained managed GitHub operation using the trusted workspace selection, independently of Codex identity. Never supply credentials, URLs, account or repository selectors. Writes require fresh host confirmation. Unknown outcomes must not be retried with a new request reference.',
   // Keep the model-visible schema flat: Codex union rendering can lose sibling
   // properties. The strict operation-specific schemas above remain authoritative.
   inputSchema: visibleSchema,

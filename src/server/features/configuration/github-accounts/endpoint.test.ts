@@ -38,7 +38,11 @@ const active: Array<Awaited<ReturnType<typeof buildApp>>> = [];
 afterEach(async () => {
   await Promise.all(active.splice(0).map((app) => app.close()));
 });
-async function setup(origin = 'https://relay.example', browserInput = true) {
+async function setup(
+  origin = 'https://relay.example',
+  browserInput = true,
+  cli?: Parameters<typeof createGitHubAccounts>[1],
+) {
   let now = 1000000;
   let generation = 1;
   const session = Buffer.alloc(32, 7).toString('base64url');
@@ -129,7 +133,7 @@ async function setup(origin = 'https://relay.example', browserInput = true) {
       }),
     },
     logger,
-    githubAccounts: createGitHubAccounts(host),
+    githubAccounts: cli ? createGitHubAccounts(undefined, cli) : createGitHubAccounts(host),
     auth: {
       repository,
       clock: { now: () => new Date(now) },
@@ -177,12 +181,12 @@ async function setup(origin = 'https://relay.example', browserInput = true) {
     });
     expect(result.statusCode).toBe(200);
   }
-  async function ticket() {
+  async function ticket(entry: unknown = input) {
     const response = await app.inject({
       method: 'POST',
       url: `${path}/entry`,
       headers,
-      payload: { input, trustedBrowser: true },
+      payload: { input: entry, trustedBrowser: true },
     });
     expect(response.statusCode).toBe(200);
     return response.json().ticket as string;
@@ -223,6 +227,36 @@ async function setup(origin = 'https://relay.example', browserInput = true) {
     revoke: () => valid.clear(),
   };
 }
+
+it('restricts gh login to an explicit one-time passkey ticket and the current CLI selection', async () => {
+  let selected = true;
+  const login = vi.fn(async (secret: Uint8Array) => {
+    expect(Buffer.from(secret).toString()).toBe(marker);
+  });
+  const f = await setup('https://relay.example', false, { selected: async () => selected, login });
+  const entry = { action: 'gh-login' };
+  const prepare = (payload: unknown) =>
+    f.app.inject({
+      method: 'POST',
+      url: path + '/entry',
+      headers: f.headers,
+      payload: { input: payload, trustedBrowser: true },
+    });
+  expect((await prepare(entry)).statusCode).toBe(403);
+  await f.verify();
+  expect((await prepare(input)).statusCode).toBe(403);
+  const stale = await f.ticket(entry);
+  selected = false;
+  expect((await f.submit(stale)).statusCode).toBe(409);
+  expect(login).not.toHaveBeenCalled();
+  selected = true;
+  const ticket = await f.ticket(entry);
+  expect((await f.submit(ticket)).json()).toEqual({ completed: true });
+  expect(login).toHaveBeenCalledTimes(1);
+  expect(login.mock.calls[0]![0].every((byte) => byte === 0)).toBe(true);
+  expect((await f.submit(ticket)).statusCode).toBe(403);
+  expect(JSON.stringify(f.logger)).not.toContain(marker);
+});
 
 it('wires recent passkey verification, write-only replacement and stable actor/repository identity', async () => {
   const fixture = await setup();

@@ -88,6 +88,21 @@ async function setup(
   await mockStartupSettings(page);
   await mockHostStatus(page);
   await new ChatRelayFixture(page).install([]);
+  let method: string | null = null;
+  const identity = {
+    name: 'Developer',
+    email: 'test@example.invalid',
+    fingerprint: 'AB'.repeat(20),
+  };
+  await page.route('**/api/configuration/git-commit', (route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON();
+      if (body.githubMethod === 'github-app' && body.confirmUnsignedFor !== identity.fingerprint)
+        return route.fulfill({ status: 409 });
+      method = body.githubMethod;
+    }
+    return route.fulfill({ json: { ...identity, ...(method ? { githubMethod: method } : {}) } });
+  });
   if (secure)
     await page.route('**/api/auth/status', (route) =>
       route.fulfill({ json: { status: 'authenticated', publicOrigin: origin } }),
@@ -159,6 +174,57 @@ async function setup(
 function githubSnapshotAvailable(value: unknown): boolean {
   return !!value && typeof value === 'object' && 'available' in value && value.available === true;
 }
+
+test('switches publication explicitly, warns beside the retained fingerprint and accepts an existing gh token', async ({
+  page,
+}) => {
+  const { dialog } = await setup(page, true, true, () => ({
+    ...sample(),
+    accounts: [],
+    repositories: [],
+    defaultAccountRef: null,
+    available: false,
+    browserEntryAvailable: false,
+    ghEntryAvailable: true,
+  }));
+  const choose = dialog.getByLabel('GitHub method');
+  const save = dialog.getByRole('button', { name: 'Save GitHub method' });
+  const warning = 'The Codex GitHub app cannot GPG-sign commits.';
+  await choose.selectOption('github-app');
+  await expect(dialog.getByText(warning)).toBeVisible();
+  await expect(save).toBeDisabled();
+  await dialog.getByLabel(/I confirm unsigned/).check();
+  await save.click();
+  await expect(dialog.getByText(/GitHub method saved/)).toBeVisible();
+  await expect(dialog.getByText('Generate token', { exact: true })).toHaveCount(0);
+  const gitTab = dialog.getByRole('tab', { name: 'Git and GPG' });
+  await gitTab.click();
+  await dialog.getByText('Git commits', { exact: true }).click();
+  await expect(dialog.getByText(warning)).toBeVisible();
+  await expect(dialog.getByLabel(/GPG fingerprint/)).toHaveValue('AB'.repeat(20));
+  await dialog.getByRole('tab', { name: 'GitHub accounts' }).click();
+  await expect(choose).toHaveValue('github-app');
+  await choose.selectOption('gh');
+  await save.click();
+  await expect(dialog.getByText('Generate token', { exact: true })).toBeVisible();
+  await expect(dialog.getByText(warning)).toHaveCount(0);
+  let submitted = false;
+  await page.route('**' + path + '/secret', (route) => {
+    submitted = route.request().postData() === marker;
+    return route.fulfill({ json: { completed: true } });
+  });
+  await dialog.getByLabel(/authorize changing/).check();
+  await dialog.getByRole('button', { name: 'Verify passkey to enter token' }).click();
+  const field = dialog.getByLabel('GitHub token (hidden)', { exact: true });
+  await field.fill(marker);
+  await dialog.getByRole('button', { name: 'Submit token once' }).click();
+  await expect(dialog.getByText('GitHub CLI signed in on the host.')).toBeVisible();
+  expect(submitted).toBe(true);
+  await expect(field).toHaveCount(0);
+  await gitTab.click();
+  await expect(dialog.getByLabel(/GPG fingerprint/)).toHaveValue('AB'.repeat(20));
+  await expect(dialog.getByText(warning)).toHaveCount(0);
+});
 
 for (const viewport of [
   { width: 360, height: 800 },

@@ -36,8 +36,9 @@ export function registerGitHubAccounts(
       );
   const noStore = (reply: FastifyReply) =>
     reply.header('Cache-Control', 'no-store').header('Pragma', 'no-cache');
-  const browserReady = () =>
-    security.publicOrigin?.startsWith('https://') === true && accounts.browserInputAvailable();
+  const browserReady = (cli = false) =>
+    security.publicOrigin?.startsWith('https://') === true &&
+    (cli ? accounts.cliInputAvailable() : accounts.browserInputAvailable());
   function authorized(request: FastifyRequest, reply: FastifyReply): string | null {
     noStore(reply);
     const session = security.session(request);
@@ -72,7 +73,11 @@ export function registerGitHubAccounts(
       };
     try {
       const result = await accounts.read();
-      return { ...result, browserEntryAvailable: browserReady() };
+      return {
+        ...result,
+        browserEntryAvailable: browserReady(),
+        ...(browserReady(true) ? { ghEntryAvailable: true } : {}),
+      };
     } catch {
       return fail(reply, 503);
     }
@@ -92,10 +97,13 @@ export function registerGitHubAccounts(
     const session = authorized(request, reply);
     if (!session) return;
     const input = z
-      .strictObject({ input: githubEnrollmentSchema, trustedBrowser: z.literal(true) })
+      .strictObject({
+        input: z.union([githubEnrollmentSchema, z.strictObject({ action: z.literal('gh-login') })]),
+        trustedBrowser: z.literal(true),
+      })
       .safeParse(request.body);
     request.body = undefined;
-    if (!browserReady() || !input.success) return fail(reply);
+    if (!input.success || !browserReady(input.data.input.action === 'gh-login')) return fail(reply);
     try {
       return { ticket: security.authority.issue(session, input.data.input), expiresIn: 60 };
     } catch {
@@ -129,14 +137,14 @@ export function registerGitHubAccounts(
         logLevel: 'silent',
         onRequest: async (request, reply) => {
           const session = authorized(request, reply);
-          if (!session || !browserReady()) {
+          if (!session || !(browserReady() || browserReady(true))) {
             if (!reply.sent) fail(reply);
             return;
           }
           const ticket = request.headers['x-gestalt-github-entry'];
           const input =
             typeof ticket === 'string' ? security.authority.consume(session, ticket) : null;
-          if (!input) {
+          if (!input || !browserReady(input.input.action === 'gh-login')) {
             fail(reply);
             return;
           }
@@ -162,7 +170,7 @@ export function registerGitHubAccounts(
             !permit ||
             session !== permit.session ||
             !security.authority.usable(permit) ||
-            !browserReady()
+            !browserReady(permit.input.action === 'gh-login')
           )
             return fail(reply);
           if (
@@ -172,7 +180,8 @@ export function registerGitHubAccounts(
             secret.some((byte) => byte < 33 || byte > 126)
           )
             return fail(reply, 400);
-          await accounts.change(permit.input, secret);
+          if (permit.input.action === 'gh-login') await accounts.cliLogin(secret);
+          else await accounts.change(permit.input, secret);
           return { completed: true };
         } catch {
           return fail(reply, 409);
