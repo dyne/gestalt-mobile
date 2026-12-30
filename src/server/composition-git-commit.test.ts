@@ -51,6 +51,9 @@ it('loads Git identity for writers and accepts staged commits only from a curren
             expect((params as { dynamicTools: { name: string }[] }).dynamicTools).toContainEqual(
               expect.objectContaining({ name: 'gestalt_git_commit' }),
             );
+            expect((params as { dynamicTools: { name: string }[] }).dynamicTools).toContainEqual(
+              expect.objectContaining({ name: 'gestalt_github_route' }),
+            );
             return { thread: { id: 'root' } };
           }
           if (method === 'turn/start') return { turn: { id: 'turn' } };
@@ -141,6 +144,45 @@ it('loads Git identity for writers and accepts staged commits only from a curren
     return JSON.parse(response.contentItems[0]!.text);
   };
   expect(await commit('stale')).toEqual({ error: 'INACTIVE_CALLER' });
+  const route = async () => {
+    const response = (await dispatch!({
+      id: ++id,
+      method: 'item/tool/call',
+      params: { threadId: 'root', turnId, tool: 'gestalt_github_route', arguments: {} },
+    })) as { contentItems: { text: string }[] };
+    return JSON.parse(response.contentItems[0]!.text);
+  };
+  expect(await route()).toMatchObject({ publication: 'host' });
+  const fingerprint = 'AB'.repeat(20);
+  await save({ ...settings, fingerprint });
+  const method = { githubMethod: 'github-app' };
+  expect((await save(method)).statusCode).toBe(409);
+  expect((await save({ ...method, confirmUnsignedFor: 'EF'.repeat(20) })).statusCode).toBe(409);
+  expect((await save({ ...settings, ...method })).statusCode).toBe(400);
+  expect((await save({ ...method, confirmUnsignedFor: fingerprint })).json()).toEqual({
+    ...settings,
+    fingerprint,
+    ...method,
+  });
+  expect(await route()).toMatchObject({ publication: 'github-app', hostSigningRequired: true });
+  expect(await commit(turnId)).toMatchObject({ error: 'GITHUB_APP_SELECTED' });
+  expect(await git('diff', '--cached', '--name-only')).toBe('change');
+  expect((await save({ ...settings, fingerprint })).json()).toEqual({
+    ...settings,
+    fingerprint,
+    ...method,
+  });
+  expect((await save({ githubMethod: 'gh' })).json()).toEqual({
+    ...settings,
+    fingerprint,
+    githubMethod: 'gh',
+  });
+  expect(await route()).toMatchObject({ publication: 'gh', hostSigningRequired: true });
+  await save({ ...method, confirmUnsignedFor: fingerprint });
+  expect((await save({ ...settings, fingerprint: 'EF'.repeat(20) })).json()).not.toHaveProperty(
+    'githubMethod',
+  );
+  await save(settings);
   const result = await commit(turnId);
   expect(result).toHaveProperty('signed', false);
   expect(result.hash).toBe(await git('rev-parse', 'HEAD'));

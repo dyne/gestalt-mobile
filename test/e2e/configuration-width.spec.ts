@@ -250,6 +250,12 @@ for (const { width, height } of [
           });
           await page.screenshot({ path: info.outputPath('advanced-host-load.png') });
         } else {
+          if (name === 'GitHub accounts') {
+            await expect(panel.getByLabel('GitHub method')).toBeEnabled();
+            await expect(panel.getByText('Generate token', { exact: true })).toHaveCount(0);
+            expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+            continue;
+          }
           await expect(panel).toContainText('Account management is not available in this relay.');
           const guidance = panel.getByText('Account management is not available in this relay.', {
             exact: false,
@@ -370,7 +376,7 @@ test('old-server settings failures use shared notifications and retain reachable
   for (const name of ['Codex accounts', 'GitHub accounts']) {
     await choose(dialog, name);
     await expect(dialog.getByRole('tabpanel', { name, exact: true })).toContainText(
-      'not available',
+      name === 'GitHub accounts' ? 'Reload GitHub method' : 'not available',
     );
   }
 });

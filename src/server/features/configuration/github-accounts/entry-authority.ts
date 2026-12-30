@@ -5,9 +5,10 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { GitHubEnrollment } from '../../../../shared/contracts/github-accounts.js';
+type Entry = GitHubEnrollment | { action: 'gh-login' };
 export type GitHubEntryPermit = {
   session: string;
-  input: GitHubEnrollment;
+  input: Entry;
   issuedAt: number;
   expires: number;
 };
@@ -33,7 +34,7 @@ export function createGitHubEntryAuthority(now: () => number = Date.now) {
       prune();
       return verified.has(session);
     },
-    issue(session: string, input: GitHubEnrollment): string {
+    issue(session: string, input: Entry): string {
       prune();
       if (!verified.has(session) || tickets.size >= 256) throw new Error('VERIFICATION_REQUIRED');
       for (const [key, ticket] of tickets) if (ticket.session === session) tickets.delete(key);

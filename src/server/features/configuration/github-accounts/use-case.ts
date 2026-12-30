@@ -54,7 +54,13 @@ export interface GitHubManagementHost {
   };
 }
 
-export function createGitHubAccounts(host?: GitHubManagementHost) {
+export function createGitHubAccounts(
+  host?: GitHubManagementHost,
+  cli?: {
+    selected(): Promise<boolean>;
+    login(token: Uint8Array, signal: AbortSignal): Promise<void>;
+  },
+) {
   let busy = false;
   let closed = false;
   const pending = new Set<AbortController>();
@@ -68,6 +74,22 @@ export function createGitHubAccounts(host?: GitHubManagementHost) {
   }
   return {
     browserInputAvailable: () => host?.browserInput?.bodyCaptureDisabled === true && !closed,
+    cliInputAvailable: () => !!cli && !host && !closed,
+    async cliLogin(secret: Uint8Array) {
+      if (!cli || host || closed || busy) throw new Error('ACCOUNT_OPERATION_FAILED');
+      busy = true;
+      const abort = new AbortController();
+      pending.add(abort);
+      try {
+        if (!(await cli.selected()) || abort.signal.aborted)
+          throw new Error('ACCOUNT_OPERATION_FAILED');
+        await cli.login(secret, abort.signal);
+      } finally {
+        secret.fill(0);
+        pending.delete(abort);
+        busy = false;
+      }
+    },
     async read(): Promise<GitHubAccountsSnapshot> {
       if (!host)
         return {

@@ -17,7 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import HttpProxySettings from './HttpProxySettings.svelte';
   import StartupSettings from './StartupSettings.svelte';
   import CodexAccounts from './CodexAccounts.svelte';
-  import GitHubTokenPreset from './GitHubTokenPreset.svelte';
+  import type { GitCommitState } from '../../../shared/contracts/git-commit.js';
   import GitHubAccounts from './GitHubAccounts.svelte';
   import { startHostStatusPolling } from './host-status-polling.js';
   import './settings.css';
@@ -76,6 +76,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   ] as const;
   let selected = $state<(typeof tabs)[number]['id']>('general');
   let editingGit = $state(false);
+  let githubMethod = $state<GitCommitState['githubMethod']>();
   let editingOrgModels = $state(false);
   let snapshot = $state.raw<HostStatusSnapshot | null>(null);
   let stale = $state(false);
@@ -122,6 +123,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     selected = 'general';
     editingOrgModels = false;
     editingGit = false;
+    githubMethod = undefined;
     onclose();
   }
 
@@ -277,8 +279,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         >
           <h3 id="configuration-github-title">GitHub accounts</h3>
           {#if opened && selected === 'github'}
-            <GitHubAccounts {toastQueue} />
-            <GitHubTokenPreset />
+            <GitHubAccounts {toastQueue} bind:githubMethod />
           {/if}
         </div>
         <div
@@ -291,7 +292,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <h3 id="configuration-git-title">Git and GPG</h3>
           <details bind:open={editingGit}>
             <summary>Git commits</summary>
-            {#if opened && editingGit}<GitCommitSettings {toastQueue} />{/if}
+            {#if opened && editingGit}<GitCommitSettings {toastQueue} bind:githubMethod />{/if}
           </details>
         </div>
         <div

@@ -9,16 +9,23 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import {
     defaultGitCommitSettings,
     gitCommitSettings,
+    gitCommitState,
+    type GitCommitState,
   } from '../../../shared/contracts/git-commit.js';
   import type { ToastQueue } from '../feedback/toast-queue.js';
 
-  let { toastQueue }: { toastQueue?: ToastQueue } = $props();
+  import AppSigningWarning from './AppSigningWarning.svelte';
+  let {
+    toastQueue,
+    githubMethod = $bindable(),
+  }: { toastQueue?: ToastQueue; githubMethod?: GitCommitState['githubMethod'] } = $props();
   const path = '/api/configuration/git-commit';
   let draft = $state({ ...defaultGitCommitSettings });
   let ready = $state(false);
   let busy = $state(false);
   let signing = $derived(Boolean(draft.fingerprint.trim()));
   let result = $state('');
+  let savedFingerprint = $state('');
 
   async function request(action: 'load' | 'save' | 'test') {
     if (busy) return;
@@ -50,9 +57,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         if (saved.verified !== true) throw new Error();
         result = 'Test signature verified. Settings have not been changed.';
       } else {
-        draft = gitCommitSettings.parse(saved);
+        const { githubMethod: method, ...identity } = gitCommitState.parse(saved);
+        const restored = githubMethod === 'github-app' && method !== 'github-app';
+        githubMethod = method;
+        savedFingerprint = identity.fingerprint;
+        draft = identity;
         ready = true;
-        if (action === 'save') result = 'Git settings saved.';
+        if (action === 'save')
+          result = restored
+            ? 'Git settings saved. Host signing restored for publication.'
+            : 'Git settings saved.';
       }
     } catch {
       toastQueue?.enqueue({
@@ -73,8 +87,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <div class="settings-section">
   <p>
-    Use this identity for both author and committer across workspaces. Clear all fields to restore
-    Git defaults.
+    Use this identity for host commits across workspaces. Clear all fields to restore Git defaults.
   </p>
   <form
     onsubmit={(event) => {
@@ -100,6 +113,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       bind:value={draft.email}
       autocomplete="off"
     />
+    {#if githubMethod === 'github-app'}
+      <AppSigningWarning />
+      {#if signing && draft.fingerprint.replace(/\s/g, '').toUpperCase() !== savedFingerprint}
+        <p>Saving a new fingerprint switches publication back to host signing.</p>
+      {/if}
+    {/if}
     <label for="git-fingerprint">GPG fingerprint (optional)</label>
     <input
       id="git-fingerprint"
@@ -112,7 +131,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     />
     <p class="hint" id="git-signing">
       {signing
-        ? 'Signing required. The host must be able to unlock this key.'
+        ? 'Signing required for host commits. The host must be able to unlock this key.'
         : draft.name.trim()
           ? 'Signing off. Enter a full fingerprint to require signed commits.'
           : 'Use the full fingerprint to enable signing.'} Never enter a private key or passphrase.

@@ -7,12 +7,16 @@
 import type { FastifyInstance } from 'fastify';
 import {
   gitCommitSettings,
+  gitRouteChange,
+  type GitRouteChange,
+  type GitCommitState,
   type GitCommitSettings,
 } from '../../../../shared/contracts/git-commit.js';
 
 export type GitCommitConfiguration = {
-  read(): Promise<GitCommitSettings>;
-  save(settings: GitCommitSettings): Promise<void>;
+  read(): Promise<GitCommitState>;
+  save(settings: GitCommitSettings): Promise<GitCommitState>;
+  selectRoute(input: GitRouteChange): Promise<GitCommitState>;
   test(settings: GitCommitSettings): Promise<void>;
 };
 
@@ -30,12 +34,16 @@ export function registerGitCommitSettings(
     }
   });
   app.put(path, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const change = gitRouteChange.safeParse(request.body);
     const input = gitCommitSettings.safeParse(request.body);
-    if (!input.success) return reply.code(400).send({ code: 'INVALID_GIT_SETTINGS' });
     try {
-      await settings.save(input.data);
-      return input.data;
-    } catch {
+      if (change.success) return await settings.selectRoute(change.data);
+      if (!input.success) return reply.code(400).send({ code: 'INVALID_GIT_SETTINGS' });
+      return await settings.save(input.data);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'SIGNING_CONFIRMATION_REQUIRED')
+        return reply.code(409).send({ code: error.message });
       return reply.code(500).send({ code: 'GIT_SETTINGS_UNAVAILABLE' });
     }
   });

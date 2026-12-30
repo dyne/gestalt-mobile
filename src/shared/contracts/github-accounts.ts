@@ -162,6 +162,7 @@ export const githubRemindersSchema = z.strictObject({
   nextAt: time.nullable(),
 });
 export const githubAccountsSchema = z.strictObject({
+  ghEntryAvailable: z.boolean().optional(),
   available: z.boolean(),
   browserEntryAvailable: z.boolean(),
   defaultAccountRef: ref.nullable(),

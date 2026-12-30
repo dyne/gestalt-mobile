@@ -12,6 +12,12 @@ import { mockStartupSettings } from './startup-settings-fixture.js';
 import { screenshotPath } from './screenshot-path.js';
 
 async function open(page: Page) {
+  await page.route('**/api/configuration/github-accounts', (route) =>
+    route.fulfill({ status: 404 }),
+  );
+  await page.route('**/api/configuration/git-commit', (route) =>
+    route.fulfill({ json: { name: '', email: '', fingerprint: '', githubMethod: 'gh' } }),
+  );
   await mockAuthenticatedStatus(page);
   await mockStartupSettings(page);
   await mockHostStatus(page);
