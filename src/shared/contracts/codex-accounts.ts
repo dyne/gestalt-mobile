@@ -48,6 +48,7 @@ export const accountStatusSchema = z.strictObject({
   observedAt: z.number().int().min(0).max(8640000000000000).nullable(),
 });
 export const codexAccountsSchema = z.strictObject({
+  local: z.literal(true).optional(),
   available: z.boolean(),
   defaultAccountRef: accountRefSchema.nullable(),
   accounts: z

@@ -51,7 +51,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   {:else if snapshot?.pinned}
     <p>
       Pinned account: <strong
-        >{snapshot.pinned.managed
+        >{snapshot.pinned.managed || snapshot.local
           ? (snapshot.pinned.label ?? 'Unavailable — binding unchanged')
           : 'Legacy host-managed sign-in'}</strong
       >.

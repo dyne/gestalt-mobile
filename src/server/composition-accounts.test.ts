@@ -250,6 +250,101 @@ async function fixture() {
 }
 const headers = { origin: 'http://localhost:3000' };
 
+it('lists local logins and uses the selected home for catalogs, execution and restart', async () => {
+  const f = await fixture();
+  const manager = join(f.home, 'manager');
+  const accountRef = 'local_11111111-2222-4333-8444-555555555555';
+  const work = join(f.home, 'work');
+  const accounts = [
+    { label: 'default', accountRef: 'local_default', status: 'active' },
+    { label: 'work', accountRef, status: 'active' },
+  ];
+  await writeFile(
+    manager,
+    `#!/bin/sh
+case "$*" in
+  "__local-login list --json") echo '${JSON.stringify({ accounts, defaultAccountRef: 'local_default' })}' ;;
+  "__local-login resolve work ${accountRef}") printf '%s' '${work}' ;;
+  *) exit 1 ;;
+esac
+`,
+    { mode: 0o700 },
+  );
+  const calls: Array<[string, string | undefined]> = [];
+  const start = () =>
+    f.compose(false, {
+      launchEnvironment: {
+        GESTALT_HOME: join(f.home, '.gestalt'),
+        GESTALT_MANAGER_BIN: manager,
+        GESTALT_LOCAL_LOGINS_VERSION: '1',
+      },
+      launchAppServer: (input) => ({
+        close: () => {},
+        closeAndWait: async () => {},
+        rpc: {
+          onNotification: () => () => {},
+          onServerRequest: () => () => {},
+          request: async (method) => {
+            calls.push([method, input.environment?.CODEX_HOME]);
+            if (method === 'model/list') return { data: [{ id: 'gpt-6-sol' }] };
+            if (method === 'skills/list')
+              return { data: [{ cwd: f.workspace, skills: [], errors: [] }] };
+            if (method === 'thread/start' || method === 'thread/resume')
+              return { thread: { id: 'local-thread' } };
+            if (method === 'thread/list') return { data: [] };
+            return {};
+          },
+        },
+      }),
+    });
+  let app = await start();
+  try {
+    const config = await app.inject({ url: '/api/configuration/codex-accounts', headers });
+    expect(config.json()).toMatchObject({
+      local: true,
+      accounts: [{ label: 'default' }, { label: 'work' }],
+    });
+    const choices = await app.inject({ url: '/api/session-accounts', headers });
+    expect(choices.json().accounts).toEqual([
+      { label: 'default', accountRef: 'local_default' },
+      { label: 'work', accountRef },
+    ]);
+    const payload = {
+      workspaceId: workspaceId(f.workspace),
+      profile: 'default',
+      provider: 'codex',
+    };
+    const create = (ref: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/sessions',
+        headers,
+        payload: { ...payload, selection: { accountRef: ref } },
+      });
+    expect((await create('unknown')).statusCode).toBe(503);
+    const created = await create(accountRef);
+    expect(created.statusCode, created.body).toBe(202);
+    for (const method of ['model/list', 'skills/list', 'thread/start'])
+      expect(calls).toContainEqual([method, work]);
+    const id = created.json().id;
+    await app.inject({ method: 'POST', url: `/api/sessions/${id}/stop`, headers });
+    await app.close();
+    app = await start();
+    const restored = await app.inject({
+      method: 'POST',
+      url: `/api/sessions/${id}/restore`,
+      headers,
+    });
+    expect(restored.statusCode, restored.body).toBe(200);
+    expect(calls).toContainEqual(['thread/resume', work]);
+    const pin = await app.inject({ url: `/api/sessions/${id}/account-choice`, headers });
+    expect(pin.json().pinned.label).toBe('work');
+  } finally {
+    await app.close();
+    await rm(f.root, { recursive: true, force: true });
+  }
+});
+
 it('reports active account impact separately from stopped history, other accounts and legacy sessions', async () => {
   const f = await fixture();
   f.host.management = {

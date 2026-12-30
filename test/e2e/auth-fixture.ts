@@ -38,10 +38,12 @@ export async function mockAuthenticatedStatus(host: AuthRouteHost): Promise<void
   await host.route('**/api/sessions/*/retrieval-readiness', (route) =>
     route.fulfill({ status: 404 }),
   );
-  await host.route('**/api/codex/allowance', (route) =>
-    route.fulfill({
-      json: { weeklyRemainingPercent: null, weeklyResetsAt: null, resetsAvailable: null },
-    }),
+  await host.route(
+    (url) => url.pathname === '/api/codex/allowance',
+    (route) =>
+      route.fulfill({
+        json: { weeklyRemainingPercent: null, weeklyResetsAt: null, resetsAvailable: null },
+      }),
   );
   await host.route('**/api/session-defaults', (route) =>
     route.fulfill({

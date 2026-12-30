@@ -752,62 +752,71 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   const toastQueue = createToastQueue({ historyStorage: browserNotificationHistoryStorage() });
   const profileManager = new ProfileManager(relay, toastQueue);
   const showCodexResets = createCodexResetFeedback(toastQueue, browserNotificationHistoryStorage());
-  const codexResetUrl = '/api/codex/allowance/auto-reset';
+  const codexResetUrl = $derived(
+    '/api/codex/allowance/auto-reset' +
+      (sessionId ? '?sessionId=' + encodeURIComponent(sessionId) : ''),
+  );
   let useWhenOver = $state<boolean | null>(null);
   let independentSourceId = $state<string | null>(null);
   let savingAutoReset = $state(false);
   let autoResetRevision = 0;
-  const autoResetRequest = new AbortController();
+  let autoResetRequest: AbortController;
 
   async function saveCodexAutoReset(enabled: boolean): Promise<void> {
     if (savingAutoReset || useWhenOver === null) return;
     savingAutoReset = true;
+    const request = autoResetRequest;
     ++autoResetRevision;
     try {
       const response = await authorizedFetch(codexResetUrl, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled }),
-        signal: autoResetRequest.signal,
+        signal: request.signal,
       });
       if (!response.ok) throw new Error('CODEX_AUTO_RESET_SAVE_FAILED');
       const state = codexAutoResetStatusSchema.parse(await response.json());
-      if (!autoResetRequest.signal.aborted) {
+      if (!request.signal.aborted) {
         useWhenOver = state.enabled;
         showCodexResets(state.resets);
       }
     } catch {
-      if (!autoResetRequest.signal.aborted)
+      if (!request.signal.aborted)
         toastQueue.enqueue({
           kind: 'error',
           message: 'Could not save the Codex reset credit preference.',
         });
     } finally {
-      savingAutoReset = false;
+      if (!request.signal.aborted) savingAutoReset = false;
     }
   }
 
-  onMount(() => {
+  $effect(() => {
+    const url = codexResetUrl;
+    const request = new AbortController();
+    autoResetRequest = request;
+    savingAutoReset = false;
+    useWhenOver = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
       const revision = autoResetRevision;
       try {
-        const response = await authorizedFetch(codexResetUrl, { signal: autoResetRequest.signal });
+        const response = await authorizedFetch(url, { signal: request.signal });
         if (!response.ok) return;
         const state = codexAutoResetStatusSchema.parse(await response.json());
-        if (!autoResetRequest.signal.aborted) {
+        if (!request.signal.aborted) {
           if (revision === autoResetRevision && !savingAutoReset) useWhenOver = state.enabled;
           showCodexResets(state.resets);
         }
       } catch {
         // The next poll can recover without repeatedly notifying about a disconnected relay.
       } finally {
-        if (!autoResetRequest.signal.aborted) timer = setTimeout(() => void poll(), 15_000);
+        if (!request.signal.aborted) timer = setTimeout(() => void poll(), 15_000);
       }
     };
     void poll();
     return () => {
-      autoResetRequest.abort();
+      request.abort();
       clearTimeout(timer);
     };
   });

@@ -27,18 +27,23 @@ test('saves Use when over and logs a background redemption as information', asyn
   const resets: { id: string; occurredAt: number }[] = [];
   const saves: boolean[] = [];
   let enabled = false;
-  await page.route('**/api/codex/allowance', (route) =>
-    route.fulfill({
-      json: { weeklyRemainingPercent: 0, weeklyResetsAt: null, resetsAvailable: 2 },
-    }),
+  await page.route(
+    (url) => url.pathname === '/api/codex/allowance',
+    (route) =>
+      route.fulfill({
+        json: { weeklyRemainingPercent: 0, weeklyResetsAt: null, resetsAvailable: 2 },
+      }),
   );
-  await page.route('**/api/codex/allowance/auto-reset', (route) => {
-    if (route.request().method() === 'PUT') {
-      enabled = route.request().postDataJSON().enabled as boolean;
-      saves.push(enabled);
-    }
-    return route.fulfill({ json: { enabled, resets } });
-  });
+  await page.route(
+    (url) => url.pathname === '/api/codex/allowance/auto-reset',
+    (route) => {
+      if (route.request().method() === 'PUT') {
+        enabled = route.request().postDataJSON().enabled as boolean;
+        saves.push(enabled);
+      }
+      return route.fulfill({ json: { enabled, resets } });
+    },
+  );
   await page.goto('/');
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
   const checkbox = page.getByRole('checkbox', { name: 'Use when over' });
@@ -76,14 +81,16 @@ for (const [width, theme] of [
       theme,
     });
     await install(page);
-    await page.route('**/api/codex/allowance', (route) =>
-      route.fulfill({
-        json: {
-          weeklyRemainingPercent: 63,
-          weeklyResetsAt: now.getTime() / 1000 + 6 * 86_400 + 11 * 3_600,
-          resetsAvailable: 2,
-        },
-      }),
+    await page.route(
+      (url) => url.pathname === '/api/codex/allowance',
+      (route) =>
+        route.fulfill({
+          json: {
+            weeklyRemainingPercent: 63,
+            weeklyResetsAt: now.getTime() / 1000 + 6 * 86_400 + 11 * 3_600,
+            resetsAvailable: 2,
+          },
+        }),
     );
     await page.goto('/');
     await page.getByRole('button', { name: 'Sessions', exact: true }).click();
@@ -105,14 +112,16 @@ test('unavailable account data is distinct from an exhausted allowance', async (
   const summary = page.getByRole('region', { name: 'Codex allowance' });
   await expect(summary).toContainText('Unavailable');
   await expect(summary.getByRole('progressbar')).toHaveCount(0);
-  await page.route('**/api/codex/allowance', (route) =>
-    route.fulfill({
-      json: {
-        weeklyRemainingPercent: 0,
-        weeklyResetsAt: Math.floor(Date.now() / 1000) - 5,
-        resetsAvailable: 0,
-      },
-    }),
+  await page.route(
+    (url) => url.pathname === '/api/codex/allowance',
+    (route) =>
+      route.fulfill({
+        json: {
+          weeklyRemainingPercent: 0,
+          weeklyResetsAt: Math.floor(Date.now() / 1000) - 5,
+          resetsAvailable: 0,
+        },
+      }),
   );
   await page.reload();
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();

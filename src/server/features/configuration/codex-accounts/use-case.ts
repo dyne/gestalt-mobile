@@ -43,6 +43,7 @@ export function createCodexAccounts(
   manager: CodexAccountManager | undefined,
   activeSessions: (accountRef: string) => number,
   admit: () => Promise<unknown> = async () => {},
+  local?: () => Promise<unknown>,
 ) {
   const operations = new Map<
     string,
@@ -65,6 +66,19 @@ export function createCodexAccounts(
   }
   return {
     async read(): Promise<CodexAccountsSnapshot> {
+      if (!manager && local) {
+        const list = accountListSchema.parse(await local());
+        return {
+          ...list,
+          available: true,
+          local: true,
+          accounts: list.accounts.map((account) => ({
+            ...account,
+            activeSessions: activeSessions(account.accountRef),
+            reading: null,
+          })),
+        };
+      }
       if (!manager) return { available: false, defaultAccountRef: null, accounts: [] };
       const host = await available();
       const list = accountListSchema.parse(await host.list());

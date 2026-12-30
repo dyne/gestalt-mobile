@@ -374,7 +374,7 @@ export class CodexSessionRuntime {
   private readonly resourceReleases = new Map<SessionResource, Promise<void>>();
 
   private async accountSession(session: RelaySessionSnapshot): Promise<RelaySessionSnapshot> {
-    if (!this.accountBoundary && session.account?.mode === 'managed')
+    if (!this.accountBoundary && session.account && session.account.mode !== 'legacy')
       throw new Error('MANAGED_UNSUPPORTED');
     let current: RelaySessionSnapshot;
     try {
@@ -1361,6 +1361,9 @@ export class CodexSessionRuntime {
       return result;
     };
     return {
+      ...(owner.account?.mode === 'local'
+        ? { principal: owner.account.accountRef, generation: owner.account.accountRef }
+        : {}),
       current,
       readCandidate: async (now) =>
         decodeWeeklyResetCandidate(await request('account/rateLimits/read', {}), now),

@@ -33,6 +33,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     if (!snapshot.available && !sourceSessionId) return onchange({});
     if (!snapshot.accounts.some((account) => account.accountRef === selected))
       return onchange(null);
+    if (snapshot.local && !sourceSessionId && selected === 'local_default') return onchange({});
     if (sourceSessionId && (!confirmed || !snapshot.limited || !snapshot.episodeRef))
       return onchange(null);
     onchange({
@@ -59,6 +60,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       if (!value) throw new Error();
       if (controller !== reading) return;
       snapshot = value;
+      if (value.local && !selected && value.accounts.length === 1)
+        selected = value.accounts[0]!.accountRef;
       if (!value.accounts.some((account) => account.accountRef === selected)) selected = '';
       loading = false;
       notify();
@@ -91,12 +94,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       Account identity or policy is unavailable. Refresh before creating a session.
     </p>{/if}
   {#if snapshot?.available}
-    <p>
-      Default for new sessions: {snapshot.accounts.find(
-        (account) => account.accountRef === snapshot?.defaultAccountRef,
-      )?.label ?? 'Not available among these choices'}{loading || failed ? ' (last known)' : ''}.
-      Choose explicitly; a later default change will not change your selection.
-    </p>
+    {#if !snapshot.local}
+      <p>
+        Default for new sessions: {snapshot.accounts.find(
+          (account) => account.accountRef === snapshot?.defaultAccountRef,
+        )?.label ?? 'Not available among these choices'}{loading || failed ? ' (last known)' : ''}.
+        Choose explicitly; a later default change will not change your selection.
+      </p>
+    {/if}
     <label for="session-account">Account for this new session</label>
     <select
       id="session-account"
@@ -114,20 +119,26 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           >{account.label}</option
         >{/each}
     </select>
-    {#if selected}
+    {#if selected && !snapshot.local}
       <p class="selected-account" aria-live="polite">
         Selected account: <strong
           >{snapshot.accounts.find((account) => account.accountRef === selected)?.label}</strong
         >{loading || failed ? ' (last known)' : ''}
       </p>
     {/if}
-    {#if snapshot.accounts.length === 0}<p>
-        No verified account is permitted for this action. Wait or check the trusted host.
-      </p>{/if}
-    <p>
-      Model access and workspace policy are checked again at creation. Existing sessions keep their
-      pinned account.
-    </p>
+    {#if snapshot.local}
+      {#if !snapshot.accounts.length}<p>
+          Sign in on the host. See Configuration → Codex accounts.
+        </p>{/if}
+    {:else}
+      {#if snapshot.accounts.length === 0}<p>
+          No verified account is permitted for this action. Wait or check the trusted host.
+        </p>{/if}
+      <p>
+        Model access and workspace policy are checked again at creation. Existing sessions keep
+        their pinned account.
+      </p>
+    {/if}
   {:else if snapshot}
     <p>
       {sourceSessionId

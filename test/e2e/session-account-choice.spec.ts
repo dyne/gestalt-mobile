@@ -351,6 +351,33 @@ for (const { width, height } of [
       expect(state.requests).toEqual([]);
     });
 }
+test('local Codex login selection is submitted with the new session', async ({ page }) => {
+  const { state, picker } = await setup(page);
+  const work = 'local_11111111-2222-4333-8444-555555555555';
+  await page.route('**/api/session-accounts', (route) =>
+    route.fulfill({
+      json: {
+        available: true,
+        local: true,
+        defaultAccountRef: 'local_default',
+        accounts: [
+          { accountRef: 'local_default', label: 'default' },
+          { accountRef: work, label: 'work' },
+        ],
+        limited: false,
+        pinned: null,
+        episodeRef: null,
+      },
+    }),
+  );
+  await picker.getByRole('button', { name: 'Refresh account choices' }).click();
+  const select = picker.getByLabel('Account for this new session');
+  await expect(select.locator('option')).toHaveText(['Select', 'default', 'work']);
+  await select.selectOption(work);
+  await page.getByRole('button', { name: 'Create session', exact: true }).click();
+  await expect.poll(() => state.requests.length).toBe(1);
+  expect(state.requests[0]).toMatchObject({ selection: { accountRef: work } });
+});
 test('explicit choice survives a concurrent default change and independent consent starts empty without replacement', async ({
   page,
 }) => {

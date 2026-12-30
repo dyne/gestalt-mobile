@@ -97,6 +97,15 @@ export function codexChildEnvironment(
   launchEnvironment: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
   const inherited = withoutSessionScratch(launchEnvironment);
+  if (environment?.CODEX_HOME && environment.CODEX_HOME !== inherited.CODEX_HOME) {
+    for (const key of [
+      'OPENAI_API_KEY',
+      'CODEX_API_KEY',
+      'CODEX_ACCESS_TOKEN',
+      'OPENAI_ACCESS_TOKEN',
+    ])
+      delete inherited[key];
+  }
   delete inherited.GESTALT_MOBILE_ORG_PLAN_CAPABILITIES;
   delete inherited.GESTALT_MOBILE_ORG_PLAN_STATUS_FILE;
   delete inherited.GESTALT_MOBILE_ORG_PLAN_STATUS_DIRECTORY;

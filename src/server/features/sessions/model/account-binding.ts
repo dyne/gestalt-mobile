@@ -16,7 +16,9 @@ export type AccountBinding = Readonly<{
   scopeRevision: number;
 }>;
 
-export type SessionAccount = { mode: 'legacy' } | { mode: 'managed'; binding: AccountBinding };
+export type LocalLogin = { mode: 'local'; accountRef: string; label: string };
+export type SessionAccount =
+  { mode: 'legacy' } | LocalLogin | { mode: 'managed'; binding: AccountBinding };
 
 /** Private read-only preparation association; no session grant or credential. */
 export type PreparedAccount = Readonly<{
@@ -53,6 +55,16 @@ export function parseSessionAccount(value: unknown): SessionAccount {
     throw new Error('BINDING_INVALID');
   const account = value as Record<string, unknown>;
   if (account.mode === 'legacy' && Object.keys(account).length === 1) return { mode: 'legacy' };
+  if (
+    account.mode === 'local' &&
+    Object.keys(account).length === 3 &&
+    typeof account.accountRef === 'string' &&
+    /^local_[a-f0-9-]{36}$/.test(account.accountRef) &&
+    typeof account.label === 'string' &&
+    /^[a-z][a-z0-9_-]{0,47}$/.test(account.label) &&
+    !['default', 'list'].includes(account.label)
+  )
+    return { mode: 'local', accountRef: account.accountRef, label: account.label };
   if (account.mode !== 'managed' || Object.keys(account).length !== 2)
     throw new Error('BINDING_INVALID');
   const binding = account.binding as Record<string, unknown> | null;

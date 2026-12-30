@@ -120,6 +120,12 @@ export class SqliteOrgPlanLaunchStore implements OrgPlanLaunchStore {
       if (record.account) {
         const previous = parseSessionAccount(record.account);
         if (previous.mode !== account.mode) return false;
+        if (
+          previous.mode === 'local' &&
+          account.mode === 'local' &&
+          previous.accountRef !== account.accountRef
+        )
+          return false;
         if (previous.mode === 'managed' && account.mode === 'managed') {
           const a = previous.binding,
             b = account.binding;

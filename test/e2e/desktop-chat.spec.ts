@@ -116,14 +116,16 @@ async function install(page: Page) {
     return value ? route.fulfill({ json: value }) : route.fulfill({ status: 204 });
   });
   await page.route('**/api/skill-profiles', (route) => route.fulfill({ json: { profiles: [] } }));
-  await page.route('**/api/codex/allowance', (route) =>
-    route.fulfill({
-      json: {
-        weeklyRemainingPercent: 63,
-        weeklyResetsAt: Date.now() / 1000 + 86400,
-        resetsAvailable: 2,
-      },
-    }),
+  await page.route(
+    (url) => url.pathname === '/api/codex/allowance',
+    (route) =>
+      route.fulfill({
+        json: {
+          weeklyRemainingPercent: 63,
+          weeklyResetsAt: Date.now() / 1000 + 86400,
+          resetsAvailable: 2,
+        },
+      }),
   );
   return { fixture, plans };
 }
