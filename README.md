@@ -20,8 +20,26 @@ repository hooks on the host. Run project checks separately. Git metadata must
 be inside the workspace. A signing failure leaves the branch unchanged.
 Push the resulting commit directly to preserve its signature.
 
-New Mobile agent processes and Gestalt CLI sessions inherit the settings for
-ordinary Git commands. Restart existing shell sessions to refresh them.
+In Mobile Chat, use `/sign` to check host signing for the current session.
+The command runs locally in Mobile and does not start a model turn.
+
+| Command               | Effect                                                                        |
+| --------------------- | ----------------------------------------------------------------------------- |
+| `/sign on`            | Follow the app fingerprint. Requires a configured fingerprint.                |
+| `/sign off`           | Disable host signing for this session.                                        |
+| `/sign <fingerprint>` | Use a full 40- or 64-digit hexadecimal OpenPGP fingerprint for this session.  |
+| `/sign inherit`       | Clear the override and follow the app setting, including when signing is off. |
+
+Sessions inherit the app setting by default. Overrides survive reopening the
+session. Set your Git name and email before selecting a key. Never paste a
+private key or passphrase. An unavailable key causes signing to fail.
+The command does not change the GitHub publication method. Commits created
+through the GitHub app remain unsigned.
+
+Host commit requests use the current setting immediately. Mobile refreshes
+the shell environment before the next turn when the writer and its children
+are idle. Existing processes retain their environment until then. Restart
+standalone CLI sessions to refresh app defaults.
 Process defaults cannot enforce identity for commands that explicitly override
 them, remote API-created commits or commits created by GitHub during a merge.
 

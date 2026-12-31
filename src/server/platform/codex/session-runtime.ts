@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { gitCommitTool, githubRouteTool } from '../../../shared/contracts/git-commit.js';
 import { githubOperationTool } from '../../../shared/contracts/github-operation.js';
 import { sessionAccountKey } from '../../features/sessions/model/account-binding.js';
@@ -176,6 +177,8 @@ export type OwnedChildProcess = Readonly<{
 
 /** One private owner for every resource acquired for a live Codex child. */
 class SessionResource {
+  gitEnvironment?: Record<string, string>;
+  gitSettingsChanged = false;
   accountKey = '';
   sessionSnapshot?: RelaySessionSnapshot;
   scratchLease?: ServiceScratchLease;
@@ -343,7 +346,7 @@ export class CodexSessionRuntime {
     private readonly scratch?: SessionScratch,
     private readonly runtimeReleases?: RuntimeReleaseStore,
     private readonly goalDriver: (id: string) => boolean = () => false,
-    private readonly gitEnvironment?: () => Promise<Record<string, string>>,
+    private readonly gitEnvironment?: (sessionId: string) => Promise<Record<string, string>>,
     private readonly accountBoundary?: {
       revalidate(session: RelaySessionSnapshot): Promise<RelaySessionSnapshot>;
       key?(session: RelaySessionSnapshot): string;
@@ -357,6 +360,13 @@ export class CodexSessionRuntime {
     void _legacyRequestTimeoutMs;
   }
   private readonly sessions = new Map<string, SessionResource>();
+  private gitRevision = 0;
+  invalidateGitSettings(id?: string): void {
+    this.gitRevision++;
+    for (const resource of this.sessions.values()) {
+      if (id === undefined || id === resource.sessionId) resource.gitSettingsChanged = true;
+    }
+  }
   private readonly historyShutdown = new AbortController();
   private readonly historyReads = new Map<
     string,
@@ -798,10 +808,18 @@ export class CodexSessionRuntime {
     if (this.accountBoundary || session.account?.mode === 'managed')
       session = await this.accountSession(session);
     this.scratch?.assertAvailable?.(session.id);
+    const writer = this.sessions.get(session.id);
+    let gitChanged = false;
+    if (writer?.gitSettingsChanged && this.gitEnvironment) {
+      const revision = this.gitRevision;
+      gitChanged = !isDeepStrictEqual(writer.gitEnvironment, await this.gitEnvironment(session.id));
+      // Keep the refresh pending until it is safe to replace this writer.
+      if (!gitChanged && revision === this.gitRevision) writer.gitSettingsChanged = false;
+    }
     const resumeRequested = this.retrieval?.needsResume?.(session);
-    if (resumeRequested === true || (resumeRequested && (await resumeRequested))) {
+    if (resumeRequested === true || (resumeRequested && (await resumeRequested)) || gitChanged) {
       // The same root resumes only at an idle boundary. Never recycle a writer
-      // with outstanding child work or held host requests to attach a browser.
+      // with outstanding child work or held host requests to refresh its environment.
       const current = this.sessions.get(session.id);
       const topology = await this.readExecutorTopology(session);
       if (
@@ -2397,7 +2415,8 @@ export class CodexSessionRuntime {
       const token = randomUUID();
       const skillsConfig =
         purpose === 'execution' ? await this.resolveSkills?.(session) : undefined;
-      const gitEnv = purpose === 'execution' ? await this.gitEnvironment?.() : undefined;
+      const gitRevision = this.gitRevision;
+      const gitEnv = purpose === 'execution' ? await this.gitEnvironment?.(session.id) : undefined;
       const modelConfig =
         purpose === 'execution' ? ((await this.resolveModelConfig?.(session)) ?? {}) : {};
       const scratch = await this.scratch?.allocate(session);
@@ -2445,6 +2464,8 @@ export class CodexSessionRuntime {
         },
       );
       launched = true;
+      resource.gitEnvironment = gitEnv;
+      resource.gitSettingsChanged = gitRevision !== this.gitRevision;
       resource.accountKey = this.accountKey(session);
       resource.sessionSnapshot = session;
       resource.scratchLease = scratchLease;

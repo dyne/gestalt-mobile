@@ -140,7 +140,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   </div>
 {/if}
 {#if saved}<p role="status">
-    GitHub method saved. Start a new session to refresh shell settings.
+    GitHub method saved. Shell settings refresh on the next idle turn.
   </p>{/if}
 {#if ready && choice === 'gh' && !switching}
   {@render children()}

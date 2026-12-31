@@ -1097,6 +1097,11 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   );
   const homeDirectory = options.homeDirectory ?? homedir();
   const gitSettings = gitSettingsStore(homeDirectory);
+  const sessionGitSettings = async (id: string) => {
+    const saved = await gitSettings.read();
+    const override = sessions.signingOverride(id);
+    return { settings: { ...saved, fingerprint: override ?? saved.fingerprint }, override };
+  };
   const codexResetStore = new SqliteCodexResetStore(homeDirectory);
   const codexAutoReset = new CodexAutoReset(codexResetStore, randomUUID);
   const resetPrincipal = async (id?: string) => {
@@ -2244,9 +2249,8 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
               );
             };
             const result = active()
-              ? await gitSettings
-                  .read()
-                  .then(async (settings) => {
+              ? await sessionGitSettings(sessionId)
+                  .then(async ({ settings, override }) => {
                     if (!active()) return { error: 'INACTIVE_CALLER' };
                     const route = githubRoute(settings, !!options.githubHost);
                     if (readRoute) return route;
@@ -2261,7 +2265,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                       toolCall.arguments,
                       settings,
                       launchEnvironment,
-                      active,
+                      () => active() && sessions.signingOverride(sessionId) === override,
                     );
                   })
                   .catch(() => ({ error: 'GIT_SETTINGS_UNAVAILABLE' }))
@@ -2651,10 +2655,14 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         sessionScratch,
         runtimeReleases,
         (id) => Boolean(goalStatus(id)),
-        async () => {
-          const settings = await gitSettings.read();
+        async (id) => {
+          const { settings, override } = await sessionGitSettings(id);
           // Avoid overriding repository signing rules for app publication.
-          if (githubRoute(settings, !!options.githubHost).publication === 'github-app') return {};
+          if (
+            override === null &&
+            githubRoute(settings, !!options.githubHost).publication === 'github-app'
+          )
+            return {};
           return commitEnvironment(settings, launchEnvironment);
         },
         accountRuntime,
@@ -3772,9 +3780,34 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
       ),
       gitCommitSettings: {
         ...gitSettings,
+        save: async (settings) => {
+          const result = await gitSettings.save(settings);
+          runtime?.invalidateGitSettings();
+          return result;
+        },
+        sessionSigning: async (id, command) => {
+          const saved = await gitSettings.read();
+          let override = sessions.signingOverride(id);
+          if (command !== 'status') {
+            if (command === 'on' && !saved.fingerprint) throw new Error('SIGNING_KEY_REQUIRED');
+            if (!saved.name && !['inherit', 'off'].includes(command))
+              throw new Error('GIT_IDENTITY_REQUIRED');
+            override =
+              command === 'on' || command === 'inherit' ? null : command === 'off' ? '' : command;
+            sessions.setSigningOverride(id, override);
+            runtime?.invalidateGitSettings(id);
+          }
+          return {
+            inherited: override === null,
+            fingerprint: override ?? saved.fingerprint,
+            appPublication: githubRoute(saved, !!options.githubHost).publication === 'github-app',
+          };
+        },
         selectRoute: async (input) => {
           if (options.githubHost && input.githubMethod) throw new Error('MANAGED_GITHUB_HOST');
-          return gitSettings.selectRoute(input);
+          const result = await gitSettings.selectRoute(input);
+          runtime?.invalidateGitSettings();
+          return result;
         },
         test: (settings) => testSigning(settings, launchEnvironment),
       },

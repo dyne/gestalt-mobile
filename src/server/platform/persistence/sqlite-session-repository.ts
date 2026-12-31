@@ -51,6 +51,19 @@ export class SqliteSessionRepository {
     private readonly db: DatabaseSync,
     private readonly workspaceLifecycle?: SqliteWorkspaceLifecycle,
   ) {}
+  // NULL follows app settings. An empty value explicitly disables signing.
+  signingOverride(id: string): string | null {
+    const row = this.db.prepare('SELECT git_signing FROM relay_sessions WHERE id=?').get(id);
+    if (!row) throw new Error('SESSION_NOT_FOUND');
+    return row.git_signing as string | null;
+  }
+  setSigningOverride(id: string, fingerprint: string | null): void {
+    if (
+      !this.db.prepare('UPDATE relay_sessions SET git_signing=? WHERE id=?').run(fingerprint, id)
+        .changes
+    )
+      throw new Error('SESSION_NOT_FOUND');
+  }
   accountInvalidated(id: string): boolean {
     return (
       Boolean(

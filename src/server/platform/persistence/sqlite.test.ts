@@ -366,6 +366,32 @@ describe('SQLite relay persistence', () => {
     database.close();
   });
 
+  it('keeps signing overrides isolated across saves and reopening', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'gestalt-mobile-db-'));
+    directories.push(directory);
+    const path = join(directory, 'relay.sqlite');
+    const db = openRelayDatabase(path);
+    migrate(db);
+    const sessions = new SqliteSessionRepository(db);
+    for (const id of ['a', 'b', 'c'])
+      db.prepare(
+        "INSERT INTO relay_sessions (id,workspace_id,workspace_path,profile,state,desired_state,created_at,updated_at) VALUES (?,?,?,'default','ready','active','t','t')",
+      ).run(id, id, '/' + id);
+    sessions.setSigningOverride('a', '');
+    sessions.setSigningOverride('b', 'AB'.repeat(20));
+    sessions.save(sessions.find('a')!);
+    db.close();
+    const reopened = openRelayDatabase(path);
+    migrate(reopened);
+    const restored = new SqliteSessionRepository(reopened);
+    expect(['a', 'b', 'c'].map((id) => restored.signingOverride(id))).toEqual([
+      '',
+      'AB'.repeat(20),
+      null,
+    ]);
+    reopened.close();
+  });
+
   it('journals ordered plan replacement and close events per owning session', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'gestalt-mobile-db-'));
     directories.push(directory);

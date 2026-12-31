@@ -331,6 +331,11 @@ export function createRelayClient(fetcher: typeof fetch = fetch) {
   }
 
   return {
+    sessionSigning: (id: string, command: string) =>
+      request<import('../../../shared/contracts/git-commit.js').SigningStatus>(
+        `/api/sessions/${encodeURIComponent(id)}/signing`,
+        { command },
+      ),
     impeccableAvailable: (id: string, signal: AbortSignal) =>
       get<{ available: boolean }>(`/api/sessions/${encodeURIComponent(id)}/impeccable`, signal),
     openPreview: (id: string, impeccable = false) =>

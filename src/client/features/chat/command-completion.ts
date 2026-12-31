@@ -17,6 +17,7 @@ export const CHAT_COMMANDS: readonly ChatCommand[] = [
     description: 'Choose reasoning effort for the next turn',
     argumentPicker: 'reasoning',
   },
+  { name: 'sign', description: 'Host signing for this session · on, off, inherit or fingerprint' },
 ];
 
 export function commandQuery(message: string): string | null {

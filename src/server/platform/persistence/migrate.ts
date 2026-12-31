@@ -176,6 +176,8 @@ export function migrate(database: DatabaseSync): void {
   // Named local logins also use the old-reader fence, but can coexist with
   // legacy sessions. Use the same strict parser as the runtime for both.
   new SqliteSessionRepository(database).accountInstallationManaged();
+  if (!columns.some((column) => column.name === 'git_signing'))
+    database.exec('ALTER TABLE relay_sessions ADD COLUMN git_signing TEXT');
   if (!columns.some((column) => column.name === 'effective_skill_selection_json'))
     database.exec('ALTER TABLE relay_sessions ADD COLUMN effective_skill_selection_json TEXT');
   if (!columns.some((column) => column.name === 'last_org_plan_json'))

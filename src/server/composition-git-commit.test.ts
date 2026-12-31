@@ -34,6 +34,7 @@ it('loads Git identity for writers and accepts staged commits only from a curren
   const app = await composeRelayApp({
     root,
     homeDirectory: home,
+    launchEnvironment: { ...process.env, GNUPGHOME: join(home, 'missing-keyring') },
     dataDir: join(base, 'state'),
     passkeyAuthEnabled: false,
     relyingParty: { publicOrigin: origin, rpId: 'localhost', rpName: 'Gestalt Mobile' },
@@ -46,6 +47,10 @@ it('loads Git identity for writers and accepts staged commits only from a curren
     launchAppServer: (input) => ({
       rpc: {
         request: async (method, params) => {
+          if (method === 'thread/resume') {
+            launched = input.environment;
+            return { thread: { id: 'root', turns: [] } };
+          }
           if (method === 'thread/start') {
             launched = input.environment;
             expect((params as { dynamicTools: { name: string }[] }).dynamicTools).toContainEqual(
@@ -110,14 +115,29 @@ it('loads Git identity for writers and accepts staged commits only from a curren
       payload: { workspaceId, profile: 'default', provider: 'codex' },
     })
   ).json().id;
+  const signingIndex = Number(process.env.GIT_CONFIG_COUNT ?? 0);
   await vi.waitFor(() =>
     expect(launched).toMatchObject({
       GIT_AUTHOR_NAME: 'Fixture',
       GIT_COMMITTER_EMAIL: settings.email,
-      GIT_CONFIG_VALUE_0: 'true',
+      [`GIT_CONFIG_KEY_${signingIndex}`]: 'commit.gpgSign',
+      [`GIT_CONFIG_VALUE_${signingIndex}`]: 'true',
     }),
   );
-  expect((await save(settings)).statusCode).toBe(200);
+  const sign = (command: string) =>
+    app.inject({
+      method: 'POST',
+      url: `/api/sessions/${sessionId}/signing`,
+      headers: { origin },
+      payload: { command },
+    });
+  expect((await sign('status')).json()).toMatchObject({
+    inherited: true,
+    fingerprint: 'AB'.repeat(20),
+  });
+  expect((await sign('off')).json()).toMatchObject({ inherited: false, fingerprint: '' });
+  expect((await sign('deadbeef')).statusCode).toBe(400);
+  expect((await sign('status')).json()).toMatchObject({ inherited: false, fingerprint: '' });
   expect(
     (
       await app.inject({
@@ -129,6 +149,7 @@ it('loads Git identity for writers and accepts staged commits only from a curren
     ).statusCode,
   ).toBe(202);
   const turnId = (await app.inject('/api/sessions/' + sessionId)).json().activeTurnId;
+  expect(launched).toMatchObject({ [`GIT_CONFIG_VALUE_${signingIndex}`]: 'false' });
   let id = 0;
   const commit = async (turn: string, threadId = 'root') => {
     const response = (await dispatch!({
@@ -152,7 +173,24 @@ it('loads Git identity for writers and accepts staged commits only from a curren
     })) as { contentItems: { text: string }[] };
     return JSON.parse(response.contentItems[0]!.text);
   };
-  expect(await route()).toMatchObject({ publication: 'host' });
+  expect(await route()).toMatchObject({ publication: 'host', hostSigningRequired: false });
+  expect((await sign('cd '.repeat(32))).json()).toMatchObject({
+    inherited: false,
+    fingerprint: 'CD'.repeat(32),
+  });
+  expect(await route()).toMatchObject({ hostSigningRequired: true });
+  expect(await commit(turnId)).toEqual({ error: 'SIGNING_FAILED' });
+  expect(await git('diff', '--cached', '--name-only')).toBe('change');
+  expect((await app.inject(path)).json().fingerprint).toBe('AB'.repeat(20));
+  expect((await sign('on')).json()).toMatchObject({
+    inherited: true,
+    fingerprint: 'AB'.repeat(20),
+  });
+  await save(settings);
+  expect((await sign('on')).statusCode).toBe(409);
+  await sign('off');
+  expect((await sign('inherit')).json()).toMatchObject({ inherited: true, fingerprint: '' });
+  expect(await route()).toMatchObject({ hostSigningRequired: false });
   const fingerprint = 'AB'.repeat(20);
   await save({ ...settings, fingerprint });
   const method = { githubMethod: 'github-app' };
