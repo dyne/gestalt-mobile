@@ -30,5 +30,6 @@ export type BootstrapResponse = {
     providers: ProviderAvailability;
     preview?: true;
     impeccable?: true;
+    signingRefresh?: true;
   };
 };

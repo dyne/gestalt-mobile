@@ -14,7 +14,12 @@ export const signingCommand = z.union([
   z.enum(['on', 'off', 'inherit', 'status']),
   fingerprint.pipe(z.string().regex(/^(?:[A-F0-9]{40}|[A-F0-9]{64})$/)),
 ]);
-export type SigningStatus = { inherited: boolean; fingerprint: string; appPublication: boolean };
+export type SigningStatus = {
+  inherited: boolean;
+  fingerprint: string;
+  appPublication: boolean;
+  refreshPending?: boolean;
+};
 
 export const gitCommitSettings = z
   .strictObject({
@@ -53,8 +58,13 @@ export const githubRouteTool = {
   type: 'function',
   name: 'gestalt_github_route',
   description:
-    'Read the current operator preference before GitHub work and before creating a commit for publication. Returns routing guidance only. It never grants permission to publish, change signing or reconstruct commits.',
-  inputSchema: { type: 'object', additionalProperties: false, properties: {}, required: [] },
+    'Read the current operator preference before GitHub work. Before publication or creating a commit for it, pass the workspace-relative repository root ("." for workspace) for signing and access preflight. Resolve warnings and verify outstanding permissions before publishing. This never grants permission to publish, change signing or reconstruct commits.',
+  inputSchema: {
+    type: 'object',
+    additionalProperties: false,
+    properties: { repository: { type: 'string' } },
+    required: [],
+  },
 } as const;
 
 export function githubRoute(settings: GitCommitState, managed: boolean) {

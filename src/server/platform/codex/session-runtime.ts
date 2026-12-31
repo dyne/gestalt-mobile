@@ -361,6 +361,12 @@ export class CodexSessionRuntime {
   }
   private readonly sessions = new Map<string, SessionResource>();
   private gitRevision = 0;
+  reconcileGitEnvironment(id: string, expected: Record<string, string>) {
+    const current = this.sessions.get(id)?.gitEnvironment;
+    const refreshPending = !!current && !isDeepStrictEqual(current, expected);
+    if (refreshPending) this.invalidateGitSettings(id);
+    return { refreshPending, environment: current ?? expected };
+  }
   invalidateGitSettings(id?: string): void {
     this.gitRevision++;
     for (const resource of this.sessions.values()) {

@@ -347,6 +347,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let selectedSession = $derived(sessions.find((session) => session.id === sessionId) ?? null);
   let previewEnabled = $state(false);
   let legacyImpeccableLookup = $state(false);
+  let signingRefreshEnabled = false;
   let legacyImpeccable = $state<{ id: string; available: boolean } | null>(null);
   let impeccableEnabled = $derived(
     selectedSession?.effectiveSkillSelection
@@ -960,6 +961,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       providerCapabilities = bootstrap.capabilities?.providers ?? null;
       previewEnabled = bootstrap.capabilities?.preview === true;
       legacyImpeccableLookup = bootstrap.capabilities?.impeccable === true;
+      signingRefreshEnabled = bootstrap.capabilities?.signingRefresh === true;
       try {
         if (bootstrap.sessionDefaultsError) throw new Error('SESSION_DEFAULTS_READ_FAILED');
         const saved = bootstrap.sessionDefaults;
@@ -1016,6 +1018,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             : (sessions[0]?.id ?? null);
       const selectedAtBootstrap = sessionId;
       if (selectedAtBootstrap) {
+        void checkSigningRefresh(selectedAtBootstrap);
         const envelope = await sessionCache.readDraftEnvelope(selectedAtBootstrap);
         if (sessionId === selectedAtBootstrap) {
           message = envelope.text;
@@ -1456,6 +1459,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       writerFeedback = null;
       retryOperationId = null;
       planController.select(id);
+      void checkSigningRefresh(id);
       void sessionCache.saveSelectedSession(id);
       chatController.select(id);
       activityController.select(id);
@@ -1612,6 +1616,18 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
 
   const signingPending = new Set<string>();
+  const refreshMessage =
+    'Shell Git settings changed. Mobile will refresh them at the next safe turn. Host commits already use the current settings.';
+  async function checkSigningRefresh(id: string) {
+    if (!signingRefreshEnabled) return;
+    try {
+      const state = await relay.sessionSigning(id, 'status');
+      if (id === sessionId && state.refreshPending)
+        toastQueue.enqueue({ kind: 'warning', message: refreshMessage });
+    } catch {
+      // Session history remains available offline. Explicit /sign reports errors.
+    }
+  }
   async function runSigningCommand(id: string, argument: string) {
     if (signingPending.has(id)) return;
     const command = signingCommand.safeParse(argument.trim().toLowerCase() || 'status');
@@ -1623,6 +1639,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       if (id !== sessionId) return;
       if (revision === draftRevision) updateDraft('');
       const key = state.fingerprint ? `on (…${state.fingerprint.slice(-12)})` : 'off';
+      if (state.refreshPending) toastQueue.enqueue({ kind: 'warning', message: refreshMessage });
       toastQueue.enqueue({
         kind: 'info',
         message: `Host signing ${key} for this session. ${state.inherited ? 'Using app settings.' : 'Session override.'}${state.appPublication ? ' GitHub app publication remains unsigned.' : ''}`,

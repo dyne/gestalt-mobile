@@ -36,6 +36,13 @@ private key or passphrase. An unavailable key causes signing to fail.
 The command does not change the GitHub publication method. Commits created
 through the GitHub app remain unsigned.
 
+On reopen, Mobile checks for stale shell settings. Before publishing, the
+agent passes the workspace-relative repository to `gestalt_github_route`.
+Mobile checks Git signing policy and the push destination. For a GitHub.com
+origin with the CLI selected, it checks authentication and repository push
+access. App and managed permissions need verification through the selected
+provider. Preflight never stages, signs or pushes changes.
+
 Host commit requests use the current setting immediately. Mobile refreshes
 the shell environment before the next turn when the writer and its children
 are idle. Existing processes retain their environment until then. Restart

@@ -135,7 +135,9 @@ it('loads Git identity for writers and accepts staged commits only from a curren
     inherited: true,
     fingerprint: 'AB'.repeat(20),
   });
+  for (const command of ['test', 'list']) expect((await sign(command)).statusCode).toBe(400);
   expect((await sign('off')).json()).toMatchObject({ inherited: false, fingerprint: '' });
+  expect((await sign('status')).json()).toMatchObject({ refreshPending: true });
   expect((await sign('deadbeef')).statusCode).toBe(400);
   expect((await sign('status')).json()).toMatchObject({ inherited: false, fingerprint: '' });
   expect(
@@ -165,15 +167,19 @@ it('loads Git identity for writers and accepts staged commits only from a curren
     return JSON.parse(response.contentItems[0]!.text);
   };
   expect(await commit('stale')).toEqual({ error: 'INACTIVE_CALLER' });
-  const route = async () => {
+  const route = async (args: Record<string, string> = {}) => {
     const response = (await dispatch!({
       id: ++id,
       method: 'item/tool/call',
-      params: { threadId: 'root', turnId, tool: 'gestalt_github_route', arguments: {} },
+      params: { threadId: 'root', turnId, tool: 'gestalt_github_route', arguments: args },
     })) as { contentItems: { text: string }[] };
     return JSON.parse(response.contentItems[0]!.text);
   };
   expect(await route()).toMatchObject({ publication: 'host', hostSigningRequired: false });
+  expect((await route({ repository: '.' })).preflight).toContain(
+    'No single supported GitHub origin. Check the push destination.',
+  );
+  expect((await sign('status')).json().refreshPending).toBeUndefined();
   expect((await sign('cd '.repeat(32))).json()).toMatchObject({
     inherited: false,
     fingerprint: 'CD'.repeat(32),

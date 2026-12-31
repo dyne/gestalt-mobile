@@ -385,7 +385,17 @@ test('keeps goal attention visible after linking and requires a separate answer'
 });
 
 test('handles /sign in Chat without sending a model turn', async ({ page }) => {
-  await install(page, 'disabled');
+  const session = await install(page, 'disabled');
+  await page.route('**/api/bootstrap', (route) =>
+    route.fulfill({
+      json: {
+        workspaces: [],
+        profiles: [],
+        sessions: [session],
+        capabilities: { signingRefresh: true },
+      },
+    }),
+  );
   const commands: string[] = [];
   const turns: string[] = [];
   await page.route('**/api/sessions/session-1/signing', (route) => {
@@ -394,6 +404,7 @@ test('handles /sign in Chat without sending a model turn', async ({ page }) => {
     return route.fulfill({
       json: {
         inherited: command === 'on',
+        refreshPending: commands.length === 1,
         fingerprint: command === 'off' ? '' : 'AB'.repeat(20),
         appPublication: false,
       },
@@ -405,6 +416,7 @@ test('handles /sign in Chat without sending a model turn', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Chat' }).click();
   const prompt = page.getByRole('textbox', { name: 'Prompt' });
+  await expect(page.getByText(/Shell Git settings changed/).first()).toBeVisible();
   for (const value of ['off', 'on', 'ab'.repeat(20), '']) {
     await prompt.fill(('/sign ' + value).trim());
     await prompt.press('Control+Enter');
@@ -413,7 +425,7 @@ test('handles /sign in Chat without sending a model turn', async ({ page }) => {
   await prompt.fill('/sign invalid');
   await prompt.press('Control+Enter');
   await expect(page.getByText(/full public fingerprint/).first()).toBeVisible();
-  expect(commands).toEqual(['off', 'on', 'AB'.repeat(20), 'status']);
+  expect(commands).toEqual(['status', 'off', 'on', 'AB'.repeat(20), 'status']);
   expect(turns).toEqual([]);
 });
 

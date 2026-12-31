@@ -13,7 +13,7 @@ import { gitCommitRequest, type GitCommitSettings } from '../../../shared/contra
 import { commitEnvironment } from './commit-environment.js';
 
 const execute = promisify(execFile);
-const inside = (root: string, path: string) => {
+export const inside = (root: string, path: string) => {
   const part = relative(root, path);
   return !isAbsolute(part) && part !== '..' && !part.startsWith('..' + sep);
 };

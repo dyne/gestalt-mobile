@@ -12,6 +12,7 @@ import { promisify } from 'node:util';
 import { expect, it, onTestFinished } from 'vitest';
 import { commitStaged, testSigning } from './staged-commit.js';
 import { commitEnvironment } from './commit-environment.js';
+import { publicationPreflight, githubAccess } from './publication-preflight.js';
 import { defaultGitCommitSettings } from '../../../shared/contracts/git-commit.js';
 
 const exec = promisify(execFile);
@@ -130,4 +131,60 @@ it('tests a disposable signing key, verifies the published signature and never f
   });
   expect(await git('rev-parse', 'HEAD')).toBe(result.hash);
   expect(await git('diff', '--cached', '--name-only')).toBe('file');
+});
+
+it('distinguishes CLI authentication and repository access without disclosing diagnostics', async () => {
+  const { home } = await fixture();
+  await writeFile(
+    join(home, 'gh'),
+    `#!/bin/sh
+case "$4" in
+  user) echo true ;;
+  repos/org/allowed) echo true ;;
+  repos/org/blocked) echo false ;;
+  *) echo private >&2; exit 1 ;;
+esac
+`,
+    { mode: 0o700 },
+  );
+  const check = (repo: string) => githubAccess(home, { PATH: home }, 'org/' + repo);
+  expect(await check('allowed')).toContain('reports push access');
+  expect(await check('blocked')).toContain('No push permission');
+  expect(await check('unknown')).toBe('GitHub CLI authenticated. Repository access unverified.');
+  expect(await githubAccess(home, { PATH: join(home, 'missing') }, 'org/project')).toContain(
+    'Could not verify',
+  );
+});
+
+it('checks only the selected GitHub transport and rejects unsafe destinations', async () => {
+  const { workspace, git, host, home } = await fixture();
+  await git('remote', 'add', 'origin', 'git@github.com:Owner/Project.git');
+  await git('config', 'commit.gpgSign', 'true');
+  const options = {
+    root: home,
+    workspace,
+    repository: '.',
+    host,
+    home,
+    shell: host,
+    managed: false,
+    settings: { ...identity, githubMethod: 'gh' as const },
+  };
+  const calls: string[] = [];
+  const check = (input: Parameters<typeof publicationPreflight>[0]) =>
+    publicationPreflight(input, async (_, __, target) => {
+      calls.push(target);
+      return 'checked';
+    });
+  expect(await check(options)).toContain('checked');
+  expect(
+    (await check({ ...options, settings: { ...identity, githubMethod: 'github-app' } })).join(' '),
+  ).toContain('publication is blocked');
+  await check({ ...options, managed: true });
+  expect((await check({ ...options, repository: '..' })).join(' ')).toContain(
+    'inside this workspace to gestalt_github_route',
+  );
+  await git('remote', 'set-url', 'origin', 'https://private@github.com/Owner/Project.git');
+  expect((await check(options)).join(' ')).not.toContain('private');
+  expect(calls).toEqual(['Owner/Project']);
 });
