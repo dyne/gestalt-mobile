@@ -23,6 +23,7 @@ export type BootstrapDependencies = {
   providers: ProviderAvailability;
   preview?(): Promise<boolean>;
   impeccable?: boolean;
+  signingRefresh?: boolean;
 };
 export async function getBootstrap(deps: BootstrapDependencies): Promise<BootstrapResponse> {
   const [workspaces, profiles, modelEntries, preview] = await Promise.all([
@@ -61,6 +62,7 @@ export async function getBootstrap(deps: BootstrapDependencies): Promise<Bootstr
       providers: deps.providers,
       ...(preview ? { preview: true } : {}),
       ...(deps.impeccable ? { impeccable: true } : {}),
+      ...(deps.signingRefresh ? { signingRefresh: true } : {}),
     },
   };
 }

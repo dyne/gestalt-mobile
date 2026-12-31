@@ -35,6 +35,7 @@ export type Bootstrap = {
     providers?: ProviderAvailability;
     preview?: true;
     impeccable?: true;
+    signingRefresh?: true;
   };
 };
 

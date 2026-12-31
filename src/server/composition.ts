@@ -18,6 +18,7 @@ import {
 import { gitSettingsStore } from './platform/persistence/git-commit-settings.js';
 import { ghLogin } from './platform/accounts/gh-login.js';
 import { commitEnvironment } from './platform/git/commit-environment.js';
+import { publicationPreflight } from './platform/git/publication-preflight.js';
 import { commitStaged, testSigning } from './platform/git/staged-commit.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
@@ -1101,6 +1102,18 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
     const saved = await gitSettings.read();
     const override = sessions.signingOverride(id);
     return { settings: { ...saved, fingerprint: override ?? saved.fingerprint }, override };
+  };
+  const gitEnvironment = ({
+    settings,
+    override,
+  }: Awaited<ReturnType<typeof sessionGitSettings>>): Record<string, string> => {
+    // Preserve repository signing rules for inherited app publication.
+    if (
+      override === null &&
+      githubRoute(settings, !!options.githubHost).publication === 'github-app'
+    )
+      return {};
+    return commitEnvironment(settings, launchEnvironment);
   };
   const codexResetStore = new SqliteCodexResetStore(homeDirectory);
   const codexAutoReset = new CodexAutoReset(codexResetStore, randomUUID);
@@ -2253,7 +2266,34 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                   .then(async ({ settings, override }) => {
                     if (!active()) return { error: 'INACTIVE_CALLER' };
                     const route = githubRoute(settings, !!options.githubHost);
-                    if (readRoute) return route;
+                    if (readRoute) {
+                      const expected = gitEnvironment({ settings, override });
+                      const current = runtime?.reconcileGitEnvironment(sessionId, expected);
+                      const request = gitCommitRequest
+                        .pick({ repository: true })
+                        .partial()
+                        .safeParse(toolCall.arguments ?? {});
+                      if (!request.success) return { error: 'INVALID_REQUEST' };
+                      const preflight = request.data.repository
+                        ? await publicationPreflight({
+                            root,
+                            workspace: session.workspacePath,
+                            repository: request.data.repository,
+                            home: homeDirectory,
+                            host: launchEnvironment,
+                            settings,
+                            managed: !!options.githubHost,
+                            shell: { ...launchEnvironment, ...(current?.environment ?? expected) },
+                          })
+                        : [];
+                      if (current?.refreshPending)
+                        preflight.push(
+                          'Shell Git settings are stale. Wait for a safe turn refresh before publication.',
+                        );
+                      if (!active() || sessions.signingOverride(sessionId) !== override)
+                        return { error: 'INACTIVE_CALLER' };
+                      return preflight.length ? { ...route, preflight } : route;
+                    }
                     if (
                       route.publication === 'github-app' &&
                       !gitCommitRequest.safeParse(toolCall.arguments).data?.localOnly
@@ -2655,16 +2695,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         sessionScratch,
         runtimeReleases,
         (id) => Boolean(goalStatus(id)),
-        async (id) => {
-          const { settings, override } = await sessionGitSettings(id);
-          // Avoid overriding repository signing rules for app publication.
-          if (
-            override === null &&
-            githubRoute(settings, !!options.githubHost).publication === 'github-app'
-          )
-            return {};
-          return commitEnvironment(settings, launchEnvironment);
-        },
+        async (id) => gitEnvironment(await sessionGitSettings(id)),
         accountRuntime,
       )
     : null;
@@ -3788,6 +3819,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         sessionSigning: async (id, command) => {
           const saved = await gitSettings.read();
           let override = sessions.signingOverride(id);
+          const settings = { ...saved, fingerprint: override ?? saved.fingerprint };
           if (command !== 'status') {
             if (command === 'on' && !saved.fingerprint) throw new Error('SIGNING_KEY_REQUIRED');
             if (!saved.name && !['inherit', 'off'].includes(command))
@@ -3798,6 +3830,11 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
             runtime?.invalidateGitSettings(id);
           }
           return {
+            ...(command === 'status' &&
+            runtime?.reconcileGitEnvironment(id, gitEnvironment({ settings, override }))
+              .refreshPending
+              ? { refreshPending: true }
+              : {}),
             inherited: override === null,
             fingerprint: override ?? saved.fingerprint,
             appPublication: githubRoute(saved, !!options.githubHost).publication === 'github-app',
@@ -3956,6 +3993,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
         providers: providerAvailability,
         preview: preview && (async () => Boolean(await preview.publication.refresh())),
         impeccable: true,
+        signingRefresh: !!runtime,
       },
       selfDebug: runtime
         ? {
