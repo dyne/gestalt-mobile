@@ -110,11 +110,13 @@ it('loads Git identity for writers and accepts staged commits only from a curren
       payload: { workspaceId, profile: 'default', provider: 'codex' },
     })
   ).json().id;
+  const signingIndex = Number(process.env.GIT_CONFIG_COUNT ?? 0);
   await vi.waitFor(() =>
     expect(launched).toMatchObject({
       GIT_AUTHOR_NAME: 'Fixture',
       GIT_COMMITTER_EMAIL: settings.email,
-      GIT_CONFIG_VALUE_0: 'true',
+      [`GIT_CONFIG_KEY_${signingIndex}`]: 'commit.gpgSign',
+      [`GIT_CONFIG_VALUE_${signingIndex}`]: 'true',
     }),
   );
   expect((await save(settings)).statusCode).toBe(200);
