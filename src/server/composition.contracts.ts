@@ -29,6 +29,7 @@ import { SqliteIdempotencyStore } from './platform/persistence/sqlite-idempotenc
 import { SqliteOrgPlanLaunchStore } from './platform/persistence/sqlite-org-plan-launch-store.js';
 import { SqliteSupervisionTakeoverStore } from './platform/persistence/sqlite-supervision-takeover-store.js';
 import { SqliteSessionRepository } from './platform/persistence/sqlite-session-repository.js';
+import { gitSettingsStore } from './platform/persistence/git-commit-settings.js';
 import { legacyRelayStatePath, relayStatePath } from './platform/persistence/state-path.js';
 import { RelaySession } from './features/sessions/model/relay-session.js';
 import { SqliteAutopilotStore } from './platform/persistence/sqlite-autopilot-store.js';
@@ -12796,6 +12797,36 @@ describe('production composition', () => {
         context: confirmation.context,
         sourceAgent: { status: 'unavailable' },
       });
+
+      await gitSettingsStore(homeDirectory).save({
+        name: 'Debug Fixture',
+        email: 'debug@example.invalid',
+        fingerprint: '',
+      });
+      const handle = handles.find((candidate) => candidate.requests.includes(request!))!;
+      let id = 0;
+      const commit = async (repository: string) => {
+        const reply = (await handle.request!({
+          id: ++id,
+          method: 'item/tool/call',
+          params: {
+            threadId: debug.threadId,
+            turnId: debug.activeTurnId,
+            tool: 'gestalt_git_commit',
+            arguments: { repository, message: 'test: commit debug fixture' },
+          },
+        })) as { contentItems: { text: string }[] };
+        return JSON.parse(reply.contentItems[0]!.text);
+      };
+      expect(await commit('..')).toEqual({ error: 'OUTSIDE_WORKSPACE' });
+      await symlink(root, join(debugRoot, 'escape'));
+      expect(await commit('escape')).toEqual({ error: 'OUTSIDE_WORKSPACE' });
+      const cwd = join(debugRoot, 'gestalt-mobile');
+      await writeFile(join(cwd, 'change'), 'fixture');
+      await exec('git', ['add', 'change'], { cwd });
+      const result = await commit('gestalt-mobile');
+      expect(result).toHaveProperty('hash');
+      expect(result.hash).toBe((await exec('git', ['rev-parse', 'HEAD'], { cwd })).stdout.trim());
     });
     it('does not resolve a Git operation target outside the configured root', async () => {
       const root = await mkdtemp(join(tmpdir(), 'gestalt-mobile-root-'));

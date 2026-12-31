@@ -1090,8 +1090,9 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
   const workspaces = new FilesystemWorkspaceCatalog(root, (id) => sessions.workspacePathForId(id));
   const workspaceFiles = new FilesystemWorkspaceFiles();
   const debugHome = options.homeDirectory ?? homedir();
+  const debugRoot = join(debugHome, '.gestalt', 'self-debug');
   const debugWorkspace = new SelfDebugWorkspace(
-    join(debugHome, '.gestalt', 'self-debug'),
+    debugRoot,
     join(process.env.CODEX_HOME ?? join(debugHome, '.codex'), 'agents', 'org-plan-executor.toml'),
     databasePath,
     transportGit,
@@ -2300,7 +2301,7 @@ export async function composeRelayApp(options: ComposeRelayAppOptions) {
                     )
                       return { error: 'GITHUB_APP_SELECTED', ...route };
                     return commitStaged(
-                      root,
+                      session.selfDebug ? { selfDebugRoot: debugRoot } : root,
                       session.workspacePath,
                       toolCall.arguments,
                       settings,

@@ -110,7 +110,7 @@ export async function testSigning(settings: GitCommitSettings, host: NodeJS.Proc
 }
 
 export async function commitStaged(
-  root: string,
+  root: string | { selfDebugRoot: string },
   workspace: string,
   raw: unknown,
   settings: GitCommitSettings,
@@ -123,9 +123,17 @@ export async function commitStaged(
   const { repository, message } = request.data;
   try {
     const base = await realpath(workspace);
+    // Self DEBUG records one canonical workspace outside the browsing catalog.
+    // Never treat its parent or its child repositories as additional workspaces.
+    const admitted =
+      typeof root === 'string'
+        ? inside(await realpath(root), base)
+        : workspace === base &&
+          (await lstat(root.selfDebugRoot)).isDirectory() &&
+          (await realpath(root.selfDebugRoot)) === base;
+    if (!admitted) return { error: 'OUTSIDE_WORKSPACE' };
     const cwd = await realpath(resolve(base, repository));
-    if (!inside(await realpath(root), base) || !inside(base, cwd) || !stillActive())
-      return { error: 'OUTSIDE_WORKSPACE' };
+    if (!inside(base, cwd) || !stillActive()) return { error: 'OUTSIDE_WORKSPACE' };
     const dotGit = join(cwd, '.git');
     const meta = await lstat(dotGit);
     if (!meta.isDirectory() && !meta.isFile()) return { error: 'INVALID_REPOSITORY' };

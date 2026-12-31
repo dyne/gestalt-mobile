@@ -58,6 +58,21 @@ it('commits only the index with the configured identity and no implicit signing 
   expect(await git('rev-parse', 'HEAD^')).toBe(result.hash);
 });
 
+it('limits Self DEBUG to its exact workspace and keeps ordinary sessions in the catalog', async () => {
+  const { home, workspace, host } = await fixture();
+  const catalog = join(home, 'projects');
+  await mkdir(catalog);
+  const check = (root: Parameters<typeof commitStaged>[0]) =>
+    commitStaged(root, workspace, request, identity, host, () => true);
+  const denied = { error: 'OUTSIDE_WORKSPACE' };
+  expect(await check(catalog)).toEqual(denied);
+  expect(await check({ selfDebugRoot: home })).toEqual(denied);
+  expect(await check({ selfDebugRoot: catalog })).toEqual(denied);
+  const alias = join(home, 'self-debug');
+  await symlink(workspace, alias);
+  expect(await check({ selfDebugRoot: alias })).toEqual(denied);
+});
+
 it('rejects invalid overrides, stale calls, escapes and staged plan files', async () => {
   const { commit, workspace, git, home } = await fixture();
   expect(await commit(defaultGitCommitSettings)).toEqual({ error: 'NOT_CONFIGURED' });
