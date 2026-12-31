@@ -92,6 +92,7 @@ export class FilesystemPlanStatusSource implements PlanStatusSource {
     ]);
     if (!isPlanPathWithinWorkspace(planPath, workspacePath))
       throw new Error('PATH_OUTSIDE_WORKSPACE');
+    if (isSessionScratch(planPath, workspacePath)) throw new Error('PLAN_UNAVAILABLE');
     const parsed = parseSupervisedPlan({
       source: await this.planReadFilesystem.readFile(planPath, 'utf8'),
       planPath,
@@ -388,11 +389,12 @@ class ActiveLease implements PlanStatusLease {
             this.planReadFilesystem.readFile(statusPath, 'utf8').catch(() => ''),
             stat(statusPath).catch(() => undefined),
           ]);
+          const signal = parseSignal(source, this.workspacePath);
           return {
             statusPath,
-            signal: parseSignal(source),
+            signal: signal === 'scratch' ? null : signal,
             modifiedAt: metadata?.mtimeMs ?? 0,
-            policyRequired: declaresModelPolicy(source),
+            policyRequired: signal !== 'scratch' && declaresModelPolicy(source),
           };
         }),
       );
@@ -442,7 +444,8 @@ class ActiveLease implements PlanStatusLease {
         ? null
         : await this.planReadFilesystem.readFile(statusPath, 'utf8');
       policyRequired ||= source !== null && declaresModelPolicy(source);
-      const signal = parsedSignal ?? parseSignal(source!);
+      const signal = parsedSignal ?? parseSignal(source!, this.workspacePath);
+      if (signal === 'scratch') return null;
       if (!signal) throw new Error('INVALID_PLAN_STATUS');
       const [planPath, workspacePath] = await Promise.all([
         this.planReadFilesystem.realpath(signal.planPath),
@@ -450,6 +453,7 @@ class ActiveLease implements PlanStatusLease {
       ]);
       if (!isPlanPathWithinWorkspace(planPath, workspacePath))
         throw new Error('PATH_OUTSIDE_WORKSPACE');
+      if (isSessionScratch(planPath, workspacePath)) return null;
       const identity = createHash('sha256').update(planPath).digest('hex');
       if (await this.isDismissed(identity)) return null;
       const result = parseSupervisedPlan({
@@ -529,12 +533,19 @@ type PlanStatusSignal = Readonly<{
   reason: import('../../features/plans/application/ports.js').PlanSignalReason | null;
 }>;
 
-function parseSignal(source: string): PlanStatusSignal | null {
+function isSessionScratch(planPath: string, workspacePath: string): boolean {
+  return isPlanPathWithinWorkspace(planPath, join(workspacePath, 'tmp', 'sessions'));
+}
+
+function parseSignal(source: string, workspacePath?: string): PlanStatusSignal | 'scratch' | null {
   try {
     const value: unknown = JSON.parse(source);
     if (!value || typeof value !== 'object') return null;
     const signal = value as Record<string, unknown>;
     if (signal.schemaVersion !== 1 || typeof signal.planPath !== 'string') return null;
+    // Test helpers inherit the relay directory. Ignore their pointers before
+    // policy selection or filesystem reads, even after fixture cleanup.
+    if (workspacePath && isSessionScratch(signal.planPath, workspacePath)) return 'scratch';
     if (typeof signal.reason !== 'string' || !isRfc3339Utc(signal.updatedAt)) return null;
     const required = signal.requiredCapabilities;
     if (

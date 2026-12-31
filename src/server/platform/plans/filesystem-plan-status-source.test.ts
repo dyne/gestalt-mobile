@@ -54,6 +54,40 @@ function leaseStatusPath(lease: PlanStatusLease, planPath: string): string {
 }
 
 describe('FilesystemPlanStatusSource', () => {
+  it('keeps the supervised plan when tests publish and remove session scratch plans', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gestalt-mobile-plan-status-'));
+    temporaryPaths.push(root);
+    const workspacePath = join(root, 'workspace');
+    const session = { id: 'session-a', workspacePath };
+    const scratch = join(workspacePath, 'tmp', 'sessions', 'mobile-a', 'task-example');
+    await mkdir(scratch, { recursive: true });
+    const live = join(workspacePath, 'live.org');
+    const fixture = join(scratch, 'plan.org');
+    await writeFile(live, org('Live'));
+    await writeFile(fixture, org('Fixture'));
+    const source = new FilesystemPlanStatusSource(join(root, 'state'));
+    const updates: PlanStatusUpdate[] = [];
+    const listen = (update: PlanStatusUpdate) => updates.push(update);
+    try {
+      const lease = await source.open(session, listen);
+      const pointer = leaseStatusPath(lease, live);
+      await writeFile(pointer, signal(live, 'supervision-start'));
+      await source.refresh(session.id);
+      const temporary = leaseStatusPath(lease, fixture);
+      await writeFile(temporary, signal(fixture, 'measure:start:parent').replace('2026-', '2027-'));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(updates.map((update) => update.kind === 'updated' && update.planPath)).toEqual([live]);
+      expect(await source.refresh(session.id)).toMatchObject({ planPath: live });
+      await rm(fixture);
+      lease.close();
+      await source.open(session, listen);
+      expect(updates.at(-1)).toMatchObject({ planPath: live });
+      expect(await readFile(pointer, 'utf8')).toBe(signal(live, 'supervision-start'));
+    } finally {
+      source.closeAll();
+    }
+  });
+
   it('publishes one semantic update when the canonical active Org file changes without a new signal', async () => {
     const root = await mkdtemp(join(tmpdir(), 'gestalt-mobile-plan-status-'));
     temporaryPaths.push(root);

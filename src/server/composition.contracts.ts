@@ -8472,6 +8472,35 @@ describe('production composition', () => {
       }
     });
 
+    it('preserves the active goal and attachment across scratch plan publications', async () => {
+      const { fixture, app, id, goalPlan } = await activeGoalFixture();
+      try {
+        const live = join(fixture.workspacePath, '.gestalt', 'activation.org');
+        const scratch = join(fixture.workspacePath, 'tmp', 'sessions', 'mobile-a', 'task-example');
+        await mkdir(scratch, { recursive: true });
+        const path = join(scratch, 'plan.org');
+        await writeFile(path, await readFile(live));
+        await writeFile(
+          planStatusFilePath(planStatusDirectoryPath(fixture.workspacePath, id), path),
+          JSON.stringify({
+            schemaVersion: 1,
+            planPath: path,
+            reason: 'measure:start:parent',
+            updatedAt: new Date().toISOString(),
+          }),
+        );
+        await app.inject(`/api/sessions/${id}/plan`);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect((await app.inject(`/api/sessions/${id}`)).json()).toMatchObject({
+          lastOrgPlan: { attached: true, filename: 'activation.org' },
+          autopilot: { goalStatus: 'active', goalPlan },
+        });
+        expect(fixture.requests('thread/goal/set')).toHaveLength(1);
+      } finally {
+        await app.close();
+      }
+    });
+
     it('repairs previously answered goal attention on Retry', async () => {
       const { fixture, app, id, url, goalPlan } = await activeGoalFixture();
       try {
