@@ -9,6 +9,13 @@ import { cleanupFolderPreview } from './cleanup-folder-feedback.js';
 import type { NotificationDetails } from './toast-queue.js';
 
 const relayMessages = {
+  INVALID_SIGNING_COMMAND:
+    'Use /sign on, /sign off, /sign inherit or /sign followed by a full public fingerprint.',
+  SIGNING_KEY_REQUIRED:
+    'Set a default fingerprint in Git and GPG or use /sign with a full public fingerprint.',
+  GIT_IDENTITY_REQUIRED: 'Set your Git name and email in Git and GPG first.',
+  GIT_SETTINGS_UNAVAILABLE:
+    'Could not load or update Git settings. Check the session and try again.',
   INDEPENDENT_SESSION_DENIED:
     'An independent session is not permitted by current host or provider policy. Wait for usage to reset; the original session remains pinned.',
   ACCOUNT_UNAVAILABLE:

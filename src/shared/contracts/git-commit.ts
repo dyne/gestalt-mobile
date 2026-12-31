@@ -6,6 +6,16 @@
 
 import { z } from 'zod';
 
+const fingerprint = z
+  .string()
+  .max(128)
+  .transform((value) => value.replace(/\s/g, '').toUpperCase());
+export const signingCommand = z.union([
+  z.enum(['on', 'off', 'inherit', 'status']),
+  fingerprint.pipe(z.string().regex(/^(?:[A-F0-9]{40}|[A-F0-9]{64})$/)),
+]);
+export type SigningStatus = { inherited: boolean; fingerprint: string; appPublication: boolean };
+
 export const gitCommitSettings = z
   .strictObject({
     name: z
@@ -18,11 +28,7 @@ export const gitCommitSettings = z
       .trim()
       .max(254)
       .regex(/^(?:[^\s<>\p{Cc}@]+@[^\s<>\p{Cc}@]+)?$/u),
-    fingerprint: z
-      .string()
-      .max(128)
-      .transform((value) => value.replace(/\s/g, '').toUpperCase())
-      .pipe(z.string().regex(/^(?:[A-F0-9]{40}|[A-F0-9]{64})?$/)),
+    fingerprint: fingerprint.pipe(z.string().regex(/^(?:[A-F0-9]{40}|[A-F0-9]{64})?$/)),
   })
   .refine(
     (value) => (value.name && value.email) || !(value.name || value.email || value.fingerprint),

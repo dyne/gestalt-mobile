@@ -384,6 +384,39 @@ test('keeps goal attention visible after linking and requires a separate answer'
   expect(requests).toEqual([{ enabled: true, linkActiveGoal: true, goalPlan }]);
 });
 
+test('handles /sign in Chat without sending a model turn', async ({ page }) => {
+  await install(page, 'disabled');
+  const commands: string[] = [];
+  const turns: string[] = [];
+  await page.route('**/api/sessions/session-1/signing', (route) => {
+    const { command } = route.request().postDataJSON();
+    commands.push(command);
+    return route.fulfill({
+      json: {
+        inherited: command === 'on',
+        fingerprint: command === 'off' ? '' : 'AB'.repeat(20),
+        appPublication: false,
+      },
+    });
+  });
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/turns')) turns.push(r.url());
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Chat' }).click();
+  const prompt = page.getByRole('textbox', { name: 'Prompt' });
+  for (const value of ['off', 'on', 'ab'.repeat(20), '']) {
+    await prompt.fill(('/sign ' + value).trim());
+    await prompt.press('Control+Enter');
+    await expect(prompt).toHaveValue('');
+  }
+  await prompt.fill('/sign invalid');
+  await prompt.press('Control+Enter');
+  await expect(page.getByText(/full public fingerprint/).first()).toBeVisible();
+  expect(commands).toEqual(['off', 'on', 'AB'.repeat(20), 'status']);
+  expect(turns).toEqual([]);
+});
+
 test('links a blocked goal in Chat and waits for an explicit resume', async ({ page }) => {
   const session = await install(page, 'disabled');
   const goalPlan = 'b'.repeat(64);

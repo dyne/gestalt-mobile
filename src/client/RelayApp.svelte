@@ -5,6 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
 <script lang="ts">
+  import { signingCommand } from '../shared/contracts/git-commit.js';
   import IconTooltip from './components/IconTooltip.svelte';
   import type { SessionAccountSelection } from '../shared/contracts/session-account-choice.js';
   import { createSessionAccountStatusReader } from './features/sessions/session-account-status-reader.js';
@@ -1610,6 +1611,29 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     }
   }
 
+  const signingPending = new Set<string>();
+  async function runSigningCommand(id: string, argument: string) {
+    if (signingPending.has(id)) return;
+    const command = signingCommand.safeParse(argument.trim().toLowerCase() || 'status');
+    if (!command.success) return reportRelayError(null, 'INVALID_SIGNING_COMMAND');
+    const revision = draftRevision;
+    signingPending.add(id);
+    try {
+      const state = await relay.sessionSigning(id, command.data);
+      if (id !== sessionId) return;
+      if (revision === draftRevision) updateDraft('');
+      const key = state.fingerprint ? `on (…${state.fingerprint.slice(-12)})` : 'off';
+      toastQueue.enqueue({
+        kind: 'info',
+        message: `Host signing ${key} for this session. ${state.inherited ? 'Using app settings.' : 'Session override.'}${state.appPublication ? ' GitHub app publication remains unsigned.' : ''}`,
+      });
+    } catch (error) {
+      reportRelayError(error, 'GIT_SETTINGS_UNAVAILABLE');
+    } finally {
+      signingPending.delete(id);
+    }
+  }
+
   async function submitDraft(kind: 'send' | 'queue' | 'interrupt-send'): Promise<void> {
     if (
       !sessionId ||
@@ -1618,6 +1642,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       !chatController.canSubmit(kind)
     )
       return;
+    const sign = message.trim().match(/^\/sign(?:\s+([\s\S]*))?$/i);
+    if (sign) {
+      await runSigningCommand(sessionId, sign[1] ?? '');
+      return;
+    }
     const goal = message.trim().match(/^\/goal(?:\s+([\s\S]*))?$/i);
     if (goal) {
       runGoalCommand(sessionId, goal[1]?.toLowerCase() ?? 'status');

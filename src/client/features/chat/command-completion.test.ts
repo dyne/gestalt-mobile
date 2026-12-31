@@ -30,7 +30,12 @@ describe('command completion', () => {
     ]);
   });
   it('lists all registered commands after a slash and narrows them as the name is typed', () => {
-    expect(matchingCommands('/').map((command) => command.name)).toEqual(['model', 'reasoning']);
+    expect(matchingCommands('/').map((command) => command.name)).toEqual([
+      'model',
+      'reasoning',
+      'sign',
+    ]);
+    expect(matchingCommands('/si').map((command) => command.name)).toEqual(['sign']);
     expect(matchingCommands('/mo').map((command) => command.name)).toEqual(['model']);
     expect(matchingCommands('/x')).toEqual([]);
   });

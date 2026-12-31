@@ -10947,6 +10947,7 @@ describe('production composition', () => {
           'protected',
         ],
         ['POST', '/api/sessions/:id/model', '/api/sessions/session-1/model', 'protected'],
+        ['POST', '/api/sessions/:id/signing', '/api/sessions/session-1/signing', 'protected'],
         ['PUT', '/api/sessions/:id/autopilot', '/api/sessions/session-1/autopilot', 'protected'],
         ['PUT', '/api/sessions/:id/plan', '/api/sessions/session-1/plan', 'protected'],
         ['GET', '/api/sessions/:id/plan', '/api/sessions/session-1/plan', 'protected'],
